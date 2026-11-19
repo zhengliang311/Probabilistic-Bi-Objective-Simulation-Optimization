@@ -1,0 +1,704 @@
+
+A biobjective stochastic simulation-based optimization with a risk constraint for urban transportation problems
+
+A stochastic constrained biobjective simulation-based optimization framework for urban transportation problems
+
+This study proposes a simulation-based optimization (SO) method to solve stochastic constrained biobjective urban transportation problems, whose biobjectives and risk (probability) constraint can only be evaluated by computationally expensive stochastic traffic simulators. It presents Gaussian process regression to estimate the means and variances at unsampled solutions with those at sampled solutions and applies knowledge gradient sampling policy to search for the final non-dominated solutions. Under very tight computational budgets, the proposed SO framework is computationally efficient and suitable for complex transportation problems with large-scale discrete or continuous solution spaces. During numerical experiments, we evaluate the performance of this SO method considering a network-wide traffic signal timing problem for the Changsha city of China, various uncertainty scenarios, and tight computational budgets. The SO method leads to well-performing nondominated signal plans, which can not only balance biobjectives of expected normalized traffic efficiency and equity, but also guarantee a probabilistic constraint for the normalized vehicular emissions, under some bounded perturbation of traffic volumes on the road network.
+Keywords: simulation-based optimization; biobjectives; risk constraint; traffic signal timing.
+
+Thus, a scientific and reasonable signal control strategy can not only reduce network-wide vehicular delays and emissions, but also give some priorities to vehicle flow in the arterial road.
+
+1 Introduction
+Traffic and transportation systems are dynamic, stochastic, non-linear and complex. It is extremely challenging to understand such complexity with the classic analytical and sometimes simplified mathematical models. A powerful alternative is simulation-enabled approach. Recently, a variety of traffic simulation tools have been developed both commercially and open source, and thus provide us a more flexible while comprehensive way to capture the intricate interactions between the supply and the demand components of the mobility network. In current practices, there are widely applied traffic simulators such as microscopic ones (e.g., VISSIM, PARAMICS, SUMO) and macroscopic ones (e.g., VISUM, DTALITE, DYNUST). Specifically, the former… The latter… These microscopic and macroscopic traffic simulators can provide estimates of traffic network performance in various levels of resolution. They are therefore often used to evaluate a set of predetermined strategies (e.g., traffic facility location or network design problems) in the context of what-if analysis or sensitivity analysis. While, once the number of candidate strategies is huge or innumerable, i.e., the decision space is discrete with numerous solutions or continuous, the aforementioned enumeration method for the simulation evaluations of a limited number of candidate strategies is not applicable. In this condition, a research framework of simulation-based optimization (SO) emerges, which mainly involves the construction of SO platform and the design of SO algorithm. The former can be realized by the inter-process communication and data exchange between the traffic simulator and other compatible software (e.g., Matlab, Python), which allows us to flexibly design or modify the interactions among various traffic elements. The latter has been studied for a few decades and is still being a hot topic in the area of operations research and computer science. The relevant reviews about the SO algorithms can refer to …
+
+However, for traffic and transportation SO studies, the use of traffic simulation as an evaluation tool of traffic planning, design, management or control schemes usually has the following challenges. First of all, there is a need for novel calibration methods that exploit new sources of field data, are suitable for metropolitan-scale traffic simulation models and have appropriate compute-time requirements for offline or real-time application. Traffic simulation model calibration is essential to enable micro- and macroscopic traffic phenomena to be reproduced and reliable network performance estimates to be derived. Moreover, it would result in unaffordable computation costs if the calibrated traffic simulation model is computationally expensive and used together with optimization algorithms that rely on extensive exploration of the entire domain (e.g., Genetic Algorithm (GA), Tabu search) or even with the enumeration method to pick out the best solution from a limited number of predetermined strategies. After that, the “black-box” property of traffic simulation makes it difficult to derive the explicit expressions of the objective or constraint functions that fit traditional optimization methods that usually rely on gradient information, and deviation in the objective or constraint function values caused by stochastic noises in traffic simulation can lead to the failure of traditional optimization methods designed for noise-free optimization problems. That is, the properties, such as costly to compute, non-analytical form of the (simulation) function and randomness, of traffic simulation preclude the use of traditional optimization methods that rely on deterministic gradient information or on extensive and noise-free exploration of the feasible region. Besides, other more difficult challenges come along with the commonly existing traffic SO problems with high dimensions, multi-criteria (e.g., traffic efficiency, safety, environmental impact and equity) and various models for uncertainties (e.g., a probability distribution, a range or an ambiguity set of probability distributions about uncertain parameters). So, there is the urgent need for novel optimization algorithms (e.g., multiobjective stochastic or (distributionally) robust SO algorithms) that enable the systematic use of calibrated traffic simulators to tackle these challenging problems. 
+
+Suppose  is the decision vector from a known feasible set , and  is the system parameter vector in the traffic simulator, which has a known distribution  with bounded support . We focus on traffic and transportation problems of the following form:
+                      (1)
+where the evaluation functions  to  are three stochastic performance measures output from traffic simulator and depend on the decision vector  and the exogenous parameter vector  in the traffic simulator.  Specifically,  is composed of the fixed parameters (e.g., road network topology and signal phase setting) and stochastic parameters (e.g., uncertainties on driving behaviors, routing behaviors and traffic demands).  and  denotes the expectation and the probability with respective to the random perturbation in , respectively. is the maximum acceptable threshold with respective to .  is a small scalar predetermined by the decision maker (e.g., . So, this typical problem is a stochastic constrained biobjective SO problem whose objective is to minimize the expected values of  and  subject to a probabilistic constraint for , under some bounded perturbations of stochastic components in .
+
+Usually, there are three ways to address the common SO problems, that is, direct-search methods, stochastic gradient methods and surrogate methods (Osorio and Bierlaire, 2013). While, the three evaluation functions  to  in the problem (1) are black-box (i.e., no available closed and analytical form) with stochasticity and computationally expensive if the traffic simulation is computationally intensive. The stochasticity inherent in traffic simulation outputs along with their high computational costs make the accurate estimation of search directions or gradients an expensive task. In this condition, surrogate based SO techniques are appropriate alternatives to tackle the problem (1). With very tight computational budgets, we first use the observed objective functions at a small number of design inputs to construct the surrogate model of traffic simulation, which serves as an approximation of the true response surface at the unexplored regions. It provides information about the entire space and helps decide new points by some criteria to locate the optimum efficiently. In other words, such SO techniques attempts to search the local optimal solution or the second-Pareto front optimal solutions in a relative small promising region, which is guided and updated by a small historical data regime and surrogate models built with it. For example, based on the built surrogate models with limited evaluated samples in the whole decision space, the expected improvement (EI) criterion (***), scoring criterion (***), trust-region search (***), Bayesian optimization (***), knowledge gradient policy (***) and Gaussian Markov random fields (***) are used to sample new solutions and then update current Pareto front. 
+
+Moreover, different from deterministic biobjective SO problems with explicit constraints, the model (1) considers the expectations of two stochastic simulation measures as biobjectives and a probabilistic constraint about another stochastic simulation measure, which results in some specific tough challenges that have to address as follows. That is, 1) the stochastic noises along with the simulation evaluation outputs have to be well smoothed or mitigated, which is very necessary due to that the better approximated expectations of biobjective stochastic measures for sampled solutions can help to construct more accurate surrogate models for biobjective functions. This benefits the sample infill strategies aforementioned to search more promising solutions. Although some previous studies have attempted to deal with this challenge, such as using average approximation method (AAM) (***), simulation allocation rule (SAR) (***), shrinking ball method (***) and various types of kriging models (***), there is still room for improvement. 2) We must consider the sensitivities of the searched solutions to the stochastic parameters in , in addition to their dominance relationships considering a constraint under the nominal (or average) parameter values. A nondominated solution under the nominal (or average) parameter setting may become dominated when a certain stochastic parameter is perturbed. Thus, it is necessary to introduce the dominance relationship with the consideration of the expectations and the probabilistic constraint. 3) We consider a chance constraint in the problem (1) because in many cases the key quantity to be constrained (e.g., traffic emissions, total travel time) is random in nature depending on the realization of underlying input or parameters of the traffic system. The distribution of the quantity to be constrained is usually unknown a priori. Thus, a chance constrained problem can be challenging to solve even though the distribution of the uncertain parameters or input is given or can be well estimated.
+To address aforementioned challenges, we propose Gaussian process regression with knowledge gradient sampling policy (GPR-KG) to solve the model (1), and this methodology is applicable to solve both continuous and discrete stochastic SO problems similar as the model (1).
+
+The remainder of this paper is structured as follows. We present a literature review of the related SO methods in Section 2. A network-wide signal timing problem under uncertainties (NSTPU) similar as the model (1) is formulated and described in Section 3. We then propose Gaussian process regression based solution approach in Section 4. Later, we show the applicability of the proposed method in addressing a test problem and NSTPU in Section 5. Finally, some important findings are drawn in Section 6. 
+
+
+2 Literature review
+
+This section mainly reviews (multiobjective) stochastic SO methods that can address computationally expensive simulation-based problems, whose objectives are formulated as expectations with respect to some stochastic parameters involved in the simulation. A brief review of the knowledge gradient (KG) policy, the sampling policy we adopt in our traffic SO framework, is also given. 
+
+2.1 Stochastic SO methods
+For stochastic simulations, the expectations of simulated performance measures are often considered to be optimized. The stochastic noises in response need to be carefully considered by surrogate model and optimization algorithm. Based on random search, Hong and Nelson (2006) proposed a convergent optimization via most-promising-area stochastic search (COMPASS) algorithm to solve constrained or unconstrained discrete optimization via simulation (DOvS) problems. It employs SAR to determine the simulation repetitions for each candidate solution and AAM to estimate its performance measures. For responses with homoscedastic noises, Huang et al. (2006) proposed sequential kriging optimization (SKO) with the nugget effect Gaussian process (GP) (also termed kriging) as the surrogate model and an augmented EI as the infill strategy. For responses with heterogeneous noises, Picheny et al. (2013) put forward an extension of EI named expected quantile improvement to consider the known noise levels at both the already observed design points and the future candidates. To handle the heteroscedastic simulation noises, Ankenman et al. (2010) proposed stochastic kriging, and Deng et al. (2012) and Ng and Yin (2012) developed Bayesian kriging, which also account for the extrinsic uncertainty about the unknown response surface. The difference between them lies in the fact that the model parameter uncertainty is considered in the latter but not in the former. Recently, Chen et al. (2018) enhanced the stochastic kriging and Bayesian kriging by incorporating the parameter uncertainty into the model architecture, which results in the Bayesian stochastic kriging. This approach explicitly accounts for the parameter uncertainty in the regression and prediction, and relaxes specific assumptions on the prior probability distributions of model parameters that exist in Bayesian kriging. Additionally, Chen et al. (2017) extended the cokriging model, which was originally developed by Kennedy and O’Hagan (2000) to model deterministic multifidelity problems, to stochastic simulation metamodeling for expectations, i.e., stochastic cokriging model. Quan et al. (2013) and Pedrielli et al. (2020) proposed the two-stage sequential optimization (TSSO) and the extended TSSO (eTSSO), respectively, in which the stochastic kriging is applied as the surrogate model, the EI criterion as the infill strategy and the optimal computing budget allocation (OCBA) (Chen et al., 2000) technique to decide the number of replications at design points. Besides, Salemi et al. (2019) used a Gaussian Markov random field (GMRF) to learn and exploit spatial relationships among the decision variables and objective function values, which is particularly well suited to the discrete stochastic SO problem with a large number of feasible solutions and a high computational cost for each simulation. Later, Semelhago et al. (2020) proposed a rapid Gaussian Markov Improvement Algorithm (rGMIA), in which the underlying Gaussian process is a discrete GMRF, and this algorithm delivers both a global convergence guarantee and finite-sample optimality-gap inference for significantly larger problems. Fan and Hu (2018) presented an adaptive search algorithm called surrogate-based promising area search (SPAS) for solving stochastic SO problems with Lipschitz continuous objective functions. The SPAS algorithm employs a shrinking ball method to estimate the performance of sampled solutions, a surrogate model fitted iteratively with the performance estimates to approximate the response surface of the objective function, and a promising area adaptively constructed for searching improved solutions.
+
+As for multiobjective stochastic SO methods, Forrester and Keane (2009) introduced regressing kriging to deal with homoscedastic noisy data and multiobjective EI as the infill strategy, which can help to tackle multiobjective stochastic SO problems. Li et al. (2015) developed multiobjective COMPASS (MO-COMPASS), as an extension of the single-objective COMPASS, to solve DOvS problems with two or more objectives by considering the Pareto optimality and the probability of correct selection. Notably, MO-COMPASS also applies SAR to determine the simulation budget for each candidate solution and AAM to estimate its performance measures. Cooper et al. (2020) proposed the retrospective partitioned epsilon-constraint with relaxed local enumeration (R-PERLE) algorithm to solve the biobjective stochastic SO problem on integer lattices, and numerical experiments showed its favorable performance relative to R-MinRLE and MO-COMPASS. Based on a biobjective derivative-free trust region (BOTR) algorithm proposed by Ryu and Kim (2014), Zheng et al. (2019) put forward a biobjective stochastic simulation-based optimization (BOSSO) method, which introduces regressing kriging models to smooth the simulation noises, an adaptive selector to determine samples in the local trust-region to be evaluated by simulation, and a decision maker’s non-interactive role to impact the search direction and trust-region. The proposed BOSSO method has been successfully applied in the network-wide traffic signal timing problem and validated to outperform other counterpart algorithms.
+
+Previous single- or multi-objective stochastic SO algorithms involving surrogate models have mostly dealt with bound constrained (also called box-constrained) SO problems with only expensive objective functions, and so the surrogate models are used to approximate the objective function only. As for addressing (single- or multi-objective) SO problems with expensive constraints, Regis (2011) presented a new derivative-free algorithm called ConstrLMSRBF to optimize expensive black-box objective functions subject to expensive black-box inequality constraints. This algorithm uses radial basis function (RBF) surrogate models and extends the Local Metric Stochastic RBF (LMSRBF) algorithm by Regis and Shoemaker (2007) that can handle black-box inequality constraints. Müller et al. (2013) introduced a surrogate model based algorithm named SO-MI to address expensive mixed-integer black-box global optimization problems that may have expensive constraints, in which the RBF surrogate model is used to select candidates at which the expensive objective and constraint functions are to be evaluated. Later, Müller et al. (2014) presented a variant of SO-MI, which is called surrogate optimization-integer (SO-I) algorithm, to solve purely integer optimization problems that have expensive black-box objective functions and constraints. Müller and Woodbury (2017) put forward a global optimization with surrogate approximation of constraints (GOSAC) algorithm with two phases to address problems with expensive black-box constraints, cheap objective functions and continuous, integer or mixed-integer variables. For a given budget of expensive constraint evaluations allowed, GOSAC finds better feasible solutions more efficiently than other algorithms. Feliot et al. (2016) proposed Bayesian Multi-Objective Optimization (BMOO), which handles objectives and constraints in a unified way by an extended domination rule and calculate and optimize an expected hyper-volume improvement sampling criterion using Sequential Monte Carlo techniques.
+
+As is known, the mean of the response is a widely used performance measure in a stochastic system, while it is not able to evaluate the possible variability or describe the entire distribution adequately. In this condition, the quantile has become increasingly popular and of great interest in many fields to provide more thorough profiles of the response distribution (Longerstaey and Martin, 1996; Wipplinger, 2007; Cope et al., 2009). In risk management, quantile, also termed value at risk, is one of the primary risk measures to quantify and interpret the risk that one stochastic system may face. So, the surrogate models for quantiles have been developed extensively, e.g., quantile regression (QR) model, stochastic kriging model, and stochastic cokriging model (Koenker and Hallock, 2001; Chen, 2009; Dabo-Niang and Thiam, 2010; Chen and Kim 2016; Xie et al. 2018; Wang et al., 2021), based on which some optimization algorithms can be integrated for quantile optimization. Furthermore, the black-box constraints in aforementioned constrained SO algorithms are usually evaluated by expensive deterministic simulations, and do not consider the stochastic performance about the constraints. However, as mentioned previously, the stochasticity inherent in the simulation evaluation tool that commonly exists in various engineering fields would result in stochastic evaluation values of the constraint functions. Therefore, it is necessary and more challenging to account for the stochastic performance about the constraints. In this study, as formulated by the model (1), besides of using the expectations on two stochastic performance measures as biobjectives, we set a probabilistic (risk) constraint about another performance measure evaluated by stochastic simulation, which can be treated as the inverse solution of the corresponding quantile function. That is, the probabilistic (risk) constraint is a risk measure way to constrain the risk that the stochastic traffic simulation system may face in terms of this performance measure.
+
+
+2.2 Bayesian optimization and the knowledge gradient policy
+One notable stream of the SO literature takes the Bayesian perspective which assumes a prior probability distribution (or belief) on the performance (or reward) of each solution (or alternative) and keeps updating the posterior distribution based on new observations. Both the sampling decision and the decision for implementation are based on the posterior distributions, this is commonly known as the Bayesian optimization (BO). Many studies adopt the KG policy for the sampling decisions in BO. The KG policy chooses the next solution (or alternative) to be sampled which has the largest KG-factor, i.e., the expected improvement in the best posterior mean conditional on all the previous samples. Such a methodology was shown to be effective and empirically efficient for many SO applications compared to many other approaches. The KG policy was firstly introduced in Gupta and Miescke (1996) for the independent belief case, where the unknown mean of the performance of each solution has an independent prior distribution. Frazier (2009a) proved serval key properties of the KG policy such as asymptotic optimality and derived a more general KG policy for correlated beliefs, where the prior mean vector follows a multi-variate Gaussian distributions (Frazier 2009b). Parallel-KG policy that samples alternatives in batches was also developed for the independent prior case (Wu and Frazier 2016), which was shown to outperform other batch BO algorithms.  
+
+KG policies that incorporate different belief models were further developed, which either learn the parameters of a structured functional form assumed for the underlying mean (e.g., Negoescu et al. 2011), or learn the probabilities that each of the functionals (with known parameters) is the true one (Chen et al. 2015). For problems with large number of alternatives, KG policies with parameterized beliefs enable affordable computation by maintaining beliefs only on those hyper-parameters or features of the decision vector rather than on each alternative. For example, linear-belief based KG policies were effectively applied to the drug discovery problem (Negoescu 2011) and the traffic network tolling problem (Tan and Gao, 2016). Approximation schemes of the KG policy have also been proposed to accelerate the algorithm by computing the KG-factor only for a subset of alternatives at each iteration. One intuitive and effective approach in choosing the subset is by Monte-Carlo (MC) sampling based on the posterior distributions of the mean performance (Ryzhov and Powell 2009) or of the hyper-parameters in the belief model (Tan and Gao, 2016). As most KG policies are designed for discrete alternatives, they have also been extended to continuous alternatives by designing Guassian process representations and maintaining posterior beliefs at sampled solutions and those promising ones based on local derivate estimates (Scott et al. 2011).  
+
+However, those methods found in most KG literature are not readily applicable to the type of problems this study focuses on. Firstly, probabilistic constraints for simulation-based quantities have not been addressed in previous studies on KG policy, although some studies considered explicit simple deterministic (e.g., linear) constraints that defines the feasible set of the solutions space (Wang, 2021). Secondly, most of these studies only focused on single performance measure. Although some literature considered multi-objective KG problem, each performance measure was assumed independent across different alternatives (Yahyaa 2014). Thirdly, previous studies on the KG policy either assumed a known variance of the performance measure (e.g., Gupta and Miescke 1996, Frazier 2009a, Frazier2009b), or proposed local updating equation for the variance estimate for each sampled alternative (e.g., Tan and Gao 2016, Wang et al., 2021), or designed approximate formulae for updating the posterior variance vector of all the alternatives under the multi-variate Gaussian framework (e.g., Qu 2015, Zhang 2016). While the local updating approach neglects the possible similarities in variances of two close solutions, the approximate global posterior updating formula cannot be easily adapted to the setting with parameterized beliefs (thus is not applicable to problems with large solution space). Note that this unknown variance would make it more difficult to deal with the chance constraint as mentioned in the first point. 
+
+In this study, we will design a KG-based SO approach with parameterized belief and unknown variances that is applicable to problems with more than one performance measures as well as a chance constraint on another stochastic performance measure. As explained earlier, such a problem setting is commonly seen in urban transportation optimization problems and makes those problems challenging to solve, thus a reliable and efficient SO-based solution approach is highly needed. One contribution that may be of separate interest is that we proposed an updating scheme of variance estimates which not only accounts for possible similarities between the different solutions and can be easily implemented for the cases with parameterized beliefs as well. Such an updating scheme is shown effective especially when a chance constraint is considered, in which case one wants to estimate the distribution of the constrained quantity as accurate as possible under limited simulation budget. 
+ 
+
+3 Network-wide Signal Timing Problem under Uncertainties (NSTPU)
+Urban signalized intersections are not only the bottleneck of traffic efficiency and dense area of vehicular emissions, but also influence the equity of right-of-way in the urban road network. In this condition, traffic efficiency is set as an evaluation indicator rather than the only indicator, when designing the traffic control system. Specifically, the traffic equity has been considered in various traffic control problems, such as temporal and spatial inequities of ramp metering control (Levinson and Zhang, 2006), aggregated and non-aggregated equity indices of corridor control (Ma and Zhang, 2008), spatial equity index of dynamic ramp control (Meng and Khoo, 2010), travel time-based Atkinson index of network-wide traffic signal timing plan (Zheng et al., 2019a). Meanwhile, driving modes of vehicles are substantially influenced by traffic signal control plan and various driving modes would result in various vehicular emissions. In details, vehicular emissions tend to decrease (in descending order) for acceleration, cruise, deceleration and idle (Unal et al., 2003), and increase considerably if vehicle stops are introduced (Rakha and Ding, 2003). Thus, apart from traffic efficiency, the fuel consumption and vehicular emissions on roads with signalized intersections are greatly influenced by the traffic signal control plan, due to its significant impact on various driving modes and their durations. In this condition, traffic signal control optimization provides an alternative way to mitigate urban vehicular emissions. For example, network-wide traffic signal control SO is applied to reduce total delay, fuel consumption and CO2 emissions (Stevanovic et al., 2009). A weighted index of average travel time and high-resolution vehicular emissions is reduced by the regional traffic signal timing SO, which applies a combined surrogate model of functional component and physical component (Osorio and Nanduri, 2015a, 2015b). Total delay and mean excess exposure are simultaneously minimized by using a simulation-based biobjective GA to solve a signal timing optimization model (Zhang et al., 2013). A biobjective stochastic simulation-based optimization (BOSSO) method is used to address a network-wide signal timing optimization problem with balance consideration of a linear combination of four pollutants’ emissions and total delay (Zheng et al., 2019b).
+
+Due to the conflicting nature between traffic efficiency and equity (Kotsialos and Papageorgiou, 2004; Zhang and Levinson, 2004; Kesten et al., 2013; Zheng et al., 2019a), we take traffic efficiency and equity as biobjectives in this study. Meanwhile, the issue of urban vehicular emissions attract more and more attentions worldwide and particularly the international policies about “peak carbon dioxide emissions” and “carbon neutral” push us to adopt scientific and stringent regulations to reduce the urban vehicular emissions. So, vehicular emissions is set as another evaluation measure for the probabilistic constraint, that is, vehicular emissions has to satisfy a certain predefined improvement degree under uncertainties. Notably, the uncertainties we consider here are the perturbations on the calibrated traffic volume inputs on the network, and they are modeled by a random relative perturbation , which represents the ratio of the traffic volume to its nominal value.  follows a distribution with bounded support , e.g.,  = [0.8, 1.2], representing a maximum of ±20% perturbation of the nominal traffic volume. Then, based on the three evaluation indices formulated as Eqs. (a1, a3, a6) in Appendix A, we use ,  and  to represent stochastic measures of traffic efficiency, equity and vehicular emissions, respectively, which are all output from the microscopic traffic simulator with inputs of a specific network-wide signal timing plan  and stochastic parameters (i.e., traffic demands here) in . In this condition, the network-wide signal timing problem under uncertainties (NSTPU) is modelled as
+                   (2)
+where the signal timing plan  is an integer valued column vector,  and  are its lower and upper bounds, respectively, and n is the dimension of x that depends on the scale of the urban road network.  is the solution space.  and  denote the expected values of stochastic measures of traffic efficiency and equity, respectively, with respective to the random perturbations on traffic demands in .  is the maximum acceptable vehicular emissions intensity relative to the nominal value.  is a small scalar predetermined by the decision maker (e.g., . Therefore, the model (2) is a stochastic constrained signal timing biobjective SO problem, which aims to minimize the expected values of the normalized traffic efficiency and equity indices subject to a probabilistic constraint for the normalized vehicular emissions, under some bounded perturbations on traffic volume inputs for the road network. Notably,  is the set of green signal timings of all signal phases in the urban road network, and thus the model (2) is with the high-dimensional and discrete solution and a huge discrete solution space, if the network is large-scale. Here, we suppose K is the total number of such signal time plans in.
+
+The difficulties in solving problem (2) lie in the fact that functions , , and  are unknown and in general so complicated that can only be estimated through network traffic simulations. Thus the traditional solution approaches based on mathematical programming techniques are not capable of solving problem (2). In the next section we propose a simulation-based optimization approach for solving problem (2) using Gaussian process regression with knowledge gradient sampling policy. 
+
+4 Gaussian process regression based solution approach for NSTPU
+4.1 Gaussian process approximation for NSTPU
+Under random traffic volume perturbation, the evaluation indices are also random, whose exact distributions are in general unknown a priori due to the complicated underlying traffic network system and limited historical data. We denote the random variable  as the normalized total delay output for decision vector x under uncertain traffic volume perturbation, i.e., is variable  with  follows a probability density function . In the same way, we define  and for normalized system output of traffic equity and vehicular emissions. 
+
+For each , we assume that ,  and  follow Guassian distributions:
+(8a)
+                              (8b)
+                               (8c)          
+where  and ,  are the unknown mean and variance of the corresponding evaluation index i for solution x. The key purpose of the simulation is to learn these quantities with the goal of solving optimization problem (7). 
+
+Suppose we are allowed to conduct a total of N simulations, each simulation chooses a solution  for evaluation, the evaluation is noisy with an independent random realization of the uncertain parameter drawn from . We denote the chosen solution for the n-th simulation by  and the corresponding evaluation indices computed based on the traffic flow output from the simulation by . In other words, each simulation gives us a noisy sample of each of the three evaluation indices corresponding to the chosen solution, based on which we update our estimates for the underlying mean and variances of each evaluation index. In sequel we will use the notation , , , and , , respectively, to represent posterior probability distribution function, probabilities, expectations, and covariances conditional on all the sampled solutions  and observations  up to stage n. 
+
+For convenience, we define the mean vector  for each evaluation index . We take a Bayesian viewpoint for the estimation process of the mean vector  for each . We start with some prior distribution , then we update the posterior distribution  based on  and  for  one after another. For tractability in computation, for each  we choose  to be a K-dimensional normal distribution with mean  and covariance matrix . Then based on the property of normal distribution, we know that  is also a multivariate normal distribution for . Specifically, given  and the chosen sample  as well as observation  at stage n (), the posterior distribution  is also a K-dimensional normal distribution with mean  and covariance  as
+                       (9a) 
+                          (9b)
+where  is a unit K-dimensional column vector with the entry corresponds to solution  being one;is the entry of vector  that corresponds to solution ;  denotes the diagonal entry of matrix  that corresponds to solution ;  is our best estimate of the sample variance of evaluation index i of solution  at stage n, as the true underlying  is assumed unknown a priori in our problem. In section 3.2, we will propose a parametric sequential estimation procedure for these sample variances. 
+
+Since the true underlying distributions of the evaluation indices ,  and  are not known a priori, problem (7) is itself unknown exactly. Thus we replace the true expectations  and  in (7) by their stage-N posterior means  and , respectively, when the simulation budget is exhausted. We also replace the true probability  by the posterior probability . Note that under the Guanssian assumption, we have 
+,
+thus  is satisfied by restricting
+                                          (10)
+where  is the cumulative density function of the standard normal distribution, so  is the corresponding quantile function. Note that similar as in (9), we use the stage-N estimate of the sample variance, , in inequality (10).
+
+Therefore, we can rewrite problem (7) based on Guassian process approximation as
+               (11)
+
+4.2 Parametric belief on model parameters
+4.2.1 Parametric belief on the mean vector
+It is generally not convenient to work with a high dimensional Guanssian distribution, when such distribution information are used in the learning algorithm for sampling decisions (e.g., the sampling policy that we will discuss in Section 3.3). For NSTPU, we note that the number of signal timing plan (i.e., K) can be very large. For example, consider a traffic network with only three intersections, each has only two phases whose green time ranges from 21 to 40 seconds, then we have , which is 64 million, a number that is already prohibitive for normal computation. 
+
+To this end, we seek proper parametric belief model to reduce the number of covariates in the learning problem. Specifically, we assume that the underlying mean of any solution x is a linear combination of a set of basis functions (or feature functions) of x plus a deviation term, i.e., we have 
+                       (12a)
+where  is the j-th deterministic basis function for evaluation index i, and  is the number of basis functions used for evaluation index i. The scalar  represents the marginal contribution of the basis function value  to the means of the evaluation indices for the same solution, .  is the deviation term. Thus (12a) assumes that the underlying mean of each evaluation index for a certain signal plan can be written as a linear combination of a series of basis functions with respect to the very signal plan plus a specific deviation term. Let column vectors  and , and let  be a K by  matrix with  being the j-th entry of the row corresponds to solution x. We also denote  as the row of matrix that corresponds to solution x. Then we can express (12a) in matrix form as
+                        (12b)
+Now for , we use a -dimensional normal distribution for the prior of the coefficient vector , , with mean  and covariance matrix , and an independent K-dimensional normal distribution for the prior of vector , , with zero mean and covariance matrix , where I is a K-by-K identity matrix. Then the mean and the covariance matrix of the prior distribution of  can be written as 
+                            (13a) 
+                         (13b)
+Now we define for each a stage-n coefficient vector , which contains vector  as well as the deviation terms  for all the distinct solutions x sampled up to stage n. Following this definition, we have clearly  as no sample has been taken at stage 0, so the prior of  is also  Then due to the property of multivariate normal distribution, it can be verified that for , the posterior distribution (conditional on  and ), , is also a multivariate normal distribution, whose mean  and covariance  can be determined by ()
+              (14a)
+                        (14b)
+where the column vector  and the matrix  are defined in the following way: if  has been sampled before stage n (i.e., the deviation term  has already been included in vector ),   then  and ; otherwise,  is formed by appending a zero to , and  is formed by appending a row and a column to , and among these new entries added, the new diagonal entry is  and all the others are zero. Namely, the following revisions are made if  is first sampled at stage n: 
+.
+ is a row vector that has a commensurate dimension with  and consists of  at the j-th entry for , and one at the entry whose index is the same with that of the entry in  corresponding to the deviation term , and zeros elsewhere. For instance, suppose the last entry of  corresponds to , then we have 
+.
+The updating equation (14) is similar with (9), but now instead of maintaining beliefs on the original mean vector , we only have to update the posterior distribution for parameter, which is typically much shorter than (although the size of  generally grows with sampling stage n as new solutions are being sampled).
+
+4.2.2 Parametric update for the variance estimate
+Note that the estimate of the variance at stage , , is needed in equation (14) for generating the posterior mean and variance for  However, it is very likely that the solution to be sampled at stage n, , has not yet been sampled or has only been sampled a few times (e.g., less than three) before stage n, leading to a poor estimate  and thus . In problems such as NSTPU, the sampling budget N is typically much smaller than the total number of solutions K, which makes it challenging for estimating the variance of unsampled solutions. Therefore, a parametric model which captures possible similarities in the variability of two close solutions can also be designed. In our application, we adopt a straightforward parametric model for estimating the variances based on set discretization. Specifically, we denote the domain of  on  by , for each , and partition  into a set of  disjoint subsets,, with . Then there are a total of  different combinations of such sets over all , and for a given  we let  be the combination index of one of these combinations such that  is in the j-th set of this combination for all . Starting with some initial estimate of the variance of each evaluation index , , for each combination index , we consider the following three cases in updating the variance estimates iteratively for stage . 
+Case 1: If  is sampled at stage n, i.e., , then its variance is estimated by the weighted average of the initial estimate and the squared deviation of each sample from the corresponding posterior means:
+         (15a)
+where  is the weight for the initial variance estimate,  is the number of samples collected for solution x up to stage n, and  is the stage at which the l-th sample of x is collected. The second equality is due to the definition of  by the first equality and  this iterative expression is computationally more efficient than the original definition in the first equality.
+    Case 2: If  is unsampled up to stage n but has the same combination index as the solution that is sampled at stage n, i.e., and , then its variance estimate is set to be equal to the average of the variance estimate of those sampled solutions that have the same combination index as x, including :
+      (15b)
+where  is the number of solutions that have been sampled by stage n and have combination index , and we denote  as the stage-n variance estimate of the evaluation index i for all the unsampled solutions with the same combination index w (). The first and the fourth equalities hold by our definition of , and the third equality is true by considering the two possible cases: 1) If  (i.e.,  has been sampled before stage n), then  so we have  ; and if  (i.e.,  is firstly sampled at stage n), we have  and thus
+                  
+ 
+where the second last equality is due to  by construction.
+    Case 3: If  is sampled before stage n but not at stage n or  is unsampled up to stage n and does not have the same combination index as , then its variance estimate is unchanged, i.e., .
+In summary, the variance estimates evolve iteratively for stage  as following: 
+       (15c)
+So after  each stage n, we just need to update the variance estimates corresponding to  by the process described above. The variance estimate of any other solution is either set equal to  or remain unchanged. We will see in Section 3.3 that this variance updating approach also help make our sampling algorithm efficient.
+
+4.2.3 The reformulated decision model for NSTPU based on parametric beliefs
+Finally, using the proposed parametric belief models, problem (11) can be reformulated as
+                 (16)
+where we define . Problem (16) seems nontrivial as there is a solution specific righthand side value in the constraint. However, we note that (15) ensures that the posterior variance estimate  has a common value for those x’s that have not been sampled by stage N and have the same combination index. Therefore, we design the following strategy in solving (16). Firstly, we solve a problem by using only information from the posterior mean of the coefficients , , for  and applying a common posterior variance estimate  to all solutions x that have the same combination index w, as following: 
+(17)
+where  is the j-th entry of , . By our definition of the partition  for the domain , , one natural way to solve (17) is by solving a set of  subproblems and comparing their results to derive the Pareto optimal solutions of (17). Each of these subproblems corresponds to a unique combination index w, and can be solved by standard multi-objective solver such as NSGAII. The next step is that for each sampled solution x, we evaluate the objective values  and , as well as check its feasibility . This step can be done conveniently as the simulation budget N is generally much smaller than the total number of solutions in . Finally, we can simply compare the objective values of the sampled feasible solutions to those of the Pareto optimal solutions of (17) (with those sampled ones deleted if any) to form the true Pareto optimal solutions for the original problem (16). 
+
+4.3 The Knowledge Gradient (KG) based sampling policy 
+We adopt the knowledge gradient based sampling policy for solving problem (16). Specifically, at each sampling stage , we go through the following steps: 
+1) Generate a set of candidate solutions, , which is the union of two separately generated sets, i.e., . The first set  is simply a random selection of  solutions . While the second set  contains the solutions that are close to the optimizers (i.e., nondominant solutions) of the deterministic optimization problem (16) (with subscript N replaced by n). Formally, we define  as the Pareto optimal front of problem (16) (with subscript N replaced by n):
+,   (18)
+if  contains more than  solutions, we simply choose ; otherwise we generate  new solutions each by firstly choosing a x uniformly at random from  and then sampling a solution from  and rounding it to the nearest integer solution in. This approach of sampling set generation is given by Algorithm 2 in the Appendix.
+    2) Compute the Knowledge Gradient (KG) factor associated with evaluation indices  for each candidate solution in , the KG factor for evaluation index i of solution x before sampling at stage n, denoted by , is defined as the expected improvement in the best posterior mean of evaluation index i among all the candidate solutions if  is sampled given the historical sampling decisions  and observations  ():
+
+                   (19) 
+Algorithm 3 and Algorithm 4 in the Appendix detail the computation of the KG factor , the key of which is to utilize the conditional predictive distribution , which has mean and covariance as (these quantities can be derived from (14)): 
+  (20a)
+where the column vector , as a function of x, can be expressed as 
+                   (20b)
+where  and  if  has been sampled before stage n; otherwise,  is formed by appending a column to the right of with the entry corresponds to solution  being one and others zero, and  is formed by appending a row and a column to , with the new diagonal entry  and all the other new entries zero, as shown below: 
+  ,     ,
+where x is the index of solution x in , and  is a unit column vector with x-th entry one. 
+    3) Pick the sampling decision  as any solution in  with nondominant KG factors for two evaluation indices , i.e., , where  denotes the Pareto optimal front of  over :
+,         (21)
+certain rule can also be enforced as to which solution in the Pareto front to be sampled, e.g., we can pick the one with the largest crowding distance (i.e., the normalized sum of its distances to its adjacent solutions in the Pareto front with respect to each objective function). 
+4) Simulate the signal plan  and observe the traffic flow output, then compute the evaluation indices . Update posterior beliefs on model parameters  by (14), and update the variance estimates by (15).
+5) If  (i.e., the simulation budget is exhausted), we solve problem (16) and obtain an optimizer for final implementation. Similar to the case for selecting the sampling decision, certain rule can be applied for selecting the final implementation plan if there is more than one nondominant solutions to (16), e.g., choose the solution with the largest crowding distance.
+The above solution procedure is summarized in Algorithm 1 in the appendix. 
+
+4.4 The choice of the basis functions for NSTPU
+   We adopt a polynomial basis function with at most order of three. Clearly, the higher the order of the polynomial, the more likely the model can better fit the true underlying function, but more terms including the cross-multiplication terms have to be included in the belief model. More specifically, the size of the coefficient vector  grows exponentially in the dimension n of the solution, a higher order polynomial model can result in significantly more computational cost. As noted by (MIT2013), a quadratic polynomial can already provide decent approximation for traffic network problems.
+
+5 Numerical experiments
+This section aims to validate the performance of GPR-KG in addressing the biobjective stochastic discreate optimization problem with a probabilistic constraint. First, the GPR-KG algorithm is tested by solving three synthetic constrained biobjective stochastic discrete optimization problems, whose theoretical Pareto optimal solutions are known. Then, it is applied to address a real-field NSTPU problem, whose objectives and constraint are all evaluated by costly stochastic simulation.
+
+5.1 Test problems
+By introducing stochastic noises and probabilistic constraint expressions and discretizing decision variables, the revised versions of ZDT1, ZDT2 and ZDT5 (Zitzler et al. 2000) come into being and are treated as the benchmark problems. Specifically, the white noises are added to each objective function and constraint function, respectively, and then biobjectives and constraint are expressed by their expectation and probabilistic counterparts. Obviously, such noises incorporated veil the relationship between the decisions and biobjective expectations/the probability of violating the constraint, and the dominance relationship between two decisions. This in fact makes the revised ZDT1, ZDT2 and ZDT5 be challenging to be solved and their formulations are given as follows. 
+
+1) Revised ZDT1 (RZDT1):
+                     (22)
+where
+        
+
+
+
+2) Revised ZDT2 (RZDT2):
+                      (23)
+where
+           
+
+
+3) Revised ZDT5 (RZDT5):
+                   (24)
+where
+                         
+
+
+For RZDT1, RZDT2 and RZDT5, the decision vector , and . The white noise is , and . Then, the theoretical Pareto optimal solutions of RZDT1 and RZDT2 are , and , and those of RZDT5 are , and . Here, the dimension d is set as 5. 
+
+To solve RZDT1, RZDT2 and RZDT5, the critical parameters of the GPR-KG algorithm are set as: the maximum number of iterations N=100, the number of pre-samples , the weight for the initial variance estimate , the number of random candidate samples , and the number of candidate samples generated by solving the current posterior parametric belief model . Moreover, three priori parametric belief models are built to estimate the underlying mean values of biobjectives and the constraint of any decision x and each one is a linear combination of 2×d basis functions: , , . For each basis function, we divide its domain into two equal partitions, and so 4d combinations of the partitions exist with the combination index . The initial estimate of the variance of each combination is set as , , .
+
+Numerical results in Fig. 1 illustrate that the biobjective points of learned solutions include two parts, that is, most points lying on the theoretical Pareto front (c.f., blue triangles), and only some ones not lying on the theoretical Pareto front and usually on its left-side (c.f., gray triangles). This indicates the good performance of GPR-KG in addressing the biobjective stochastic discrete optimization problem with a probabilistic constraint at the cost of limited computational resources. Specifically, in the iterative process, the biobjective points of iterative solutions usually scatter in the regions close to the theoretical Pareto front, and some of them fortunately locate on it, which helps the parametric belief models to learn the information about theoretical pareto front. However, there are also some biobjective points of iterative solutions that are distant from the theoretical pareto front or even infeasible (c.f., gray asterisks). This generally results from the following two causes. That is, the candidate solutions selected by the KG factor at each iterate might be from , which is sampled randomly, and so may contain the dominated or infeasible solutions; the early posterior parametric belief models fitted with limited observations might be less accurate, which causes a high probability of not finding the biobjective points closed to the theoretical Pareto front and not complying with the probabilistic constraint. 
+  
+(a)                       (b)                       (c)
+Fig. 1 Biobjective points of iterative solutions and finally searched Pareto optimal solutions by GPR-KG for (a) RZDT1, (b) RZDT2 and (c) RZDT5. Note: the iterative solutions represent the solutions selected from  by the corresponding biobjective KG factors. The learned solutions represent the finally optimized solutions when GPR-KG terminates. The biobjective points of all solutions in this figure are evaluated by real (or nominal) objective and constraint functions without stochastic noises.
+
+Meanwhile, a reliable performance indicator named inverted generational distance (IGD) (Zitzler et al. 2003) is introduced to quantify the closeness of the generated non-dominated front to a set of reference points and its diversity. It is formulated as , where  is the set of reference points in the theoretical Pareto front,  is the set of biobjective points of optimized (or iterative) solutions generated by GPR-KG and  denotes the cardinality of a set. Obviously, the smaller IGD means the better convergence and diversity of the optimized (or iterative) solutions. During the iteration process of GPR-KG, we obtain the iterative non-dominated solutions by the posterior parametric belief models and their posterior variance estimates at each iteration and then compute the corresponding IGD value. Moreover, to mitigate the impact of randomness, we carry out 10 independent runs of GPR-KG for RZDT1, RZDT2 and RZDT5, respectively, so as to calculate the corresponding average IGD values.
+
+
+
+Numerical results in Fig. 2 show that the average IGD values decrease rapidly in the early few iterations, then the decline decelerates and finally reaches a very small level. This indicates the good convergence performance of the GPR-KG algorithm. Meanwhile, detailed results in Table 1 tell us that the learned Pareto optimal solutions by GPR-KG at the cost of 111 function evaluations cover most or almost all theoretical Pareto optimal solutions, and their final IGD values are 0.055, 0.022 and 0.005 for RZDT1, RZDT2 and RZDT5, respectively. These results further validate the good convergence, diversity and efficiency of GPR-KG in dealing with the biobjective stochastic discrete optimization problems with probabilistic constraints.
+
+  
+(a)                        (b)                        (c)
+Fig. 2 Average IGD values over 10 independent runs of GPR-KG for solving (a) RZDT1, (b) RZDT2 and (c) RZDT5.
+
+Table 1 Detailed average results over 10 independent runs of GPR-KG.
+
+Test problem
+No. of FEs.
+No. of TPOS.
+A. No. of LPOS.
+
+A. IGD
+A. Comp. time
+RZDT1
+111
+32
+18.5
+
+0.055
+About 50 min
+RZDT2
+111
+32
+16.3
+
+0.103
+About 50 min
+RZDT5
+111
+12
+11.1
+
+0.005
+About 50 min
+Note: No. of FEs. denotes the number of function evaluations for each run of GPR-KG, and No. of TPOS. is the number of theoretical Pareto optimal solutions. A. No. of LPOS., A. IGD and A. Comp. time represent the average number of learned Pareto optimal solutions, the average IGD value and the average running time over 10 independent runs of GPR-KG, respectively.
+
+Moreover, we also use the iterative non-dominated solutions as the testing set to evaluate the estimation (prediction) errors of the current posterior parametric belief models with respect to biobjectives and probabilistic constraint during the iteration process. These errors are measured by Root Mean Square Errors (RMSEs) based on the estimated (predicted) and real (nominal) biobjective and constraint function values. Fig. 3 apparently shows that average RMSEs are relatively high in the early few iterations, and then decrease rapidly to reach a small and stable level. This implies the more and more accurate posterior parametric belief models and posterior variance estimates as the iteration goes on (i.e., the number of accumulative evaluated samples increases). Specifically, after 50 iterations, average RMSE of  reaches as small as about 0.021, 0.022 and 0.018 for RZDT1, RZDT2 and RZDT5, respectively; average RMSE of  reaches as small as about 0.227, 0.123 and 0.159 for RZDT1, RZDT2 and RZDT5, respectively; and average RMSE of  reaches as small as about 0.009, 0.006 and 0.025 for RZDT1, RZDT2 and RZDT5, respectively. So, the fitted posterior parametric belief models after 50 iterations in fact are accurate enough and can well approximate the response surfaces of the two objectives and the probability constraint.
+  
+(a)                         (b)                         (c)
+Fig. 3 Average estimation (prediction) errors of the current posterior parametric belief models with respect to (a) , (b)  and (c) , over 10 independent runs of the GPR-KG algorithm for solving RZDT1, RZDT2 and RZDT5. Note: , .
+
+In addition, we evaluate each of the iterative non-dominated solutions by 100 times of stochastic constraint function (i.e., ) and determine it as an infeasible solution if it violates the constraint (i.e., ) more than five times. Numerical results in Fig. 4 illustrate that average number of infeasible solutions in the iterative non-dominated solutions is relatively high in the early few iterations, and then decreases rapidly to stabilize at zero. This validates the good ability of the GPR-KG algorithm in dealing with the probability constraint.
+
+
+ (e)                       (f)                     (g)
+Fig. 4 Average number of infeasible solutions in the iterative non-dominated solutions over 10 independent runs of the GPR-KG algorithm for solving (a) RZDT1, (b) RZDT2 and (c) RZDT5. 
+
+Last but not least, we further carry out the sensitivity analyses of the performance of the GPR-KG algorithm with respect to three critical parameters, i.e., N,  and N0. Obviously, Fig. 5(a) shows the decreasing trend of average IGD values as N increases. That is, the convergence and diversity performance of the GPR-KG algorithm would be improved by consuming more computation burden (i.e., more function evaluations). This is because the more accurate posterior parametric belief models fitted with more observations are conducive to searching more non-dominated solutions close to the theoretical Pareto optimal ones. Fig. 5(b) indicates the increasing trend of the average IGD values as  increases, which results from that the higher  would produce more conservative non-dominated solutions against the probabilistic constraint. Fig. 5(c) illustrates the average IGD values are rather insensitive to N0, which means the fitting accuracies of the priori parametric belief models do not influence the convergence and diversity performance of the GPR-KG algorithm. Moreover, the sensitivity analyses with respect to N and  also explain why we set N and  as high as 100 and 0.01 respectively in aforementioned numerical experiments. That is, the performance of the GPR-KG algorithm under N=100 or  is satisfactory, and further increasing N or decreasing  would not help significantly improve the performance. 
+
+   
+(a)                         (b)                         (c)
+Fig. 5 Average IGD values over 10 independent runs of the GPR-KG algorithm for solving RZDT1, RZDT2 and RZDT5 under various values of (a) N, (b)  and (c) N0.
+
+5.2 Network-wide signal timing problem
+Signalized intersection plays an important role in the network-wide traffic efficiency, traffic equity and vehicular emissions, and it is also a hot and difficult topic to study the network-wide signal timing optimization considering multi-criteria. This application employs the microscopic traffic simulator VISSIM as an evaluation tool of network-wide signal timing plan, due to its flexibility of designing any type of traffic element, and capability of capturing the complicated relationship between the signal timing plan and multi evaluation indices. Meanwhile, the mature COM interface in VISSIM also allows the inter-process communication and data exchange between VISSIM and other compatible computational software (e.g., MATLAB). So, we first construct the SO platform by integrating VISSIM with MATLAB through the COM interface. Then, an urban road network in Changsha, China is modelled by VISSIM as the experimental scenario, which consists of 15 signalized intersections, 5 non-signalized intersections, 29 entries, 24 exits and 31 road links (c.f., Fig. 6). The detailed calibration process and results about the traffic simulation model can refer to Zheng et al. (2019a, 2019b). In the SO platform, given a specific network-wide signal timing plan, the calibrated traffic simulator will output individual vehicular information after completing the traffic simulation run, which can be used to calculate three typical traffic evaluation indices (i.e., D, A and E in Appendix A).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 
+                                  (b)
+Fig. 6 Study site, (a) a regional urban road network in Changsha, China, and (b) its VISSIM model.
+
+For this NSTPU problem, the decision vector x consists of the signal timings of 47 signal phases in this regional urban road network. The perturbed network inflow vector is expressed by , where VI1 ×29 is the calibrated network inflow vector of 29 entries in this network (Zheng et al., 2019a, 2019b) and can be treated as the nominal network inflow vector.  and  are set for the probabilistic constraint. Several key parameters of the GPR-KG algorithm are set as: N=300, , , , and . Meanwhile, the same type of combination of the basis functions in section 5.1 is applied here. To reduce the computation burden, only the domains of some particular basis functions instead of all ones are divided into two equal partitions. These particular basis functions are the linear item ones which correspond to green timings of signal phases for five intersections numbered 2, 6, 8, 12 and 14 along two main roads (i.e., Shaoshan Rd and Furong Middle Rd), c.f., Fig. 6(b)). So, there are 220 combinations of these partitions with the combination index . The initial estimate of the variance of each partition is set as , , , which is determined by a small number of simulation evaluations. 
+
+During the numerical experiment, 100 simulation evaluations for pre-samples are used for initially fitting the parametric belief models with respect to biobjectives and probabilistic constraint, and another 300 simulations are allocated to evaluate the infilled signal control plans in the latter iterations. It takes about 30 hours on an Intel Xeon 2.0 GHz to terminate the GPR-KG algorithm, and then the non-dominated solutions (that correspond to learned PF) result from solving the final posterior parametric belief models. Meanwhile, all iterative signal control plans also generate their own non-dominated solutions (that correspond to PF for iterative solutions). Then, above two types of non-dominated solutions result in the final ones that correspond to the final PF. Aforementioned numerical results in Fig. 7 show that the final non-dominated solutions significantly perform better than the iterative ones from three aspects of D, A and E. In particular, the E values of all non-dominated solutions are smaller than 0.9, which implies the satisfaction of the probalistic constraint, while those of the early iterative solutions cannot guarantee this aspect. In addition, the dispersive values of D, A and E of iterative signal control plans also indicates the extensive exploration capability of the GPR-KG algorithm in the domain space of three evaluation indices.
+
+
+
+Fig. 7 D, E and A values of iterative and non-dominated signal control plans by GPR-KG. Note: the tri-objective points of all iterative and non-dominated solutions in this figure are (re)evaluated by the final posterior parametric belief models. 
+
+Furthermore, we compare nine signal control plans by performing 100 independent simulation evaluations for each comparison solution so as to mitigate the influence of stochastic network inflows, that is, five non-dominated solutions  to  (that correspond to learned PF), three non-dominated solutions  to  (that correspond to PF for iterative solutions) and the field-implemented signal control plan . Numerical results in Fig. 8 show that various percentile values and fluctuation ranges of D, A and E values by 100 independent simulation evaluations for each non-dominated signal control plan are smaller than those for the field-implemented one. This in fact validates the effectiveness of GPR-KG in solving the NSTPU problem. Moreover,  to  do not perform worse than or outperform  to  in terms of D, A and E, which means the final posterior parametric belief models are accurate enough to generate the well-performed solutions. From Fig. 9, similar conclusions can also be found and only  to  are able to comply with the probabilistic constraint.
+
+
+
+
+
+
+
+In addition, more detailed comparison results of eight non-dominated signal control plans are given in Table 3. Obviously,  to  improve ,  and  by at most 16.2%, 14.2% and 22.6%, respectively, and  to  improve ,  and  by at most 11.4%, 14.7% and 15.7%, respectively. At the same time, the D, A and E variances for  to  are smaller or not larger than those for  to . Particularly, the 95% quantities of the E values for  to  are all smaller than 0.9, while those for  to  are all higher than 0.9. These results in fact accord with those in Fig. 9(c). This means that the non-dominated solutions resulting from iterative solutions do not obey the probability constraint, although being able to achieve good or satisfactory performance in terms of D, A and E. Fortunately, the non-dominated solutions resulting from the final posterior parametric belief models can overcome the issue of violating the probability constraint. This is because the final posterior parametric belief models and posterior variance estimates have more accurate estimation (or prediction) of the mean values of biobjectives and the probabilistic constraint than the intermediate parametric belief models and variance estimates used to determine the iterative solution. In conclusion, all above numerical results validate the good ability of GPR-KG in addressing the NSTPU problem.
+
+      
+(a)                         (b)                          (c)
+Fig. 8 Boxplots of (a) relative total delay, (b) relative traffic equity and (c) relative vehicular emission for nine comparison solutions. 
+
+  
+(a)                         (b)                       (c)
+Fig. 9 Empirical CDFs of (a) relative total delay, (b) relative traffic equity and (c) relative vehicular emission for nine comparison solutions. 
+
+Table 3 Detailed comparison of eight non-dominated signal control plans.
+Signal control plan
+
+
+
+(, , )
+(, , )
+
+
+0.890
+0.902
+0.843
+(11.0%↓, 9.8%↓, 15.7%↓)
+(0.004,0.002, 0.005)
+0.960
+
+0.886
+0.853
+0.859
+(11.4%↓, 14.7%↓, 14.1%↓)
+(0.004,0.001, 0.005)
+0.915
+
+0.966
+0.910
+0.915
+(3.4%↓, 9.0%↓, 8.5%↓)
+(0.003,0.001, 0.007)
+1.022
+
+0.876
+0.885
+0.792
+(12.4%↓, 11.5%↓, 20.8%↓)
+(0.001, 0.002, 0.004)
+0.893
+
+0.896
+0.858
+0.806
+(10.4%↓, 14.2%↓, 19.4%↓)
+(0.003, 0.001, 0.004)
+0.899
+
+0.860
+0.889
+0.796
+(14.0%↓, 11.1%↓, 20.4%↓)
+(0.002,0.001, 0.003)
+0.871
+
+0.844
+0.903
+0.780
+(15.6%↓, 9.7%↓,22.0%↓)
+(0.002, 0.001, 0.004)
+0.878
+
+0.838
+0.917
+0.774
+(16.2%↓, 8.3%↓, 22.6%↓)
+(0.001, 0.001, 0.003)
+0.861
+Note: ,  and  denote the average D, A, and E values over 100 independent simulation evaluations, respectively, and ,  and  represent the corresponding D, A, and E variances, respectively. Compared with the benchmark values (1,1,1) of the field-implemented signal control plan, ,  and  represent the percentage changes of ,  and , respectively, for a non-dominated signal control plan.  denotes  quantile of the E values over 100 independent simulation evaluations. ↓ is the improvement indicator for ,  and . 
+
+
+7 Conclusion
+
+
+
+
+
+
+
+
+
+
+
+
+Appendix A: Three evaluation indices of the network signal timing
+Given a network-wide signal timing plan, the calibrated traffic simulation model will output the individual vehicle information, which helps to calculate the evaluation indices about traffic efficiency, traffic equity and vehicular emissions. As for the traffic efficiency, the relative total delay (c.f., Eq.(a1)) is utilized as the evaluation index.
+                                (a1)
+where dh is the delay experienced by vehicle h during the simulation,  is the total number of vehicles during the simulation, C is the normalization constant regarding the total delay from the calibrated traffic simulator with the field implemented signal plan. Obviously, the lower D value means the higher traffic efficiency. 
+
+As for the traffic equity, the Atkinson index proposed to measure the inequity in social welfare distribution (Atkinson, 1970) is adopted and formulated as
+             (a2)
+where  denotes the travel time ratio of vehicle h that can compare the benefits achieved by travelers from the same and various routes,  is the travel time of vehicle h, denotes the route that vehicle h traverses,  is the average travel time of route ,  indicates the number of vehicles from route . That is,  are measured by the average travel time of all vehicles from route .  is the mean travel time ratio.  is often called the “inequality aversion parameter”. When  (no aversion to inequity), . When  (infinite aversion to inequity), . So,  varies between 0 and 1, and the lower  for a given  value means the more equal distribution of travel time ratios.
+
+Moreover, to describe the relative change of traffic equity under various signal plans, the relative Atkinson index is given as
+                                (a3)
+where  is the Atkinson index evaluated by the calibrated traffic simulator with the field implemented signal plan, and treated as the normalization constant regarding the traffic equity.
+
+As for the vehicular emissions, a linear combination of four pollutants’ emissions (Mayeres et al., 1996; Osorio and Nanduri, 2015b) is employed and formulated as
+             (a4)
+where wCO2, wNOx, wVOC and wPM are the economic weighting parameters of CO2, NOx, VOC, and PM pollutants, respectively, and nCO2, nNOx, nVOC and nPM are normalization constants for these pollutants. The total emission (g) of pollutant {CO2, NOx, VOC, PM} during the simulation is calculated by
+                            (a5)
+where  is the instantaneous emission rate of pollutant  (g/s) for vehicle h at time  (Panis et al., 2006),  and  are the beginning and ending time-instants of vehicle h appearing in the simulation network, respectively. vh() and ah() denote the instantaneous speed (m/s) and the instantaneous acceleration (m/s2) of vehicle h at time , respectively.  is the minimal emission rate of pollutant  (g/s) for vehicle h, and  to  are emission rate coefficients for pollutant  and vehicle h. 
+
+Similarly, to describe the relative change of vehicular emissions under various signal timing plans, the relative vehicular emission is used and expressed as
+                                (a6)
+where  is the vehicular emissions computed by the calibrated traffic simulator with the field implemented signal plan, and treated as the normalization constant regarding vehicular emissions.
+
+
+Appendix B: Pseudo-codes of algorithms.
+
+
+Algorithm 1: GPR based simulation optimization algorithm for solving NSTPUInputs:, , , , ,, for, ,  for , , , , ;  Output:  (the Pareto optimal front) 1:    an empty matrix % stores sampled solutions and their times sampled 2:  for n = 1 to N do3:    generate  by Algorithm 24:    for k =1 to  do5:      k-th element in 6:      if n ==1  or    any entry of 1st column of  and 7:         8:      else9:         10:     end if11:   end for10:   compute  by Algorithm 312:   simulate solution  and observe output 13:   compute and  ( by formula (14) 14:   compute  by (15a) and  by (15b)  15：  if   any entry of 1st column of            16:    else           with the last entry of the row corresponds to x added by 117:  end if18: end for19: solve problem (16) and obtain its Perato front  defined in (18)Algorithm 1: GPR based simulation optimization algorithm for solving NSTPUInputs:, , , , ,, for, ,  for , , , , ;  Output:  (the Pareto optimal front) 1:    an empty matrix % stores sampled solutions and their times sampled 2:  for n = 1 to N do3:    generate  by Algorithm 24:    for k =1 to  do5:      k-th element in 6:      if n ==1  or    any entry of 1st column of  and 7:         8:      else9:         10:     end if11:   end for10:   compute  by Algorithm 312:   simulate solution  and observe output 13:   compute and  ( by formula (14) 14:   compute  by (15a) and  by (15b)  15：  if   any entry of 1st column of            16:    else           with the last entry of the row corresponds to x added by 117:  end if18: end for19: solve problem (16) and obtain its Perato front  defined in (18)
+Algorithm 1: GPR based simulation optimization algorithm for solving NSTPU
+Inputs:, , , , ,, for, ,  for , , , , ;  
+Output:  (the Pareto optimal front) 
+1:    an empty matrix % stores sampled solutions and their times sampled 
+2:  for n = 1 to N do
+3:    generate  by Algorithm 2
+4:    for k =1 to  do
+5:      k-th element in 
+6:      if n ==1  or    any entry of 1st column of  and 
+7:         
+8:      else
+9:         
+10:     end if
+11:   end for
+10:   compute  by Algorithm 3
+12:   simulate solution  and observe output 
+13:   compute and  ( by formula (14) 
+14:   compute  by (15a) and  by (15b)  
+15：  if   any entry of 1st column of 
+           
+16:    else
+           with the last entry of the row corresponds to x added by 1
+17:  end if
+18: end for
+19: solve problem (16) and obtain its Perato front  defined in (18)
+Algorithm 1: GPR based simulation optimization algorithm for solving NSTPU
+Inputs:, , , , ,, for, ,  for , , , , ;  
+Output:  (the Pareto optimal front) 
+1:    an empty matrix % stores sampled solutions and their times sampled 
+2:  for n = 1 to N do
+3:    generate  by Algorithm 2
+4:    for k =1 to  do
+5:      k-th element in 
+6:      if n ==1  or    any entry of 1st column of  and 
+7:         
+8:      else
+9:         
+10:     end if
+11:   end for
+10:   compute  by Algorithm 3
+12:   simulate solution  and observe output 
+13:   compute and  ( by formula (14) 
+14:   compute  by (15a) and  by (15b)  
+15：  if   any entry of 1st column of 
+           
+16:    else
+           with the last entry of the row corresponds to x added by 1
+17:  end if
+18: end for
+19: solve problem (16) and obtain its Perato front  defined in (18)
+Algorithm 2: Parametric belief based candidate sample set generation for NSTPUInputs: , , , , ;  Output: 1:     Ø2:   for k =1 to  do3:    pick an integer vector x randomly from  4:    if  then5:        6:    end if7:   end for8:   solve for the Perato front  defined in (18) of problem (16) (with N replaced by n-1)  9:   if 10:      11:  else12:    for k =1 to  do13:      select a solution x randomly from 14:      sample  from  and round to integer values.15:        16:      if  then17:          18:      end if19:    end for20:  end ifAlgorithm 2: Parametric belief based candidate sample set generation for NSTPUInputs: , , , , ;  Output: 1:     Ø2:   for k =1 to  do3:    pick an integer vector x randomly from  4:    if  then5:        6:    end if7:   end for8:   solve for the Perato front  defined in (18) of problem (16) (with N replaced by n-1)  9:   if 10:      11:  else12:    for k =1 to  do13:      select a solution x randomly from 14:      sample  from  and round to integer values.15:        16:      if  then17:          18:      end if19:    end for20:  end if
+Algorithm 2: Parametric belief based candidate sample set generation for NSTPU
+Inputs: , , , , ;  Output: 
+1:     Ø
+2:   for k =1 to  do
+3:    pick an integer vector x randomly from  
+4:    if  then
+5:        
+6:    end if
+7:   end for
+8:   solve for the Perato front  defined in (18) of problem (16) (with N replaced by n-1)  
+9:   if 
+10:      
+11:  else
+12:    for k =1 to  do
+13:      select a solution x randomly from 
+14:      sample  from  and round to integer values.
+15:        
+16:      if  then
+17:          
+18:      end if
+19:    end for
+20:  end if
+Algorithm 2: Parametric belief based candidate sample set generation for NSTPU
+Inputs: , , , , ;  Output: 
+1:     Ø
+2:   for k =1 to  do
+3:    pick an integer vector x randomly from  
+4:    if  then
+5:        
+6:    end if
+7:   end for
+8:   solve for the Perato front  defined in (18) of problem (16) (with N replaced by n-1)  
+9:   if 
+10:      
+11:  else
+12:    for k =1 to  do
+13:      select a solution x randomly from 
+14:      sample  from  and round to integer values.
+15:        
+16:      if  then
+17:          
+18:      end if
+19:    end for
+20:  end if
+Algorithm 3: KG-based sampling decision for NSTPUInputs: , , , , , , ; Output: 1:   a -by-3 matrix 2:  Ø3:   for k =1 to  do4:      k-th element in 5:    for i = 1 to 2 do % 1 and 2 represent “D” and “A”, respectively6:       compute using Algorithm 47:    end for  8:   k-th row of  9:   end for 10: sort the rows of  in nondecreasing order of its 2nd column11: for k =1 to  do12:  if k  or  13:      k-th element in 14:      15:  end if16: end for17: return   an element in  %pick arbitrarily or by certain ruleAlgorithm 3: KG-based sampling decision for NSTPUInputs: , , , , , , ; Output: 1:   a -by-3 matrix 2:  Ø3:   for k =1 to  do4:      k-th element in 5:    for i = 1 to 2 do % 1 and 2 represent “D” and “A”, respectively6:       compute using Algorithm 47:    end for  8:   k-th row of  9:   end for 10: sort the rows of  in nondecreasing order of its 2nd column11: for k =1 to  do12:  if k  or  13:      k-th element in 14:      15:  end if16: end for17: return   an element in  %pick arbitrarily or by certain rule
+Algorithm 3: KG-based sampling decision for NSTPU
+Inputs: , , , , , , ; Output: 
+1:   a -by-3 matrix 
+2:  Ø
+3:   for k =1 to  do
+4:      k-th element in 
+5:    for i = 1 to 2 do % 1 and 2 represent “D” and “A”, respectively
+6:       compute using Algorithm 4
+7:    end for  
+8:   k-th row of  
+9:   end for 
+10: sort the rows of  in nondecreasing order of its 2nd column
+11: for k =1 to  do
+12:  if k  or  
+13:      k-th element in 
+14:      
+15:  end if
+16: end for
+17: return   an element in  %pick arbitrarily or by certain rule
+Algorithm 3: KG-based sampling decision for NSTPU
+Inputs: , , , , , , ; Output: 
+1:   a -by-3 matrix 
+2:  Ø
+3:   for k =1 to  do
+4:      k-th element in 
+5:    for i = 1 to 2 do % 1 and 2 represent “D” and “A”, respectively
+6:       compute using Algorithm 4
+7:    end for  
+8:   k-th row of  
+9:   end for 
+10: sort the rows of  in nondecreasing order of its 2nd column
+11: for k =1 to  do
+12:  if k  or  
+13:      k-th element in 
+14:      
+15:  end if
+16: end for
+17: return   an element in  %pick arbitrarily or by certain rule
+Algorithm 4: Computation of the KG factorInputs: ,, , , , , ; Output: 1:  index each element in   by 1 to 2:  x  the index of solution 3:   a -by-dim() matrix 4:  for k = 1 to 5:     k-th element in 6:    k-th row of   7:  end for8:    9:  if   any entry of 1st column of  %  has not been sampled10:          % add a column vector  to the right11:         12: end if13: p  14: q  /15: sort the pairs  so that  are in non-decreasing order, and ties in q are broken so that  if 16:  remove each pair j in  if  studyate intger p alternatives in each iteration 17:  J  the number of remaining pairs 18:  , 19:  for j =1 to J-1 do20:     21:  end for22: remove each triplet j in  if 23:  J'  the number of remaining triplets 24: return Algorithm 4: Computation of the KG factorInputs: ,, , , , , ; Output: 1:  index each element in   by 1 to 2:  x  the index of solution 3:   a -by-dim() matrix 4:  for k = 1 to 5:     k-th element in 6:    k-th row of   7:  end for8:    9:  if   any entry of 1st column of  %  has not been sampled10:          % add a column vector  to the right11:         12: end if13: p  14: q  /15: sort the pairs  so that  are in non-decreasing order, and ties in q are broken so that  if 16:  remove each pair j in  if  studyate intger p alternatives in each iteration 17:  J  the number of remaining pairs 18:  , 19:  for j =1 to J-1 do20:     21:  end for22: remove each triplet j in  if 23:  J'  the number of remaining triplets 24: return 
+Algorithm 4: Computation of the KG factor
+Inputs: ,, , , , , ; Output: 
+1:  index each element in   by 1 to 
+2:  x  the index of solution 
+3:   a -by-dim() matrix 
+4:  for k = 1 to 
+5:     k-th element in 
+6:    k-th row of   
+7:  end for
+8:    
+9:  if   any entry of 1st column of  %  has not been sampled
+10:          % add a column vector  to the right
+11:         
+12: end if
+13: p  
+14: q  /
+15: sort the pairs  so that  are in non-decreasing order, and ties in q are broken so that  if 
+16:  remove each pair j in  if  studyate intger p alternatives in each iteration 
+17:  J  the number of remaining pairs 
+18:  , 
+19:  for j =1 to J-1 do
+20:     
+21:  end for
+22: remove each triplet j in  if 
+23:  J'  the number of remaining triplets 
+24: return 
+Algorithm 4: Computation of the KG factor
+Inputs: ,, , , , , ; Output: 
+1:  index each element in   by 1 to 
+2:  x  the index of solution 
+3:   a -by-dim() matrix 
+4:  for k = 1 to 
+5:     k-th element in 
+6:    k-th row of   
+7:  end for
+8:    
+9:  if   any entry of 1st column of  %  has not been sampled
+10:          % add a column vector  to the right
+11:         
+12: end if
+13: p  
+14: q  /
+15: sort the pairs  so that  are in non-decreasing order, and ties in q are broken so that  if 
+16:  remove each pair j in  if  studyate intger p alternatives in each iteration 
+17:  J  the number of remaining pairs 
+18:  , 
+19:  for j =1 to J-1 do
+20:     
+21:  end for
+22: remove each triplet j in  if 
+23:  J'  the number of remaining triplets 
+24: return 
+
+References
+Levinson, D., Zhang, L., 2006. Ramp meters on trial: evidence from the Twin Cities metering holiday. Transport. Res. Part A 40 (10), 810–828.
+Ma, J.T., Zhang, M.H., 2008. An Efficiency-Equity Solution to the Integrated Corridor Control Problem. Institute of Transportation Studies. University of California Davis, Research Report: UCD-ITS-RR-08-51.
+Meng, Q., Khoo, H.L., 2010. A Pareto-optimization approach for a fair ramp metering. Transport. Res. Part C 18 (4), 489–506.
+Zheng, L., Xue, X., Xu, C., Ran, B., 2019a. A stochastic simulation-based optimization method for equitable and efficient network-wide signal timing under uncertainties. Transportation Research Part B 122, 287-308.
+Zheng, L., Xu, C., Jin, P.J., Ran, B., 2019b. Network-wide signal timing stochastic simulation optimization with environmental concerns. Applied Soft Computing Journal 77, 678-687.
+Unal, A., Rouphail, N.M., Frey, H.C., 2003. Effect of arterial signalization and level of service on measured vehicle emissions. Transp. Res. Rec. 1842, 47–56.
+Rakha, H., Ding, Y., 2003. Impacts of stops on vehicle fuel consumption and emissions. ASCE J. Transp. Eng. 129 (1), 23–32.
+Stevanovic, A., Stevanovic, J., Zhang, K., Batterman, S., 2009. Optimizing traffic control to reduce fuel consumption and vehicular emissions. Integrated approach with VISSIM, CMEM, and VISGAOST. Transp. Res. Rec. 2128, 105–113.
+Osorio, C., Nanduri, K., 2015a. Energy-efficient urban traffic management: a microscopic simulation-based approach. Transport. Sci. 49 (3), 637–651.
+Osorio, C., Nanduri, K., 2015b. Urban transportation emissions mitigation: coupling high-resolution vehicular emissions and traffic models for traffic signal optimization. Transport. Res. Part B 81, 520-538.
+Zhang, L., Yin, Y., Chen, S., 2013. Robust signal timing optimization with environmental concerns. Transp. Res. C 29, 55–71.
+Kotsialos, A., Papageorgiou, M., 2004. Efficiency and equity properties of network-wide ramp metering with AMOC. Transport. Res. Part C 12 (6), 401–420.
+Zhang, L., Levinson, D., 2004. Optimal freeway ramp control without origin-destination information. Transport. Res. Part B 38 (10), 869–887.
+Kesten, A.S., Ergün, M., Yai, T., 2013. An analysis on efficiency and equity of fixed-time ramp metering. J. Transport. Technol. 3 (2A), 48–56.
+
+Cooper K., Hunter S.R., Nagaraj K., 2020. Biobjective simulation optimization on integer lattices using the epsilon-constraint method in a retrospective approximation framework, INFORMS Journal on Computing, Articles in Advance, pp.1-21.
+Hong L.J., Nelson B.L., 2006. Discrete optimization via simulation using COMPASS, Operations Research, 54(1), pp.115-129.
+Li H.B., Lee L.H., Chew E.P., Lendermann P., 2015. MO-COMPASS: a fast convergent search algorithm for multi-objective discrete optimization via simulation, IIE Transactions, 47, 1153-1169.
+Semelhago M., Nelson B.L., Song E., Wachter A., 2020. Rapid discrete optimization via simulation with Gaussian Markov random fields, INFORMS Journal on Computing, Articles in Advance, pp.1-16.
+Fan Q., Hu J., 2018. Surrogate-based promising area search for Lipschitz continuous simulation optimization, INFORMS Journal on Computing, 30(4), pp.677-693.
+Zheng L., Xue X., Xu C., Ran B., 2019. A stochastic simulation-based optimization method for equitable and efficient network-wide signal timing under uncertainties, Transportation Research Part B, 122, 287-308. 
+Ryu J., Kim S., 2014. A derivative-free trust-region method for biobjective optimization, SIAM Journal on Optimization, 24(1), 334-362.
+
+Feliot P., Bect J., Vazquez E., 2016. A Bayesian approach to constrained single- and multi-objective optimization, 4th World Congress on Global Optimization (WCGO), Gainesville, FL, FEB 22-25, 2015.
+Müller J., Woodbury, J.D., 2017. GOSAC: global optimization with surrogate approximation of constraints, Journal of Global Optimization, 69, 117-136.
+Müller J., Shoemaker C.A., Piché R., 2014. SO-I: a surrogate model algorithm for expensive nonlinear integer programming problems including global optimization applications, Journal of Global Optimization, 59, 865-889.
+Müller J., Shoemaker C.A., Piché R., 2013. SO-MI: a surrogate model algorithm for computationally expensive nonlinear mixed-integer black-box global optimization problems, Computers & Operations Research, 40, 1383-1400.
+Regis R.G., 2011. Stochastic radial basis function algorithms for large-scale optimization involving expensive black-box objective and constraint functions, Computers & Operations Research, 38, 837-853. 
+Regis R.G., Shoemaker C.A., 2007. A stochastic radial basis function method for the global optimization of expensive functions, INFORMS Journal on Computing, 19(4), 497-509.
+Mayeres, I., Ochelen, S., Proost, S., 1996. The marginal external costs of urban transport. Transp. Res. D 1 (2), 111–130.
+Panis, L., Broekx, S., Liu, R., 2006. Modeling instantaneous traffic emission and the influence of traffic speed limits. Sci. Total Environ. 371, 270–285.
+Osorio, C., Bierlaire, M., 2013. A simulation-based optimization framework for urban transportation problems. Operations Research 61 (6), 1333-1345.
+
+Huang D, Allen TT, Notz WI, Zeng N (2006) Global optimization of stochastic black-box systems via sequential kriging meta-models. J. Global Optim. 34(3):441–466.
+Forrester AIJ, Keane AJ (2009) Recent advances in surrogate-based optimization. Progress in Aerospace Sciences. 45(1), 50–79.
+Picheny V, Ginsbourger D, Richet Y, Caplin G (2013) Quantile-based optimization of noisy computer experiments with tunable precision. Technometrics 55(1):2–13.
+Ankenman B, Nelson BL, Staum J (2010) Stochastic kriging for simulation metamodeling. Oper. Res. 58(2):371–382.
+Deng H, ShaoW, Ma Y,Wei Z (2012) Bayesian metamodeling for computer experiments using the Gaussian Kriging models. Quality Reliability Engrg. Internat. 28(4):455–466.
+Ng SH, Yin J (2012) Bayesian kriging analysis and design for stochastic simulations. ACM Trans. Modeling Comput. Simulation (TOMACS) 22(3):1–26.
+Chen, X., He, X., Xiong, C., Zhu, Z., Zhang, L., 2018. A Bayesian stochastic kriging optimization model dealing with heteroscedastic simulation noise for freeway traffic management. Transportation science, Articles in advance, 1-21.
+Quan N, Yin J, Ng SH, Lee LH (2013) Simulation optimization via kriging: A sequential search using expected improvement with computing budget constraints. IIE Trans. 45(7):763–780.
+Pedrielli G, Wang S, Ng SH (2020) An extended two-stage sequential optimization approach: Properties and performance. Eur. J. Oper. Res. 287(3):929–945.
+Chen CH, Lin J, Yücesan E, Chick SE (2000) Simulation budget allocation for further enhancing the efficiency of ordinal optimization. Discrete Event Dynamic Systems 10(3):251–270.
+Chen X, Hemmati S, Yang F (2017) Stochastic co-kriging for steadystate simulation metamodeling. Page EH, Wainer G, Chan V, D' Ambroglio A, Zacharewicz, Mustafee N, eds. Proc. 2017 Winter Simulation Conf. (IEEE, Piscataway, NJ), 1750–1761.
+Kennedy MC, O’Hagan A (2000) Predicting the output from a complex computer code when fast approximations are available. Biometrika 87(1):1–13.
+Longerstaey J, Martin S (1996) Riskmetrics technical document (Morgan Guaranty Trust Company of New York, New York).
+Wipplinger E (2007) Philippe Jorion: Value at risk: The new benchmark for managing financial risk. Financial Markets Portfolio Management 21(3):397–398.
+Cope EW, Mignola G, Antonini G, Ugoccioni R (2009) Challenges in measuring operational risk from loss data. J. Oper. Risk. 4(4):3–27.
+Koenker R, Hallock KF (2001) Quantile regression. J. Econom. Perspect. 15(4):143–156.
+Chen EJ (2009) Metamodels for estimating quantiles of systems with one controllable parameter. Simulation 85(5):307–317.
+Dabo-Niang S, Thiam B (2010) Robust quantile estimation and prediction for spatial processes. Statist. Probab. Lett. 80(17):1447–1458.
+Chen X, Kim KK (2016) Efficient VaR and CVaR measurement via stochastic kriging. INFORMS J. Comput. 28(4):629–644.
+Xie W, Wang B, Zhang Q (2018) Metamodel-assisted risk analysis for stochastic simulation with input uncertainty. Johnson B, Jain S, Rose O, Rabe R, Skoogh A, Mustafee N, Juan AA, eds. Proc. 2018 Winter Simulation Conf. (IEEE Press, Piscataway, NJ), 1766–1777.
+Wang S., Ng S.H., Haskell W.B., 2021. A multilevel simulation optimization approach for quantile functions. Informs Journal of Computing, Articles in advance, 1-17.
+Salemi P.L., Song E., Nelson B.L., Staum J., 2019. Gaussian Markov random fields for discrete optimization via simulation: Framework and algorithms. Operations Research, 67(1):250–266.
+Zitzler, E., Deb, K., & Thiele, L. (2000). Comparison of multiobjective evolutionary algorithms: Empirical results. Evolutionary computation, 8(2), 173-195.

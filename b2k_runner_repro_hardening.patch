@@ -1,0 +1,276 @@
+diff --git a/GPR_KG_Code/experiments/run_post_c10_b2k_structural_atlas_postmortem_v0.py b/GPR_KG_Code/experiments/run_post_c10_b2k_structural_atlas_postmortem_v0.py
+--- a/GPR_KG_Code/experiments/run_post_c10_b2k_structural_atlas_postmortem_v0.py
++++ b/GPR_KG_Code/experiments/run_post_c10_b2k_structural_atlas_postmortem_v0.py
+@@ -28,6 +28,8 @@ import b2k_structural_atlas as atlas
+ PACKAGE_IDENTITY = (
+     "c4fee0cbf519764672af6b5a3010bb44c97ae12424d7ca4485aa16d068ef553f")
++PACKAGE_ARTIFACT_MAP_SHA256 = (
++    "13fd1b3ae5524d5b92f9f99ddc8f7647d81bad2ca3aedd5d71b319fda0342387")
+ PHASE_C_RUN_IDENTITY = (
+     "557863c95047873cfd02a05edd2f98edd031459e45ab540787945d9386a138b1")
+ PHASE_C_ARTIFACT_MAP_SHA256 = (
+@@ -42,6 +44,16 @@ RESPONSE_SCALES = (5.0, 5.0, 30.0)
+ EXPECTED_CELLS = len(CONTRACTS) * REPLICATES * OUTPUTS
+ EXPECTED_CANDIDATE_FITS = EXPECTED_CELLS * len(
+     atlas.ATLAS_SPECIFICATIONS)
++FROZEN_WORKERS = 32
++BLAS_THREAD_LIMIT = 1
++THREAD_VARIABLES = (
++    "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
++    "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS",
++)
++FIT_PACKAGE_ALLOWLIST = {
++    "anonymous_responses.npy", "artifact_hashes.json", "complete_keys.npy",
++    "complete_mean_design.npy", "complete_variance_design.npy",
++    "mean_design.npy", "metadata.json", "observation_indices.npy",
++    "observation_keys.npy", "variance_design.npy",
++}
+ OPERATIONAL_SEAL_ID = (
+     "B2K-STRUCTURAL-ATLAS-POSTMORTEM-OPERATIONAL-SEAL-v0")
+ SOURCE_RELATIVE_PATHS = (
+@@ -119,6 +131,10 @@ def write_json_atomic(path, value, *, overwrite=False):
+     os.replace(temporary, path)
+ 
+ 
++def thread_controls_valid():
++    return all(os.environ.get(name) == "1" for name in THREAD_VARIABLES)
++
++
+ def source_hashes(code_root=CODE_ROOT):
+     root = Path(code_root)
+     records = {}
+@@ -140,11 +156,15 @@ def verify_operational_seal(path, source_revision, source_map):
+         "source_revision": str(source_revision),
+         "source_hashes": source_map,
+         "package_identity": PACKAGE_IDENTITY,
++        "package_artifact_map_sha256": PACKAGE_ARTIFACT_MAP_SHA256,
+         "phase_c_run_identity": PHASE_C_RUN_IDENTITY,
+         "phase_c_artifact_map_sha256": PHASE_C_ARTIFACT_MAP_SHA256,
+         "phase_c_audit_identity": PHASE_C_AUDIT_IDENTITY,
+         "phase_c_audit_map_sha256": PHASE_C_AUDIT_MAP_SHA256,
+         "archived_response_fit_authorized": True,
++        "server_execution_authorized": True,
++        "workers": FROZEN_WORKERS,
++        "blas_thread_limit": BLAS_THREAD_LIMIT,
+         "truth_read_authorized": False,
+         "new_response_root_authorized": False,
+         "bootstrap_root_authorized": False,
+@@ -167,6 +187,15 @@ def verify_package(package):
+     metadata = read_json(package / "metadata.json")
+     if metadata.get("package_identity") != PACKAGE_IDENTITY:
+         raise RuntimeError("B2J anonymous package identity mismatch")
++    if {path.name for path in package.iterdir()} != FIT_PACKAGE_ALLOWLIST:
++        raise RuntimeError("B2J anonymous package allowlist mismatch")
++    map_path = package / "artifact_hashes.json"
++    if sha256_file(map_path) != PACKAGE_ARTIFACT_MAP_SHA256:
++        raise RuntimeError("B2J anonymous package artifact map mismatch")
++    if read_json(map_path) != artifact_hashes(package):
++        raise RuntimeError(
++            "B2J anonymous package files do not match artifact map")
+     expected = {
+         "anonymous_responses.npy": (2, 128, 150, 3),
+         "mean_design.npy": (2, 150, 21),
+@@ -191,6 +220,9 @@ def verify_package(package):
+ 
+ 
+ def verify_phase_c_parent(phase_c, phase_c_audit=None):
++    if phase_c_audit is None:
++        raise RuntimeError("B2J Phase-C independent audit is required")
+     phase_c = Path(phase_c)
+     decision = read_json(phase_c / "decision.json")
+     if (decision.get("run_identity") != PHASE_C_RUN_IDENTITY
+@@ -203,22 +235,27 @@ def verify_phase_c_parent(phase_c, phase_c_audit=None):
+     if sha256_file(phase_c / "artifact_hashes.json") != (
+             PHASE_C_ARTIFACT_MAP_SHA256):
+         raise RuntimeError("B2J Phase-C parent artifact map mismatch")
+-    audit_record = None
+-    if phase_c_audit is not None:
+-        audit_root = Path(phase_c_audit)
+-        audit_record = read_json(audit_root / "audit.json")
+-        if (audit_record.get("audit_identity") != PHASE_C_AUDIT_IDENTITY
+-                or audit_record.get("classification") != (
+-                    "INDEPENDENT_B2J_POINT_DUAL_CONTRACT_PASS")
+-                or not audit_record.get("complete")
+-                or not all(audit_record.get("checks", {}).values())):
+-            raise RuntimeError("B2J Phase-C independent audit mismatch")
+-        if sha256_file(audit_root / "artifact_hashes.json") != (
+-                PHASE_C_AUDIT_MAP_SHA256):
+-            raise RuntimeError("B2J Phase-C audit artifact map mismatch")
++    if read_json(phase_c / "artifact_hashes.json") != artifact_hashes(
++            phase_c):
++        raise RuntimeError("B2J Phase-C parent files do not match artifact map")
++    audit_root = Path(phase_c_audit)
++    audit_record = read_json(audit_root / "audit.json")
++    if (audit_record.get("audit_identity") != PHASE_C_AUDIT_IDENTITY
++            or audit_record.get("classification") != (
++                "INDEPENDENT_B2J_POINT_DUAL_CONTRACT_PASS")
++            or not audit_record.get("complete")
++            or not all(audit_record.get("checks", {}).values())):
++        raise RuntimeError("B2J Phase-C independent audit mismatch")
++    if sha256_file(audit_root / "artifact_hashes.json") != (
++            PHASE_C_AUDIT_MAP_SHA256):
++        raise RuntimeError("B2J Phase-C audit artifact map mismatch")
++    if read_json(audit_root / "artifact_hashes.json") != artifact_hashes(
++            audit_root):
++        raise RuntimeError("B2J Phase-C audit files do not match artifact map")
+     return {"decision": decision, "audit": audit_record}
+@@ -363,6 +400,7 @@ def scientific_manifest(package_metadata, parent, source_revision,
+         "operational_seal_identity": seal_record["seal_identity"],
+         "operational_seal_sha256": str(seal_sha256),
+         "package_identity": package_metadata["package_identity"],
++        "package_artifact_map_sha256": PACKAGE_ARTIFACT_MAP_SHA256,
+         "package_array_hashes": package_metadata["array_hashes"],
+         "phase_c_run_identity": parent["decision"]["run_identity"],
+         "phase_c_artifact_map_sha256": PHASE_C_ARTIFACT_MAP_SHA256,
+@@ -389,6 +427,12 @@ def scientific_manifest(package_metadata, parent, source_revision,
+             "eta_lower": atlas.solver.ETA_LOWER,
+             "eta_upper": atlas.solver.ETA_UPPER,
+         },
++        "execution_contract": {
++            "workers": FROZEN_WORKERS,
++            "blas_thread_limit": BLAS_THREAD_LIMIT,
++            "thread_variables": {
++                name: "1" for name in THREAD_VARIABLES
++            },
++        },
+         "forbidden_call_contract": {
+             "new_response_root_reads": 0,
+             "bootstrap_root_reads": 0,
+@@ -412,10 +456,12 @@ def artifact_hashes(root):
+ 
+ 
+ def run(package, phase_c, output, source_revision, operational_seal, *,
+-        phase_c_audit=None, workers=1, resume=False):
++        phase_c_audit, workers=FROZEN_WORKERS, resume=False):
+     package = Path(package).resolve()
+     phase_c = Path(phase_c).resolve()
+     output = Path(output).resolve()
+-    if workers < 1:
+-        raise ValueError("workers must be positive")
++    if workers != FROZEN_WORKERS:
++        raise ValueError(f"workers must equal frozen value {FROZEN_WORKERS}")
++    if not thread_controls_valid():
++        raise RuntimeError("all BLAS thread controls must equal one")
+     revision = str(source_revision)
+     if len(revision) != 40 or any(
+             character not in "0123456789abcdef" for character in revision):
+@@ -437,6 +483,9 @@ def run(package, phase_c, output, source_revision, operational_seal, *,
+ 
+     if output.exists() and not resume:
+         raise FileExistsError(output)
++    if resume and (output / "artifact_hashes.json").exists():
++        raise FileExistsError(
++            "refusing to resume an already sealed B2K output")
+     output.mkdir(parents=True, exist_ok=resume)
+     cells_root = output / "cells"
+     cells_root.mkdir(exist_ok=True)
+@@ -521,7 +570,8 @@ def run(package, phase_c, output, source_revision, operational_seal, *,
+             for record in ordered
+         ]),
+     }
+-    write_json_atomic(output / "cell_registry.json", registry)
++    write_json_atomic(
++        output / "cell_registry.json", registry, overwrite=resume)
+     counters = {
+         "archived_anonymous_response_scalar_reads": EXPECTED_CELLS * CALLS,
+         "atlas_cells": EXPECTED_CELLS,
+@@ -538,7 +588,8 @@ def run(package, phase_c, output, source_revision, operational_seal, *,
+         "b3_calls": 0,
+         "stage_2_calls": 0,
+     }
+-    write_json_atomic(output / "execution_counters.json", counters)
++    write_json_atomic(
++        output / "execution_counters.json", counters, overwrite=resume)
+     environment = {
+         "python": sys.version,
+         "python_implementation": platform.python_implementation(),
+@@ -546,8 +597,11 @@ def run(package, phase_c, output, source_revision, operational_seal, *,
+         "numpy": np.__version__,
+         "workers": int(workers),
+         "blas_thread_limit": 1,
++        "thread_variables": {
++            name: os.environ.get(name) for name in THREAD_VARIABLES
++        },
+     }
+-    write_json_atomic(output / "environment.json", environment)
++    write_json_atomic(
++        output / "environment.json", environment, overwrite=resume)
+     decision = {
+         "protocol_id": PROTOCOL_ID,
+         "run_identity": run_identity,
+@@ -568,7 +622,8 @@ def run(package, phase_c, output, source_revision, operational_seal, *,
+         "b3_authorized": False,
+         "stage_2_authorized": False,
+     }
+-    write_json_atomic(output / "decision.json", decision)
++    write_json_atomic(
++        output / "decision.json", decision, overwrite=resume)
+     write_json_atomic(output / "status.json", {
+         "status": "complete" if not failures else "failed",
+         "run_identity": run_identity,
+@@ -577,7 +632,6 @@ def run(package, phase_c, output, source_revision, operational_seal, *,
+         "remaining_cells": 0,
+         "failed_cells": len(failures),
+         "workers": int(workers),
+-        "updated_unix": time.time(),
+     }, overwrite=True)
+     write_json_atomic(output / "artifact_hashes.json", artifact_hashes(output))
+@@ -593,8 +647,8 @@ def parse_arguments(argv=None):
+     parser.add_argument("--output", type=Path, required=True)
+     parser.add_argument("--source-revision", required=True)
+     parser.add_argument("--operational-seal", type=Path, required=True)
+-    parser.add_argument("--workers", type=int, default=1)
++    parser.add_argument("--workers", type=int, default=FROZEN_WORKERS)
+     parser.add_argument("--resume", action="store_true")
+     return parser.parse_args(argv)
+diff --git a/GPR_KG_Code/test_b2k_structural_atlas_postmortem_runner.py b/GPR_KG_Code/test_b2k_structural_atlas_postmortem_runner.py
+--- a/GPR_KG_Code/test_b2k_structural_atlas_postmortem_runner.py
++++ b/GPR_KG_Code/test_b2k_structural_atlas_postmortem_runner.py
+@@ -72,6 +72,10 @@ def test_scientific_manifest_binds_source_parent_and_closed_paths():
+     assert manifest["package_identity"] == run.PACKAGE_IDENTITY
+     assert manifest["phase_c_run_identity"] == run.PHASE_C_RUN_IDENTITY
+     assert manifest["operational_seal_identity"] == "d" * 64
+     assert manifest["operational_seal_sha256"] == "e" * 64
++    assert manifest["package_artifact_map_sha256"] == (
++        run.PACKAGE_ARTIFACT_MAP_SHA256)
++    assert manifest["execution_contract"]["workers"] == 32
++    assert set(manifest["execution_contract"]["thread_variables"].values()) == {"1"}
+     assert manifest["atlas"][0]["candidate_id"] == "pooled"
+     assert manifest["atlas"][-1]["candidate_id"] == "pair_5_4"
+     assert set(manifest["forbidden_call_contract"].values()) == {0}
+@@ -89,11 +93,15 @@ def test_operational_seal_is_exact_and_mutation_sensitive(tmp_path):
+         "source_revision": revision,
+         "source_hashes": source_map,
+         "package_identity": run.PACKAGE_IDENTITY,
++        "package_artifact_map_sha256": run.PACKAGE_ARTIFACT_MAP_SHA256,
+         "phase_c_run_identity": run.PHASE_C_RUN_IDENTITY,
+         "phase_c_artifact_map_sha256": run.PHASE_C_ARTIFACT_MAP_SHA256,
+         "phase_c_audit_identity": run.PHASE_C_AUDIT_IDENTITY,
+         "phase_c_audit_map_sha256": run.PHASE_C_AUDIT_MAP_SHA256,
+         "archived_response_fit_authorized": True,
++        "server_execution_authorized": True,
++        "workers": run.FROZEN_WORKERS,
++        "blas_thread_limit": run.BLAS_THREAD_LIMIT,
+         "truth_read_authorized": False,
+         "new_response_root_authorized": False,
+         "bootstrap_root_authorized": False,
+@@ -135,11 +143,27 @@ def test_nonfinite_serialization_and_bad_workers_fail_closed():
+         run.run(
+             "missing_package", "missing_parent", "missing_output",
+-            "deadbeef", "missing_seal", workers=0)
++            "deadbeef", "missing_seal", phase_c_audit="missing_audit",
++            workers=0)
++
++
++def test_phase_c_audit_and_thread_controls_are_mandatory(monkeypatch):
++    with pytest.raises(RuntimeError, match="independent audit is required"):
++        run.verify_phase_c_parent("missing_parent", None)
++    for name in run.THREAD_VARIABLES:
++        monkeypatch.setenv(name, "1")
++    assert run.thread_controls_valid()
++    monkeypatch.setenv(run.THREAD_VARIABLES[0], "2")
++    assert not run.thread_controls_valid()
+ 
+ 
+ def test_source_closure_lists_protocol_core_runner_and_tests():
+     assert set(run.SOURCE_RELATIVE_PATHS) == {

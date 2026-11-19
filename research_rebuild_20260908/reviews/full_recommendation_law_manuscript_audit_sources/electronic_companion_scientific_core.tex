@@ -1,0 +1,234 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{setspace}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hidelinks]{hyperref}
+\onehalfspacing
+\newtheorem{proposition}{Proposition}
+\newcommand{\HV}{\operatorname{HV}}
+\newcommand{\ind}{\mathbf 1}
+\renewcommand{\thesection}{EC.\arabic{section}}
+\renewcommand{\theequation}{EC.\arabic{equation}}
+\title{Electronic companion: Finite-budget recommendation in chance-constrained biobjective simulation optimization}
+\author{}
+\date{}
+\begin{document}
+\maketitle
+
+\section{Fisher information and local allocation}
+
+Consider one Gaussian response at a fixed design, with feature vector $\psi$, mean $\mu=\psi^\top\beta$, and log variance $\eta=\psi^\top\gamma$. Set $Z=(G-\mu)e^{-\eta/2}$. Ignoring constants, the log likelihood is
+\[
+ \ell(\beta,\gamma;G)=-\tfrac12\eta-\tfrac12(G-\mu)^2e^{-\eta}.
+\]
+Differentiating gives the score vectors
+\begin{equation}
+ s_\beta=(G-\mu)e^{-\eta}\psi
+          =e^{-\eta/2}Z\psi,\qquad
+ s_\gamma=\tfrac12[(G-\mu)^2e^{-\eta}-1]\psi
+          =\tfrac12(Z^2-1)\psi.
+\end{equation}
+For $Z\sim N(0,1)$, its first four moments are $0,1,0,3$. Hence the conditional expected scores vanish and
+\begin{align}
+ \mathbb E[s_\beta s_\beta^\top]&=e^{-\eta}\psi\psi^\top,\\
+ \mathbb E[s_\beta s_\gamma^\top]&=\tfrac12e^{-\eta/2}\mathbb E[Z^3-Z]\psi\psi^\top=0,\\
+ \mathbb E[s_\gamma s_\gamma^\top]&=\tfrac14\mathbb E[(Z^2-1)^2]\psi\psi^\top
+ =\tfrac12\psi\psi^\top.
+\end{align}
+Thus one response contributes
+\begin{equation}
+ \mathcal I(x)=
+ \begin{pmatrix}
+ e^{-\eta(x)}\psi(x)\psi(x)^\top&0\\
+ 0&\tfrac12\psi(x)\psi(x)^\top
+ \end{pmatrix}.
+ \label{eq:fisher}
+\end{equation}
+This is expected information under the Gaussian model. The observed mixed derivative need not vanish, and the formula changes under non-Gaussian innovations. No support-recovery or coverage conclusion follows from this calculation. Mean and log-variance modeling itself is established methodology \citep{kolar2012}.
+
+At a fitted model, use a positive numerical regularizer $\kappa$ and the full dictionary to form
+\begin{equation}
+ A_t=\kappa I+\sum_{s\leq t}\frac{\psi(X_s)\psi(X_s)^\top}{\widehat\sigma(X_s)^2},\qquad
+ B_t=\kappa I+\frac12\sum_{s\leq t}\psi(X_s)\psi(X_s)^\top.
+\end{equation}
+For $c(x)=\mu(x)+z_{1-\alpha}\sigma(x)-\tau$, its two coefficient gradients are
+\[
+ g_\beta(x)=\psi(x),\qquad
+ g_\gamma(x)=\tfrac12z_{1-\alpha}\sigma(x)\psi(x).
+\]
+The local squared width is
+\begin{equation}
+ W_t(z)=g_\beta(z)^\top A_t^{-1}g_\beta(z)
+        +g_\gamma(z)^\top B_t^{-1}g_\gamma(z).
+\end{equation}
+For a prospective observation at $x$, hold the fitted response parameters fixed, set
+$v_\beta=\psi(x)/\widehat\sigma(x)$ and $v_\gamma=\psi(x)/\sqrt2$, and apply the Sherman--Morrison identity separately to both blocks. The resulting width is
+\begin{align}
+ W_t(z;x)=W_t(z)
+ &-\frac{[g_\beta(z)^\top A_t^{-1}v_\beta]^2}
+           {1+v_\beta^\top A_t^{-1}v_\beta}\notag\\
+ &-\frac{[g_\gamma(z)^\top B_t^{-1}v_\gamma]^2}
+           {1+v_\gamma^\top B_t^{-1}v_\gamma}.
+ \label{eq:widthupdate}
+\end{align}
+For $\epsilon>0$, the allocation chooses an unused $x$ minimizing
+\begin{equation}
+ \max_{z\in\mathcal X}
+ \frac{W_t(z;x)}{\max\{|\widehat c_t(z)|,\epsilon\}^2}.
+ \label{eq:localallocation}
+\end{equation}
+The implemented numerical defaults are $\kappa=1$ and $\epsilon=0.05$. Tiny negative values from floating-point subtraction in \eqref{eq:widthupdate} are replaced by zero. A response-independent comparator maximizes
+$\psi(x)^\top(\kappa I+\sum_{s\leq t}\psi(X_s)\psi(X_s)^\top)^{-1}\psi(x)$
+over unused designs. These are local design criteria; their widths are not standard errors justified after adaptive sparse fitting. The finite joint-model likelihood-ratio result in the main text rests on different assumptions and uses the complete response density.
+
+\section{Exact selection of at most three objective vectors}
+
+Consider any eligible finite set of two-dimensional objective vectors and a fixed reference point $r$. Remove points contributing zero area, retain one deterministic representative of equal vectors, and remove dominated points. Order the remaining $m$ points as $a_j=(u_j,v_j)$ with increasing $u_j$ and strictly decreasing $v_j$; ties in $u$ retain only the smallest $v$. If no point remains, return the empty set.
+
+Let $D_{k,j}$ be the greatest hypervolume of a set of exactly $k$ retained points whose final point is $a_j$. Infeasible states have value $-\infty$. Initialization and recursion are
+\begin{align}
+ D_{1,j}&=(r_1-u_j)(r_2-v_j),\qquad 1\leq j\leq m,\\
+ D_{k,j}&=\max_{1\leq i<j}
+ \left\{D_{k-1,i}+(r_1-u_j)(v_i-v_j)\right\},
+ \quad 2\leq k\leq\min(q,m),\quad j\geq k.
+ \label{eq:dp}
+\end{align}
+The optimum is $\max\{0,\max_{1\leq k\leq q,\,j}D_{k,j}\}$, with $k$ restricted to $k\leq m$. Predecessor indices recover the selected set. The cardinality bound in the main text is $q\leq3$, although this recurrence holds for any finite $q$.
+
+\begin{proposition}[Correctness of the recurrence]
+Recurrence \eqref{eq:dp} attains the maximum hypervolume among all eligible subsets of size at most $q$.
+\end{proposition}
+\begin{proof}
+A dominated point can be deleted or replaced by a dominating eligible point without decreasing hypervolume or increasing cardinality. Repetition of this argument leaves a subset of the nondominated list. Equal vectors require only one representative.
+
+For any selected increasing sequence of indices, append $j$ after the previously final index $i$. All earlier rectangles have lower boundary at least $v_i$, and their union covers the strip $[u_j,r_1]\times[v_i,r_2]$ because the rectangle of point $i$ covers it. The new rectangle adds exactly $[u_j,r_1]\times[v_j,v_i)$, of area $(r_1-u_j)(v_i-v_j)$. This increment depends on the preceding set only through its final index $i$.
+
+The one-point formula is immediate. Assuming the formula for $k-1$, every $k$-point sequence ending in $j$ has some predecessor $i<j$, whose preceding value is at most $D_{k-1,i}$. The recursion therefore bounds every such sequence. Conversely, appending $j$ to a maximizing preceding sequence attains the displayed value. Induction proves all states are exact. Maximizing over allowed cardinalities, including the empty set, proves the assertion.
+\end{proof}
+
+Sorting takes $O(n\log n)$ for $n$ eligible points. The recurrence takes $O(qm^2)$ time and $O(qm)$ memory including predecessors. This computational observation supplies an exact two-objective terminal decision, not a statistical optimality theorem for the observations used to form eligible points or objective predictions.
+
+\section{Conditional proof for independent terminal verification}
+
+Let $\mathcal H$ denote the complete optimization history. Before external observations, fix $R(\mathcal H)$, $|R|\leq q$, the number $n_v$ of external calls per design, and $a=\delta_v/q$. Conditional on $\mathcal H$, the indicators $B_{x1},\ldots,B_{xn_v}$ at each $x\in R$ are independent Bernoulli variables with parameter $p_x$. The external randomness is independent of the optimization history. Independence across different recommended designs is unnecessary for the union bound below.
+
+Write $S_x=\sum_j B_{xj}$ and define
+\begin{equation}
+ T_p(s)=\sum_{k=s}^{n_v}{n_v\choose k}p^k(1-p)^{n_v-k}.
+\end{equation}
+For $s>0$, this is the beta distribution function
+$F_{\operatorname{Beta}(s,n_v-s+1)}(p)$ and is increasing in $p$. Set $L(0)=0$ and, for $s>0$, let $L(s)$ solve $T_{L(s)}(s)=a$. This is the usual one-sided Clopper--Pearson inversion \citep{clopper1934}. For $S\sim\operatorname{Binomial}(n_v,p)$, the discreteness of $S$ gives
+\begin{equation}
+ \Pr_p\{T_p(S)\leq a\}\leq a.
+ \label{eq:binomialtail}
+\end{equation}
+Indeed, if the event is nonempty, let $s_0$ be its smallest member. Since $T_p(s)$ is decreasing in $s$, the event is $\{S\geq s_0\}$ and its probability equals $T_p(s_0)\leq a$.
+
+If $L(S)>p$, then $S>0$ and monotonicity in $p$ gives $T_p(S)<a$. Therefore \eqref{eq:binomialtail} implies
+\begin{equation}
+ \Pr\{L(S_x)>p_x\mid\mathcal H\}\leq a.
+\end{equation}
+Set $p_0=1-\alpha$. A design is retained exactly when $L(S_x)\geq p_0$, equivalently $T_{p_0}(S_x)\leq a$. For any infeasible design, $p_x<p_0$, retention implies $L(S_x)>p_x$. Hence
+\begin{align}
+ &\Pr\{\exists x\in R:\ p_x<p_0,\ L(S_x)\geq p_0\mid\mathcal H\}\notag\\
+ &\qquad\leq\sum_{x\in R}\Pr\{L(S_x)>p_x\mid\mathcal H\}
+ \leq |R|\delta_v/q\leq\delta_v.
+\end{align}
+Taking expectation over $\mathcal H$ proves the unconditional claim. Keeping the denominator $q$ when $|R|<q$ preserves this statement. It is a bound for one original recommendation set, not a simultaneous error bound for all runs in a study.
+
+For rational $p_0$ and $a$, the upper-tail decision is determined by an integer cross-product comparison. A numerical inverse beta function can display $L$, while acceptance need not depend on its rounding. At $n_v=120$, $p_0=0.9$, $q=3$, and $\delta_v=0.05$, the smallest accepted success count is 115. This is a property of the statistical rule, not an observed performance result.
+
+All attempted external calls consume budget. If a failed call is recorded as zero, validity follows when potential independent Bernoulli responses exist and the recorded indicator is at most its potential indicator. The recorded success count is then no larger than a binomial count, while acceptance is increasing in that count. No retries, replacements, or new recommendations are part of this rule. Failure recording alone cannot justify the claim without the stated potential-response assumption. The resulting recommendation can be empty, and its objective value can be arbitrarily below that of the original set.
+
+\section{Outward probability evaluation for the continuous Gaussian model}
+
+For the common location and variance multiplier model, all sufficient statistics and observation-interval corrections can be evaluated as rational numbers. The remaining scalar functions are logarithms, square roots, and the normal distribution function. Arithmetic enclosures must contain the mathematical values used in the likelihood-ratio argument. In particular, an interval containing a machine-generated response alone does not establish exact generation from the continuous Gaussian distribution; the statistical proposition assumes containment of the ideal response.
+
+One direct normal-probability enclosure follows from
+\begin{equation}
+ \Phi(z)=\frac12+\frac1{\sqrt{2\pi}}
+ \sum_{k=0}^{\infty}
+ \frac{(-1)^kz^{2k+1}}{2^k k!(2k+1)},\qquad z\geq0.
+\end{equation}
+Writing $a_k$ for the absolute value of the $k$th term gives
+$a_{k+1}/a_k=z^2(2k+1)/[2(k+1)(2k+3)]$.
+Once $2(k+1)\geq z^2$, subsequent terms decrease to zero. The remainder after term $k$ lies between zero and the next signed term. Interval summation and this remainder enclose the integral, including cancellation. Negative arguments use symmetry; an interval argument uses monotonicity at its two endpoints.
+
+The constant $\pi$ can be enclosed with Machin's identity
+$\pi=16\arctan(1/5)-4\arctan(1/239)$ and alternating remainders for each arctangent series. Square-root endpoints can be checked by exact squaring. Correctly rounded logarithms and exponentials, enlarged by a neighboring representable value, give outward scalar enclosures. The exact values $\log 1=0$ and $\exp0=1$ are used directly.
+
+For a large positive argument, the simpler inequality
+\begin{equation}
+ 1-\Phi(z)\leq\tfrac12e^{-z^2/2}
+ \label{eq:halftail}
+\end{equation}
+avoids cancellation in the series. To verify it, the derivative of
+$\tfrac12e^{-z^2/2}-[1-\Phi(z)]$ has the sign of $1/\sqrt{2\pi}-z/2$. The difference starts at zero, increases to a single maximum, and then decreases to zero. The inequality therefore holds for all $z\geq0$. The numerical implementation uses the series for $|z|<10$ and \eqref{eq:halftail} beyond this range. At $z=10$, the latter enclosure has width less than $10^{-22}$.
+
+Using \eqref{eq:halftail} throughout the chance boundary, however, can impose substantial additional conservatism. Even with known parameters and unlimited computation, the lower bound $1-e^{-z^2/2}/2$ differs from $\Phi(z)$. Its loss should be distinguished from uncertainty about model parameters and from the geometric approximation of a continuous confidence set. Increasing the sample size cannot remove this purely analytic discrepancy at a fixed standardized margin.
+
+\input{predictive_mixture_scientific_section}
+
+\section{A comparison based on Gaussian pivots at prescribed sample sizes}
+
+Suppose the entire sampling order is independent of the simulation innovations in the common location and variance multiplier model. A deterministic order based on public relative standard deviations, or an independently generated random permutation, satisfies this condition. For $n\geq2$, conditional on that order, define $R_i=G_i-m(X_i)$, $w_i=s(X_i)^{-2}$,
+\[
+ T_0=\sum_{i=1}^n w_i,\qquad
+ \overline R=\frac{\sum_iw_iR_i}{T_0},\qquad
+ S=\sum_iw_i(R_i-\overline R)^2,\qquad \nu=n-1.
+\]
+The standardized response vector has the form $\theta a+\sqrt v Z$, where $a_i=1/s(X_i)$ and $Z\sim N_n(0,I)$. Its orthogonal projections onto the span of $a$ and its orthogonal complement are independent. Consequently
+\begin{equation}
+ \frac{\overline R-\theta}{\sqrt{S/(\nu T_0)}}\sim t_\nu,
+ \qquad \frac{S}{v}\sim\chi^2_\nu.
+ \label{eq:fixedpivots}
+\end{equation}
+These are the usual Gaussian linear-model pivots. Predictability of an adaptively chosen next design alone does not justify these fixed-order distributions.
+
+Let $\mathcal N$ be a finite collection of sample sizes selected in advance and set $\eta=\delta/(2|\mathcal N|)$. For each $n\in\mathcal N$, choose $t_+$ no smaller than the $(1-\eta)$ Student quantile and $c_->0$ no larger than the $\eta$ chi-square quantile, both with $\nu=n-1$ degrees of freedom. Each of
+\[
+ U_n^\theta=\overline R+t_+\sqrt{S/(\nu T_0)},\qquad
+ U_n^v=S/c_-
+\]
+is a one-sided upper confidence limit with failure probability at most $\eta$.
+
+For response intervals, put $r_i$ equal to the recorded constraint response midpoint minus its public offset, and let $|R_i-r_i|\leq\epsilon_i$ hold almost surely. Write $\overline r=\sum_iw_ir_i/T_0$ and $S_{\rm mid}=\sum_iw_i(r_i-\overline r)^2$. Deterministic upper bounds are
+\begin{align}
+ M_U&=\overline r+\frac{\sum_iw_i\epsilon_i}{T_0},\\
+ S_U&=S_{\rm mid}+2\sum_iw_i|r_i-\overline r|\epsilon_i+
+                    \sum_iw_i\epsilon_i^2.
+\end{align}
+Indeed, writing $R_i=r_i+e_i$ and $\overline e=\sum_iw_ie_i/T_0$ gives
+\[
+ S=S_{\rm mid}+2\sum_iw_i(r_i-\overline r)e_i+
+   \sum_iw_ie_i^2-T_0\overline e^2\leq S_U.
+\]
+Replacing $\overline R,S$ by $M_U,S_U$ in the upper limits and rounding upwards therefore preserves their coverage.
+
+Intersect the public parameter domain with $\theta\leq U_n^\theta$ and $v\leq U_n^v$. Return an empty recommendation if the intersection is empty; otherwise minimize each design's Gaussian chance probability over the resulting rectangle. A union bound over the two limits and $|\mathcal N|$ sample sizes gives simultaneous feasibility protection with error at most $\delta$ for one sampling order and one run. In particular, $\mathcal N=\{12,24\}$ and $\delta=0.05$ give $\eta=1/80$. The bound permits selection between these two protected sample sizes but does not extend to arbitrary stopping times, response-adaptive orders, or simultaneous selection among multiple methods without additional error allocation.
+
+\input{information_quality_ec_section}
+
+\input{constructive_attainment_ec_section}
+
+\input{constructive_attainment_results_section}
+
+\input{margin_sufficient_success_ec_section}
+\input{curved_margin_success_ec_section}
+\input{curved_margin_panel_ec_section}
+\input{full_recommendation_law_ec_section}
+
+\section{Distributional misspecification}
+
+Matching conditional means and covariances does not determine a chance probability. For the finite Gaussian family, replace a Gaussian innovation $Z\sim N_3(0,\Sigma)$ by $\sqrt V Z$, independently, with $V=0.2$ or $1.8$ with equal probabilities. Its mean remains zero and its covariance remains $\Sigma$, since $\mathbb E V=1$. Yet for the constraint coordinate and $z=(\tau-m_3)/\sigma_3$, the probability becomes
+\begin{equation}
+ p_{\rm mix}(x)=\tfrac12\Phi(z/\sqrt{0.2})+\tfrac12\Phi(z/\sqrt{1.8}),
+\end{equation}
+which generally differs from $\Phi(z)$. Similarly, the skewed continuous mixture specified in the main text has the same first two standardized moments as a Gaussian while changing the constraint probability. Both examples alter the full response law. The martingale normalization argument under the candidate true model need not hold after such an alteration, even if point estimates of means and variances are accurate.
+
+A change in tail probabilities need not change any feasible label, and a feasible-label change need not change the optimal set of at most three designs. Probability calibration, feasible-set changes, and changes of the optimal constrained objective set are therefore separate diagnostics. A stress test that affects only the first quantity cannot establish a loss or gain in optimization performance. Finite-family retention bounds also give no guarantee for regularized point estimates outside that family; time-uniform inference requires its own valid underlying process \citep{wasserman2020,howard2021}.
+
+\bibliographystyle{plainnat}
+\bibliography{references_selected}
+\end{document}

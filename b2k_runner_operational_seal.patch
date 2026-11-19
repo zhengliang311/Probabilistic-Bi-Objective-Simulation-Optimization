@@ -1,0 +1,117 @@
+diff --git a/GPR_KG_Code/experiments/run_post_c10_b2k_structural_atlas_postmortem_v0.py b/GPR_KG_Code/experiments/run_post_c10_b2k_structural_atlas_postmortem_v0.py
+--- a/GPR_KG_Code/experiments/run_post_c10_b2k_structural_atlas_postmortem_v0.py
++++ b/GPR_KG_Code/experiments/run_post_c10_b2k_structural_atlas_postmortem_v0.py
+@@ -43,6 +43,8 @@ RESPONSE_SCALES = (5.0, 5.0, 30.0)
+ EXPECTED_CELLS = len(CONTRACTS) * REPLICATES * OUTPUTS
+ EXPECTED_CANDIDATE_FITS = EXPECTED_CELLS * len(
+     atlas.ATLAS_SPECIFICATIONS)
++OPERATIONAL_SEAL_ID = (
++    "B2K-STRUCTURAL-ATLAS-POSTMORTEM-OPERATIONAL-SEAL-v0")
+ SOURCE_RELATIVE_PATHS = (
+     "b2k_structural_atlas.py",
+     "experiments/run_post_c10_b2k_structural_atlas_postmortem_v0.py",
+@@ -126,6 +128,40 @@ def source_hashes(code_root=CODE_ROOT):
+             raise FileNotFoundError(path)
+         records[relative] = sha256_file(path)
+     return records
+ 
+ 
++def verify_operational_seal(path, source_revision, source_map):
++    path = Path(path)
++    seal = read_json(path)
++    required = {
++        "seal_id": OPERATIONAL_SEAL_ID,
++        "protocol_id": PROTOCOL_ID,
++        "source_revision": str(source_revision),
++        "source_hashes": source_map,
++        "package_identity": PACKAGE_IDENTITY,
++        "phase_c_run_identity": PHASE_C_RUN_IDENTITY,
++        "phase_c_artifact_map_sha256": PHASE_C_ARTIFACT_MAP_SHA256,
++        "phase_c_audit_identity": PHASE_C_AUDIT_IDENTITY,
++        "phase_c_audit_map_sha256": PHASE_C_AUDIT_MAP_SHA256,
++        "archived_response_fit_authorized": True,
++        "truth_read_authorized": False,
++        "new_response_root_authorized": False,
++        "bootstrap_root_authorized": False,
++        "confirmation_authorized": False,
++        "simulator_authorized": False,
++        "candidate_generator_authorized": False,
++        "design_optimizer_authorized": False,
++        "b3_authorized": False,
++        "stage_2_authorized": False,
++    }
++    if any(seal.get(key) != value for key, value in required.items()):
++        raise RuntimeError("B2K operational seal field mismatch")
++    payload = dict(seal)
++    stored_identity = payload.pop("seal_identity", None)
++    if stored_identity != identity(payload):
++        raise RuntimeError("B2K operational seal identity mismatch")
++    return seal
++
++
+ def verify_package(package):
+     package = Path(package)
+     metadata = read_json(package / "metadata.json")
+@@ -313,9 +349,12 @@ def validate_sealed_cell(record, expected_task):
+ 
+ 
+ def scientific_manifest(package_metadata, parent, source_revision,
+-                        source_map):
++                        source_map, seal_record, seal_sha256):
+     return {
+         "protocol_id": PROTOCOL_ID,
+         "source_revision": str(source_revision),
+         "source_hashes": source_map,
++        "operational_seal_identity": seal_record["seal_identity"],
++        "operational_seal_sha256": str(seal_sha256),
+         "package_identity": package_metadata["package_identity"],
+         "package_array_hashes": package_metadata["array_hashes"],
+         "phase_c_run_identity": parent["decision"]["run_identity"],
+@@ -374,17 +413,22 @@ def artifact_hashes(root):
+     return records
+ 
+ 
+-def run(package, phase_c, output, source_revision, *, phase_c_audit=None,
+-        workers=1, resume=False):
++def run(package, phase_c, output, source_revision, operational_seal, *,
++        phase_c_audit=None, workers=1, resume=False):
+     package = Path(package).resolve()
+     phase_c = Path(phase_c).resolve()
+     output = Path(output).resolve()
+     if workers < 1:
+         raise ValueError("workers must be positive")
++    revision = str(source_revision)
++    if len(revision) != 40 or any(
++            character not in "0123456789abcdef" for character in revision):
++        raise ValueError("source_revision must be a lowercase 40-hex commit")
+     metadata = verify_package(package)
+     parent = verify_phase_c_parent(phase_c, phase_c_audit)
+     source_map = source_hashes()
++    seal = verify_operational_seal(
++        operational_seal, revision, source_map)
+     scientific = scientific_manifest(
+-        metadata, parent, source_revision, source_map)
++        metadata, parent, revision, source_map, seal,
++        sha256_file(operational_seal))
+     run_identity = identity(scientific)
+     manifest = {
+         **scientific,
+@@ -546,10 +590,12 @@ def parse_arguments(argv=None):
+     parser.add_argument("--phase-c-audit", type=Path)
+     parser.add_argument("--output", type=Path, required=True)
+     parser.add_argument("--source-revision", required=True)
++    parser.add_argument("--operational-seal", type=Path, required=True)
+     parser.add_argument("--workers", type=int, default=1)
+     parser.add_argument("--resume", action="store_true")
+     return parser.parse_args(argv)
+@@ -558,9 +604,9 @@ def main(argv=None):
+     arguments = parse_arguments(argv)
+     decision = run(
+         arguments.package, arguments.phase_c, arguments.output,
+-        arguments.source_revision,
+-        phase_c_audit=arguments.phase_c_audit,
++        arguments.source_revision, arguments.operational_seal,
++        phase_c_audit=arguments.phase_c_audit,
+         workers=arguments.workers, resume=arguments.resume)
+     print(json.dumps(decision, sort_keys=True))
+     return 0 if decision["operational"] else 1

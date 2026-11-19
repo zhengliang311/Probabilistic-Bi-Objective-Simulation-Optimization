@@ -1,0 +1,72 @@
+diff --git a/GPR_KG_Code/experiments/run_post_c10_b2k_structural_atlas_postmortem_v0.py b/GPR_KG_Code/experiments/run_post_c10_b2k_structural_atlas_postmortem_v0.py
+--- a/GPR_KG_Code/experiments/run_post_c10_b2k_structural_atlas_postmortem_v0.py
++++ b/GPR_KG_Code/experiments/run_post_c10_b2k_structural_atlas_postmortem_v0.py
+@@ -81,6 +81,12 @@ def sha256_file(path):
+     return digest.hexdigest()
+ 
+ 
++def array_sha256(value, dtype):
++    array = np.ascontiguousarray(np.asarray(value, dtype=dtype))
++    return hashlib.sha256(array.tobytes(order="C")).hexdigest()
++
++
+ def canonical_bytes(value):
+     return json.dumps(
+         normalize(value), sort_keys=True, separators=(",", ":"),
+@@ -197,18 +203,25 @@ def verify_package(package):
+         raise RuntimeError(
+             "B2J anonymous package files do not match artifact map")
+     expected = {
+-        "anonymous_responses.npy": (2, 128, 150, 3),
+-        "mean_design.npy": (2, 150, 21),
+-        "variance_design.npy": (2, 150, 21),
+-        "complete_variance_design.npy": (16807, 21),
++        "anonymous_responses.npy": ((2, 128, 150, 3), "<f8"),
++        "complete_keys.npy": ((16807, 5), "<i8"),
++        "complete_mean_design.npy": ((16807, 21), "<f8"),
++        "complete_variance_design.npy": ((16807, 21), "<f8"),
++        "mean_design.npy": ((2, 150, 21), "<f8"),
++        "observation_indices.npy": ((2, 150), "<i8"),
++        "observation_keys.npy": ((2, 150, 5), "<i8"),
++        "variance_design.npy": ((2, 150, 21), "<f8"),
+     }
+-    for name, shape in expected.items():
++    for name, (shape, dtype) in expected.items():
+         path = package / name
+-        if sha256_file(path) != metadata["array_hashes"][name]:
+-            raise RuntimeError(f"anonymous package hash mismatch: {name}")
+-        if tuple(np.load(path, mmap_mode="r", allow_pickle=False).shape) != shape:
++        array = np.load(path, mmap_mode="r", allow_pickle=False)
++        if tuple(array.shape) != shape:
+             raise RuntimeError(f"anonymous package shape mismatch: {name}")
++        if array_sha256(array, dtype) != metadata["array_hashes"][name]:
++            raise RuntimeError(
++                f"anonymous package scientific hash mismatch: {name}")
+     forbidden = (
+         "truth", "innovation", "seed", "feasib", "oracle", "pareto",
+         "bootstrap")
+diff --git a/GPR_KG_Code/test_b2k_structural_atlas_postmortem_runner.py b/GPR_KG_Code/test_b2k_structural_atlas_postmortem_runner.py
+--- a/GPR_KG_Code/test_b2k_structural_atlas_postmortem_runner.py
++++ b/GPR_KG_Code/test_b2k_structural_atlas_postmortem_runner.py
+@@ -2,6 +2,7 @@
+ 
+ from __future__ import annotations
+ 
++import hashlib
+ from pathlib import Path
+ 
+ import numpy as np
+@@ -129,6 +130,13 @@ def test_atomic_json_refuses_overwrite_and_round_trips(tmp_path):
+     assert run.read_json(path) == {"a": 4}
+ 
+ 
++def test_array_hash_uses_canonical_scientific_bytes():
++    value = np.asarray([[1, 2], [3, 4]], dtype=np.int32)
++    canonical = np.ascontiguousarray(value, dtype="<i8").tobytes(order="C")
++    expected = hashlib.sha256(canonical).hexdigest()
++    assert run.array_sha256(value, "<i8") == expected
++
++
+ def test_nonfinite_serialization_and_bad_workers_fail_closed():
+     with pytest.raises(ValueError):
+         run.normalize(np.inf)

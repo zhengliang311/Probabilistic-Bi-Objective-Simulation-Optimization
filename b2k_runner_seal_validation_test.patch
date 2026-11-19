@@ -1,0 +1,48 @@
+diff --git a/GPR_KG_Code/test_b2k_structural_atlas_postmortem_runner.py b/GPR_KG_Code/test_b2k_structural_atlas_postmortem_runner.py
+--- a/GPR_KG_Code/test_b2k_structural_atlas_postmortem_runner.py
++++ b/GPR_KG_Code/test_b2k_structural_atlas_postmortem_runner.py
+@@ -93,6 +93,42 @@ def test_scientific_manifest_binds_source_parent_and_closed_paths():
+     assert set(manifest["forbidden_call_contract"].values()) == {0}
+     assert len(manifest["cell_order"]) == 768
+     assert run.identity(manifest) == run.identity(manifest)
+ 
+ 
++def test_operational_seal_is_exact_and_mutation_sensitive(tmp_path):
++    revision = "c" * 40
++    source_map = {name: "b" * 64 for name in run.SOURCE_RELATIVE_PATHS}
++    payload = {
++        "seal_id": run.OPERATIONAL_SEAL_ID,
++        "protocol_id": run.PROTOCOL_ID,
++        "source_revision": revision,
++        "source_hashes": source_map,
++        "package_identity": run.PACKAGE_IDENTITY,
++        "phase_c_run_identity": run.PHASE_C_RUN_IDENTITY,
++        "phase_c_artifact_map_sha256": run.PHASE_C_ARTIFACT_MAP_SHA256,
++        "phase_c_audit_identity": run.PHASE_C_AUDIT_IDENTITY,
++        "phase_c_audit_map_sha256": run.PHASE_C_AUDIT_MAP_SHA256,
++        "archived_response_fit_authorized": True,
++        "truth_read_authorized": False,
++        "new_response_root_authorized": False,
++        "bootstrap_root_authorized": False,
++        "confirmation_authorized": False,
++        "simulator_authorized": False,
++        "candidate_generator_authorized": False,
++        "design_optimizer_authorized": False,
++        "b3_authorized": False,
++        "stage_2_authorized": False,
++    }
++    seal = {**payload, "seal_identity": run.identity(payload)}
++    path = Path(tmp_path) / "seal.json"
++    run.write_json_atomic(path, seal)
++    assert run.verify_operational_seal(
++        path, revision, source_map) == seal
++    changed = dict(seal)
++    changed["truth_read_authorized"] = True
++    run.write_json_atomic(path, changed, overwrite=True)
++    with pytest.raises(RuntimeError):
++        run.verify_operational_seal(path, revision, source_map)
++
++
+ def test_atomic_json_refuses_overwrite_and_round_trips(tmp_path):
+     path = Path(tmp_path) / "record.json"
+     value = {"b": np.asarray([1.0, 2.0]), "a": np.int64(3)}
