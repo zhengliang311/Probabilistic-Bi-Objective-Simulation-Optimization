@@ -1,0 +1,19 @@
+--- io.before.py
++++ io.after.py
+@@ -42,7 +42,15 @@
+         f.write(json.dumps(obj, indent=indent, separators=(",", ":") if indent is None else None))
+         f.flush()
+         os.fsync(f.fileno())
+-    os.replace(tmp, p)
++    # Windows can transiently deny an otherwise valid replacement.
++    for attempt in range(9):
++        try:
++            os.replace(tmp, p)
++            return
++        except OSError as exc:
++            if getattr(exc, "winerror", None) != 5 or attempt == 8:
++                raise
++            time.sleep(0.2)
+ 
+ 
+ def empty_queue_reset_allowed(

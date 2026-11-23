@@ -30,10 +30,17 @@ PROBLEMS = [
 PALETTE = dict(zip(METHODS, ["#0072B2", "#882255", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#777777", "#56B4E9"]))
 PALETTE["GaussPlugin-S-HetMOO"] = "#332288"
 MARKERS = dict(zip(METHODS, ["o", "*", "s", "^", "D", "v", "X", "P"]))
+SHORT_LABELS = {
+    "S-HetMOO": "S-HetMOO", "SAASBO-cMOO": "SAAS adapter",
+    "BoTorch-qLogNEHVI": "BoTorch adapter", "hetGP-cParEGO": "Variance-GP ParEGO",
+    "MORBO-c": "MORBO-inspired", "Pooled-S-MOO": "Pooled",
+    "Tan-GPR-KG-Fixed": "Tan adapter", "R1-ZeroRep-S-HetMOO": "R1 policy",
+    "GaussPlugin-S-HetMOO": "Gaussian plugin",
+}
 
 plt.rcParams.update({
     "font.family": "serif", "font.serif": ["DejaVu Serif"], "mathtext.fontset": "cm",
-    "font.size": 9, "axes.titlesize": 10, "legend.fontsize": 8,
+    "font.size": 10, "axes.titlesize": 11, "legend.fontsize": 10,
     "axes.spines.top": False, "axes.spines.right": False,
     "axes.grid": True, "grid.alpha": 0.2, "grid.linestyle": "--",
     "savefig.dpi": 300, "savefig.bbox": "tight",
@@ -41,7 +48,7 @@ plt.rcParams.update({
 
 
 def method_label(method):
-    return METHOD_DISPLAY_NAMES.get(method, method)
+    return SHORT_LABELS.get(method, METHOD_DISPLAY_NAMES.get(method, method))
 
 
 def require_complete_results(results_root: Path):
@@ -68,7 +75,7 @@ def _save(fig, out_dir, stem):
 def make_fig1_scaling(lut, out_dir):
     problems = ["HD-Sparse-50", "HD-Nonlin-20", "HD-Skewed-20", "Homo-Null-20"]
     budgets = [300, 500, 800]
-    fig, axes = plt.subplots(2, 2, figsize=(12, 9), sharex=True)
+    fig, axes = plt.subplots(2, 2, figsize=(7.2, 7.5), sharex=True)
     for ax, problem in zip(axes.flat, problems):
         for method in METHODS:
             rows = [lut[(problem, b, method)] for b in budgets]
@@ -84,7 +91,7 @@ def make_fig1_scaling(lut, out_dir):
     for ax in axes[1]:
         ax.set_xlabel("Optimization evaluation budget N")
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", ncol=2, frameon=False)
+    fig.legend(handles, labels, loc="upper center", ncol=2, frameon=False, fontsize=8.5)
     fig.tight_layout(rect=[0, 0, 1, 0.87])
     _save(fig, out_dir, "fig1_scaling_300_500_800")
 
@@ -115,14 +122,14 @@ def make_fig2_tradeoffs(lut, out_dir):
 
 
 def make_fig3_contrasts(lut, raw, out_dir):
-    fig, axes = plt.subplots(1, 3, figsize=(15, 6))
+    fig, axes = plt.subplots(1, 3, figsize=(12, 5.5))
     budgets = [300, 500, 800]
     for method in ["S-HetMOO", "hetGP-cParEGO", "R1-ZeroRep-S-HetMOO", "SAASBO-cMOO", "BoTorch-qLogNEHVI"]:
         values = [float(lut[("HD-Nonlin-20", b, method)]["logvar3_rmse_mean"]) for b in budgets]
         axes[0].plot(budgets, values, label=method_label(method), color=PALETTE[method], marker=MARKERS[method])
     axes[0].set(title="(a) Variance prediction across policies", xlabel="Optimization evaluation budget N",
                 ylabel=r"Constraint $\log\sigma_3^2$ RMSE", xticks=budgets)
-    axes[0].legend(fontsize=6.3)
+    axes[0].legend(fontsize=10, loc="upper left", bbox_to_anchor=(0, -0.16), frameon=False)
     methods = ["S-HetMOO", "SAASBO-cMOO", "BoTorch-qLogNEHVI", "Pooled-S-MOO", "hetGP-cParEGO", "MORBO-c"]
     x = np.arange(len(methods))
     for shift, problem, label, color in [(-0.19, "HD-Spectral-30", "Ordered profile", "#0072B2"),
@@ -130,7 +137,6 @@ def make_fig3_contrasts(lut, raw, out_dir):
         values = [100 * float(lut[(problem, 500, m)]["hv_ratio_mean"]) for m in methods]
         axes[1].bar(x + shift, values, width=0.38, label=label, color=color)
     axes[1].set(title="(b) Sensitivity to profile structure", ylabel="Feasible HV / reference HV (%)")
-    axes[1].legend(fontsize=7)
     for shift, budget, color in [(-0.19, 500, "#009E73"), (0.19, 800, "#D55E00")]:
         values = []
         for method in methods:
@@ -141,10 +147,14 @@ def make_fig3_contrasts(lut, raw, out_dir):
             values.append(float(np.mean(margins)))
         axes[2].bar(x + shift, values, width=0.38, label=f"N = {budget}", color=color)
     axes[2].set(title="(c) Returned-set margin under skewed noise", ylabel="Mean run maximum positive chance margin")
-    axes[2].legend(fontsize=7)
     for ax in axes[1:]:
-        ax.set_xticks(x, [method_label(m) for m in methods], rotation=45, ha="right", fontsize=6.5)
-    fig.tight_layout()
+        ax.set_xticks(x, [method_label(m) for m in methods], rotation=45, ha="right", fontsize=10)
+    profile_handles, profile_labels = axes[1].get_legend_handles_labels()
+    budget_handles, budget_labels = axes[2].get_legend_handles_labels()
+    fig.legend(profile_handles + budget_handles, profile_labels + budget_labels,
+               loc="upper center", bbox_to_anchor=(0.63, 1), ncol=4,
+               fontsize=10, frameon=False)
+    fig.tight_layout(rect=[0, 0, 1, 0.90])
     _save(fig, out_dir, "fig3_mechanisms_gates")
 
 
@@ -155,7 +165,9 @@ def make_fig4_engineering(results_root, out_dir):
         ("ED-Staff-24", "results_ed24_v23_20seeds", "ed24_full_summary.csv", 500),
         ("CAISO-driven microgrid", "results_microgrid24_caiso2024_20seeds", "microgrid24_full_summary.csv", 800),
     ]
-    fig, axes = plt.subplots(2, 3, figsize=(17, 10))
+    fig, axes = plt.subplots(2, 3, figsize=(12, 7))
+    short_labels = ["S-HetMOO", "Pooled", "Gaussian plugin", "SAAS", "BoTorch",
+                    "Variance-GP ParEGO", "Tan adapter", "MORBO-inspired"]
     x = np.arange(len(methods))
     for row_idx, (name, directory, summary, risk_budget) in enumerate(cases):
         rows = {(int(r["budget"]), r["method"]): r for r in _read_csv(results_root / directory / summary)}
@@ -164,22 +176,27 @@ def make_fig4_engineering(results_root, out_dir):
             means = [float(rows[(budget, m)]["oos_hv_strict_mean"]) for m in methods]
             se = [float(rows[(budget, m)]["oos_hv_strict_std"]) / np.sqrt(int(rows[(budget, m)]["n_seeds"])) for m in methods]
             quality.bar(x + shift, means, width=0.25, yerr=se, capsize=1.5, color=color, label=f"N = {budget}")
-        quality.set(title=f"{name}: empirical feasible HV", ylabel="OOS feasible HV (5% threshold)")
-        quality.legend(fontsize=7)
+        quality.set(title=name, ylabel="Feasible HV\n(5% OOS criterion)")
+        quality.legend(fontsize=9)
         cvr = [100 * float(rows[(risk_budget, m)]["oos_cvr_strict_mean"]) for m in methods]
         cvr_ax.bar(x, cvr, color=[PALETTE[m] for m in methods])
         cvr_ax.set(title=f"N = {risk_budget}: recommendation risk",
-                   ylabel="Recommendations exceeding 5% OOS risk (%)")
+                   ylabel="Empirically infeasible\nrecommendations (%)")
         for shift, field, label, color in [(-0.19, "mean_run_max_viol_prob", "Mean of run maxima", "#009E73"),
                                          (0.19, "worst_run_max_viol_prob", "Maximum across runs", "#D55E00")]:
             values = [100 * float(rows[(risk_budget, m)][field]) for m in methods]
             risk_ax.bar(x + shift, values, width=0.38, label=label, color=color)
         risk_ax.axhline(5, color="black", linestyle="--", linewidth=1, label="Per-design risk threshold (5%)")
-        risk_ax.set(title=f"N = {risk_budget}: design violation probabilities", ylabel="OOS violation probability (%)")
-        risk_ax.legend(fontsize=6.5)
+        risk_ax.set(title=f"N = {risk_budget}: design risk", ylabel="OOS violation probability (%)")
         for ax in axes[row_idx]:
-            ax.set_xticks(x, [method_label(m) for m in methods], rotation=55, ha="right", fontsize=6.4)
-    fig.tight_layout()
+            ax.set_xticks(x, short_labels, rotation=55, ha="right", fontsize=10)
+            ax.tick_params(axis="y", labelsize=10)
+            ax.title.set_fontsize(11)
+            ax.yaxis.label.set_fontsize(11)
+    handles, labels = axes[0, 2].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper right", bbox_to_anchor=(0.99, 1),
+               ncol=3, fontsize=10, frameon=False)
+    fig.tight_layout(rect=[0, 0, 1, 0.95])
     _save(fig, out_dir, "fig4_engineering_cases")
 
 

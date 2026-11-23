@@ -52,7 +52,26 @@ Both commands require a complete `MERGE_SUMMARY.json` for the 6,320-record corre
 
 `run_replication.py` regenerates four PDF/PNG figures and, when requested, compiles the current manuscript and electronic companion with `pdflatex`. It reports actual steps in `rebuild_status.json`, checks that both PDFs exist and that cross-references resolve, and reports a failed build when a requested dependency or step fails. Use `--skip-pdf` for an explicit figure-only build. The former unused `--fast` argument has been removed.
 
-This rebuild consumes existing merged tables: it does not run experiments, unit tests or the statistical table generators, and it does not independently certify the manuscript's numerical statements. Statistical tables are produced by the server-side collector/analysis stage. After compilation, inspect the PDFs visually and reconcile the text and tables with the completed analysis before publication.
+This rebuild consumes existing merged tables: it copies the nine analyzed TeX fragments from `publication_tables/` into the new paper output's `tables/` directory before compilation. It does not run experiments, unit tests or the statistical table generators, and it does not independently certify the manuscript's numerical statements. Statistical tables are produced by the server-side collector/analysis stage. After compilation, inspect the PDFs visually and reconcile the text and tables with the completed analysis before publication.
+
+## Archived final outputs and local document build
+
+The completed revision used simulation source commit `0e2cf78`, 605 original shards and 4,840 new runs. The GPU2 analysis task `t35846` merged 6,320 records, including 1,320 unchanged historical records and 160 derived table rows; the latter incur no additional simulation calls. Its actual exit code was zero. See `results_revision_20261123/MERGE_SUMMARY.json` for identity and cost accounting and `../reviews/review_18e9e2e_20261123/revision_execution/analysis_submission_receipt.json` for the execution record. The final local archive contains summaries and publication assets. Per-run JSONL needed for a full remerge and run-level plot aggregation, and response arrays retained for numerical investigations, remain on the servers.
+
+GPU2 generates the statistical tables and figures. The current analysis environment has no LaTeX installation, so the final PDFs are compiled locally from those finished assets. This is document compilation only; do not invoke `run_replication.py` locally to regenerate research figures. The checked-in `paper/revision_20261123/tables/` and `figures/` contain the corresponding final inputs. From the project root, the native PowerShell build is:
+
+```powershell
+Set-Location paper/revision_20261123
+$env:TEXINPUTS = (Get-Location).Path + ';' + (Resolve-Path ..).Path + ';'
+foreach ($stem in @('S_HetMOO_Operations_Research_Manuscript', 'S_HetMOO_Electronic_Companion')) {
+    1..3 | ForEach-Object {
+        pdflatex -interaction=nonstopmode -halt-on-error (Join-Path .. ($stem + '.tex'))
+        if ($LASTEXITCODE -ne 0) { throw "Document compilation failed: $stem" }
+    }
+}
+```
+
+Inspect the final logs for unresolved references and the PDFs for table width, page breaks and figure readability. This route uses the final server-generated inputs and preserves the historical PDFs under `paper/`.
 
 ## Interpretation and retained evidence
 

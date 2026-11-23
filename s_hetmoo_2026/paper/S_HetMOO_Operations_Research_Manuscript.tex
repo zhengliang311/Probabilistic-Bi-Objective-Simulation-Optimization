@@ -4,10 +4,10 @@
 \usepackage[margin=1in]{geometry}
 \usepackage{amsmath,amssymb,amsthm,mathtools}
 \usepackage{booktabs,array,multirow,tabularx,longtable}
-\usepackage{graphicx,xcolor}
+\usepackage{graphicx,xcolor,pdflscape}
 \usepackage[authoryear,round]{natbib}
 \usepackage[hidelinks]{hyperref}
-\usepackage{microtype,setspace,enumitem,caption}
+\usepackage{microtype,setspace,enumitem,caption,placeins,flafter}
 \onehalfspacing
 \numberwithin{equation}{section}
 \newtheorem{lemma}{Lemma}
@@ -27,14 +27,10 @@
 \date{}
 \begin{document}
 \maketitle
-% Internal revision note: empirical effect sizes and tables are to be inserted
-% from the bounded corrected experiment analysis. Original manuscript and results
-% remain at commit 18e9e2e. No old effect size represents corrected evidence.
-
 \begin{abstract}
-Discrete operational design often requires balancing two expected performance measures under a physical chance constraint, while both response means and decision-dependent variances must be learned from a limited simulation budget. When public coordinate, temporal, or network structure provides a compressible representation, information can be shared across designs. The resulting allocation problem is whether to evaluate a new design or replicate an existing one.
+We study bi-objective simulation optimization over large discrete domains with unknown response means, heteroscedastic noise, and physical chance constraints. Public coordinate or temporal structure enables cross-design learning, while replication competes with exploration for a finite evaluation budget. We develop \SHetMOO{}, which combines replicated initial designs, sparse mean and log-variance representations, residual Gaussian processes, empirical tail adjustment, and sequential allocation between new designs and repeats. Fixed-count Gaussian pure error separates variance information from mean-model error. Exact fixed-model prediction identities, conditional sparse-estimation bounds, and a feasible-hypervolume decomposition clarify the roles and assumptions of the method's components.
 
-We develop \SHetMOO{}, a structured heteroscedastic simulation optimization method combining replicated initial designs, sparse mean and log-variance representations, a residual Gaussian process, and sequential exploration and replication. Within-design pure error supplies variance information separated from mean-model error under fixed-count Gaussian sampling. An empirical residual adjustment supplements these targets, and pooled-variance regularization limits model complexity. The method propagates working-model uncertainty in both the constraint mean and log variance, uses a residual shape adjustment for non-Gaussian response distributions, and devotes a final budget portion to additional sampling of promising designs. We derive exact fixed-model leave-one-design-out and replication identities, a conditional sparse-estimation bound, and a feasible-hypervolume decomposition distinguishing boundary exclusion, candidate discovery, estimation, and terminal selection. The experimental design evaluates feasible Pareto quality, per-design risk, and computational cost on structured and misspecified synthetic problems and on hospital staffing and CAISO-data-driven microgrid simulations.
+Experiments use ten synthetic problems, three optimization budgets, and 20 paired macroreplications per configuration, followed by independent evaluation in staffing and microgrid simulations. At 500 evaluations, \SHetMOO{} improves feasible hypervolume over pooled variance by 6.50 and 5.21 percentage points on the 50-dimensional sparse and 20-dimensional nonlinear problems, with lower infeasible-recommendation proportions. A zero-replication policy is stronger on some problems, and performance deteriorates under coordinate permutation. Operational performance is less favorable: the default method's mean infeasible-recommendation proportions are 83.1\% for staffing at 500 evaluations and 48.0\% for the microgrid at 800 evaluations. Pooled variance gives higher mean microgrid hypervolume with a larger evaluation burden. The evidence supports selective gains from structured variance learning and replication, while identifying substantial limits to physical-feasibility reliability.
 
 \medskip
 \noindent\textbf{Key words:} simulation optimization; heteroscedasticity; chance constraints; multi-objective optimization; replication; structured surrogate modeling.
@@ -52,7 +48,7 @@ Replication reduces uncertainty at an existing design and supplies within-design
 \begin{enumerate}
 \item A computationally explicit combination of cross-design variance learning and sequential replication for discrete, chance-constrained bi-objective optimization. The model uses pure-error targets where repetitions are available and downweighted residual information elsewhere.
 \item Statistical and algebraic results identifying what replication contributes: exact fixed-count Gaussian log-variance targets, conditional sparse-estimation bounds, and full universal-kriging leave-one-design-out and replication updates. A conditional hypervolume decomposition separates response-surface learning from discovery of a useful feasible set.
-\item An experimental comparison of quality--risk--cost tradeoffs across sparse, ordered, non-Gaussian, and misspecified settings, including implementable zero-replication and pooled-variance policies. Operational evaluation reports risk by returned design and separates optimization cost from independent evaluation cost.
+\item An experimental comparison of quality--risk--cost tradeoffs across sparse, ordered, non-Gaussian, and misspecified settings, including implementable zero-replication and pooled-variance policies. The results identify gains over pooled variance on structured synthetic problems, competitive zero-replication alternatives, and substantial feasibility shortfalls in operational evaluation. Optimization and independent evaluation costs are reported separately.
 \end{enumerate}
 
 \section{Related literature}
@@ -75,7 +71,7 @@ The physical violation probability is $p(x)=\Prob(Y_3(x)>\tau)$, with true feasi
 $c(x)=\mu_3(x)+q(x)\sigma_3(x)-\tau$.
 For the continuous distributions considered here, $c(x)\le0$ is equivalent to feasibility. Gaussian errors give $q(x)=\Phi^{-1}(1-\alpha)$; a common non-Gaussian shape gives a different common quantile.
 
-An algorithm uses $N$ optimization evaluations, including initialization, new designs, sequential repeats, and final-stage repeats, then returns a set $A$. Synthetic evaluation measures feasible hypervolume $\HV(A\cap\Fcal^*)$ relative to an exact front when available, or a specified approximate reference set. Infeasible recommendations receive no feasible-HV credit. Other metrics are their proportion in the full returned set, the run's largest positive margin violation $\max_{x\in A}\max(c(x),0)$, returned-set size, variance prediction error on a fixed panel, and optimization time.
+An algorithm uses $N$ optimization evaluations, including initialization, new designs, sequential repeats, and final-stage repeats, then returns a set $A$. Synthetic evaluation measures feasible hypervolume $\HV(A\cap\Fcal^*)$ relative to an exact front when available, or a specified approximate reference set. Infeasible recommendations receive no feasible-HV credit. Other metrics are their proportion in the full returned set (reported as CVR), the run's largest positive margin violation $\max_{x\in A}\max(c(x),0)$, returned-set size, variance prediction error on a fixed panel, and optimization time.
 
 For operational models, 1,000 independent post-optimization scenarios per returned design estimate objectives and $p(x)$. The primary empirical feasible set uses $\hat p(x)\le0.05$; $\hat p(x)\le0.065$ is a tolerance sensitivity. The additional cost is $1{,}000|A|$, separate from $N$. These evaluations do not adapt the completed optimization trajectory. Mean violation frequency across returned designs is descriptive and accompanies the proportion and maximum of their individual violation estimates.
 
@@ -216,7 +212,7 @@ Suppose $B\subseteq D\subseteq\{x\in V:\hat c(x)\le-a\}$, with return set $A\sub
 \end{theorem}
 The terms distinguish conservative boundary exclusion, failure to discover interior feasible designs, terminal selection, and objective estimation. The premise uses a conservative margin rule, whereas the implementation uses a working posterior threshold and fallback. The theorem supplies a diagnostic decomposition rather than a convergence theorem for that policy.
 
-\section{Synthetic experimental design}
+\section{Synthetic experiments}
 \label{sec:synthetic}
 The ten-problem suite includes heteroscedastic versions of RZDT1, RZDT2, and a smooth RZDT5 reconstruction; 20- and 50-dimensional sparse problems with differing mean and variance supports; a nonlinear congestion-kink problem; an ordered 30-dimensional spectral problem and its coordinate-permuted counterpart; shifted-exponential constraint noise; and a constant-variance control. The EC specifies domains, distributions, and reference-front conventions. Budgets are $N\in\{300,500,800\}$, with 20 paired macroreplications per method--problem--budget cell. Streams include those used during development and represent development and extended repetitions, not an entirely untouched confirmation sample.
 
@@ -234,23 +230,73 @@ Eight implementable policies are compared:
 \end{enumerate}
 The EC specifies approximations and terminal thresholds. These are complete-policy comparisons. Equal budgets and paired streams support within-block comparisons, while different acquisitions, candidates, and terminal rules preclude attributing every difference to variance modeling alone.
 
-The primary analysis retains each problem and budget, including all controls. It reports paired feasible-HV differences, macroreplication uncertainty, CVR, margin violations, returned-set size, new-design/repeat allocation, and cost. Paired tests supplement effect sizes; the multiplicity-correction family is defined in the analysis protocol. Aggregate averages do not replace per-problem results.
+The analysis retains every problem and budget, including both controls. It reports feasible-HV differences, CVR, margin violations, returned-set size, variance prediction error, allocation, and cost. Paired two-sided Wilcoxon tests compare \SHetMOO{} with the seven alternatives, with Holm adjustment within each problem and budget. Tables report mean $\pm$ standard deviation (SD); error bars in Figures~\ref{fig:scaling} and~\ref{fig:engineering} are standard errors (SE). Complete per-problem results and paired comparisons appear in the EC.
 
-\subsection{Component comparisons}
-The existing study examines pooled variance, empirical tail adjustment, structural features, joint removal of sequential and terminal replication, and sensitivity to initial replication counts, stage proportions, and terminal thresholds. Removing two allocation components is a joint intervention. R1 changes several policy elements and does not alone isolate adaptive replication. Further allocation comparisons require a matched surrogate, initialization, candidate mechanism, budget, and recommendation rule.
+\subsection{Finite-budget quality and recommendation risk}
+\input{tables/main_synthetic.tex}
 
-% Insert corrected synthetic/component tables and interpretation only after the
-% prescribed server-side analysis. No new confirmation seeds in the repair batch.
+Table~\ref{tab:representative_quality} reports the four prespecified representative problems at $N=500$; Figure~\ref{fig:scaling} shows all three budgets. The comparison with pooled variance is favorable on the sparse and nonlinear problems. On \texttt{HD-Sparse-50}, feasible HV is 92.24\% versus 85.74\%, while CVR is 1.56\% versus 4.02\%. On \texttt{HD-Nonlin-20}, the corresponding values are 95.64\% versus 90.43\%, and 0.98\% versus 9.37\%. The paired HV differences are 6.50 and 5.21 percentage points, with Holm-adjusted $p$-values 0.00006 and 0.00003. Relative to BoTorch and SAAS, the HV differences on these two problems are smaller and do not attain the adjusted 0.05 significance level at this budget.
+
+R1 is a strong alternative. Across the 30 problem--budget comparisons, no Holm-adjusted HV test favors \SHetMOO{} over R1 at the 0.05 level. On \texttt{HD-Skewed-20} at $N=500$, R1's feasible HV is 94.64\%, compared with 91.43\% for \SHetMOO{} (adjusted $p=0.013$), and its CVR is also lower, 5.65\% versus 7.39\%. At $N=300$ on \texttt{HD-Sparse-50}, \SHetMOO{} attains 86.98\% HV, compared with 91.80\% for R1 and 91.66\% for SAAS; the adjusted $p$-values are 0.007 and 0.024. Thus the initial and later replication expenditure can be costly when the budget is small. On the homoscedastic control at $N=500$, \SHetMOO{} has 92.69\% HV and 7.79\% CVR, compared with SAAS's 94.66\% and 4.24\%; the HV difference favors SAAS (adjusted $p=0.004$). Learning heteroscedasticity is not costless when the response variance is constant.
+
+The low-dimensional cases also differ. At $N=500$, \SHetMOO{} attains 96.06\% HV on \texttt{Het-RZDT1} and 100.00\% on \texttt{Het-RZDT5-Smooth}. On \texttt{Het-RZDT2}, its means at $N=300,500,800$ are 72.59\%, 93.11\%, and 87.24\%, with SDs 19.59, 15.09, and 18.98 percentage points. More budget does not produce a monotone cross-budget mean in this problem. R1 obtains 96.20\% at $N=300$, exceeding \SHetMOO{} by 23.62 percentage points (adjusted $p=0.022$).
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_scaling_300_500_800.pdf}
+\caption{Feasible-HV ratios at optimization budgets $N=300,500,800$ on the four prespecified representative problems. All eight synthetic comparison policies are shown. Points are means over 20 macroreplications; error bars are SE. Panels contrast sparse, nonlinear, skewed, and homoscedastic responses.}
+\label{fig:scaling}
+\end{figure}
+
+\subsection{Structural representation and variance prediction}
+Figure~\ref{fig:tradeoffs} summarizes quality, risk, prediction error, and runtime at $N=800$ using the same ten problems in both panels. Figure~\ref{fig:contrasts} exposes distinctions hidden by these averages. On \texttt{HD-Nonlin-20} at $N=500$, the constraint log-variance RMSE is 0.649 for \SHetMOO{} and 1.407 for R1. On \texttt{HD-Sparse-50}, however, R1 has the smaller RMSE, 0.603 versus 0.741. The benefit of replicated variance targets therefore depends on the response representation and the observations available to fit it.
+
+Public ordering is useful when it matches the problem. At $N=500$, \SHetMOO{} achieves 98.32\% HV on the ordered spectral problem, compared with 81.52\% when its representation is restricted to box features. After coordinate permutation, \SHetMOO{} obtains 89.72\%, below BoTorch's 94.72\% and R1's 92.86\% (adjusted $p=0.00001$ and 0.00014). Its lower CVR than BoTorch on this control, 3.12\% versus 4.00\%, accompanies a loss in objective-space coverage. At $N=800$, the ordered problem's reported HV ratio is 100.29\%; the denominator is an approximate reference front, so a ratio above 100\% is not evidence of exceeding the true optimum.
+
+\begin{landscape}
+\begin{figure}[p]
+\centering
+\captionsetup{font=small}
+\includegraphics[width=\linewidth,height=0.80\textwidth,keepaspectratio]{figures/fig2_n500_safety_accuracy_pareto.pdf}
+\caption{Quality--risk and prediction--runtime summaries at $N=800$. Both panels use equal weighting of the same ten synthetic problems, including the permuted and homoscedastic controls and all eight policies. The left panel's risk coordinate is the fraction of infeasible recommendations, not a design's physical violation probability. Runtime is a descriptive measure of computational expenditure.}
+\label{fig:tradeoffs}
+\end{figure}
+\end{landscape}
+
+\begin{landscape}
+\begin{figure}[p]
+\centering
+\captionsetup{font=small}
+\includegraphics[width=\linewidth,height=0.80\textwidth,keepaspectratio]{figures/fig3_mechanisms_gates.pdf}
+\caption{Strategy contrasts: (a) constraint log-variance RMSE on \texttt{HD-Nonlin-20} across budgets; (b) ordered and coordinate-permuted spectral problems at $N=500$; (c) the mean run maximum positive physical chance margin on \texttt{HD-Skewed-20} at $N=500,800$. All panels summarize 20 macroreplications per configuration.}
+\label{fig:contrasts}
+\end{figure}
+\end{landscape}
+
+\subsection{Component comparisons and allocation}
+The fixed component study examines pooled variance, empirical tail adjustment, structural features, joint removal of sequential and terminal replication, and sensitivity to initial replication counts, stage proportions, and terminal thresholds. All 24 configurations are reported in the EC.
+
+Removing both sequential and terminal replication raises CVR on \texttt{HD-Nonlin-20} from 0.98\% to 17.95\%, while HV changes from 95.64\% to 94.41\%. On \texttt{HD-Skewed-20}, CVR rises from 7.39\% to 22.56\% and HV falls from 91.43\% to 89.59\%. This supports the value of the allocation combination in these cases. The empirical tail adjustment produces a separate tradeoff: relative to the Gaussian-quantile variant on the skewed problem, CVR falls from 12.78\% to 7.39\%, but HV also falls from 92.17\% to 91.43\%. The fitted mean tail quantile is 1.977, compared with the analytical value 1.996.
+
+Initial replication and stage fractions also exhibit tradeoffs. On \texttt{HD-Sparse-50}, three initial replications give 92.24\% HV and 1.56\% CVR, whereas four give 91.76\% and 0.42\%. The 24/64/12 budget split attains 92.76\% HV, above the default mean, while on \texttt{HD-Nonlin-20} the 15/75/10 split has the higher mean. These observations support a practical compromise rather than a uniquely optimal replication count or allocation fraction.
+
+At $N=500$, \SHetMOO{} uses on average 314.7 new-design and 29.3 repeat evaluations in sequential search on \texttt{HD-Sparse-50}; on \texttt{HD-Nonlin-20} the counts are 312.1 and 31.9. Each has 60 further terminal evaluations. Mean returned-set sizes are 54.95 and 65.25, of which 54.40 and 64.70 designs are truly feasible. These are returned and feasible counts, not counts of exact Pareto-optimal designs. The terminal sampling shortlist of eight designs does not cap the final archive-based return set.
+
+\FloatBarrier
 
 \section{Operational models and independent evaluation}
 \label{sec:engineering}
+The operational comparison includes \SHetMOO{}, pooled variance, a Gaussian-quantile variant, and the five external adapters. Table~\ref{tab:operational_quality} uses the prespecified ED budget $N=500$ and microgrid budget $N=800$; Figure~\ref{fig:engineering} and the EC include all three budgets.
+\input{tables/main_engineering.tex}
 \subsection{Emergency-department staffing}
 \label{sec:ed24}
 The staffing problem uses a first-come-first-served $M_t/G/s_t$ queue with 24 hourly decisions $x_h\in\{2,\ldots,12\}$. A nondecreasing clock processes arrivals, completions, and hourly capacity changes. Staffing decreases allow existing service to finish; new service starts only below the current capacity. A four-hour cyclic warm-up precedes a fixed 24-hour arrival cohort followed to completion.
 
 The arrival profile ranges from 6 to 29 patients per hour and is informed by published emergency-department demand patterns \citep{GreenSoares2006,GreenKolesarWhitt2007}. A daily lognormal multiplier has log standard deviation 0.16. Lognormal service times have mean 21.6 minutes and coefficient of variation 0.65. Expected objectives are normalized staffing cost and patient waiting time. The physical constraint requires the daily 90th percentile of waiting time to be at most 0.75 hours on at least 95\% of simulated days. These are literature-informed synthetic conditions for comparing policies.
 
-Evaluation reports feasible HV at the primary 5\% empirical threshold and 6.5\% sensitivity, together with per-design violation frequencies and within-run maxima. Mean violation frequency across designs does not classify a method as satisfying all individual chance constraints.
+At $N=500$, \SHetMOO{} returns 3.45 designs on average and attains strict feasible HV $0.0443\pm0.0839$. Its mean infeasible-recommendation proportion is 83.13\%; only 10\% of macroreplications return sets for which every design meets the strict empirical threshold. The mean of the within-run largest violation probabilities is 10.52\%, and the largest across all runs is 44.7\%. Pooled variance and the Gaussian-quantile variant have higher mean strict HV, 0.0660 and 0.0625, respectively. None of the ED paired HV comparisons against \SHetMOO{} reaches the Holm-adjusted 0.05 significance level at any budget.
+
+The poor absolute feasibility persists with more budget. At $N=800$, \SHetMOO{} reaches mean strict HV 0.1083, but CVR remains 71.59\% and only 10\% of runs have entirely empirically feasible return sets. At $N=500$, relaxing the evaluation threshold to 6.5\% increases its mean HV to 0.1654, while 44.37\% of recommendations still exceed that threshold. The prespecified terminal-threshold sensitivity does not remove the problem: even at $\gamma=0.82$, the strict CVR is 72.71\%. Thus the default working-model probabilities and additional terminal sampling do not deliver reliable physical-feasibility screening in this staffing model.
 
 \subsection{CAISO-data-driven microgrid dispatch}
 \label{sec:mg24}
@@ -258,23 +304,44 @@ The microgrid uses 8,784 hourly observations covering 366 days in 2024 from CAIS
 
 Objectives are expected normalized operating cost and modeled grid-related operational emissions. The chance constraint limits daily maximum grid import to 3.65 MW with probability at least 0.95. Battery losses, wear, tariff additions, EV perturbations, and facility size are simulation assumptions. Carbon intensity is derived from CAISO emissions estimates divided by demand and clipped to $[0.02,1.00]$ tonnes/MWh. This is a public-data-driven simulation, not direct measurement of a particular facility.
 
-Each evaluation scenario resamples one of 183 held-out days and adds an EV perturbation. The 1,000 scenarios per design are not 1,000 different historical days. Comparisons include pooled variance because seasonal variation and estimation cost can outweigh finer variance modeling. A performance difference does not alone identify a unique mechanism such as non-Gaussian bias in the log-variance correction.
+Each evaluation scenario resamples one of 183 held-out days and adds an EV perturbation. The 1,000 scenarios per design are not 1,000 different historical days.
 
-% Insert corrected engineering summaries here; retain adverse pooled results.
+At $N=800$, \SHetMOO{} obtains strict HV $0.01214\pm0.01145$ and CVR 48.0\%, whereas pooled variance obtains $0.01934\pm0.00810$ and 22.02\%. Pooled variance has higher mean strict HV at each of the three budgets; its $N=800$ advantage has adjusted $p=0.093$. At that budget, \SHetMOO{} exceeds SAAS, variance-GP ParEGO, Tan, and MORBO-inspired in strict HV with adjusted $p$-values 0.030, 0.021, 0.022, and 0.029. Its differences from BoTorch and the Gaussian-quantile variant do not reach the adjusted 0.05 level.
+
+Forty percent of \SHetMOO{} runs at $N=800$ have entirely empirically feasible return sets, compared with 70\% for pooled variance. The mean and worst run maximum violation probabilities are 9.74\% and 21.9\% for \SHetMOO{}, and 5.10\% and 22.4\% for pooled variance. Pooled variance's mean violation probability of 4.28\% therefore does not imply feasibility of every design it returns. The observed quality advantage of pooling is an adverse result for the richer model; the comparison does not isolate its cause as tail shape, variance estimation, or terminal selection alone.
+
+\subsection{Evaluation allocation and physical cost}
+Equal optimization budgets do not imply equal total simulation costs. At microgrid $N=800$, pooled variance returns 74.25 designs on average, compared with 5.70 for \SHetMOO{}. Their additional independent evaluation costs are consequently 74,250 and 5,700 scenarios per run, giving mean total physical costs of 75,050 and 6,500 calls. The broader pooled return set has both higher observed feasible HV and a larger evaluation burden. At ED $N=500$, \SHetMOO{} uses 3,450 independent evaluation calls on average in addition to its 500 optimization calls.
+
+The adaptive repeat counts are small in these operational settings. Sequential search averages 11.2 repeats at ED $N=500$ and 3.0 at microgrid $N=800$, with 60 and 96 terminal evaluations, respectively. Together with the initial replications, these records describe where evaluation effort is spent. The strong synthetic component contrasts do not transfer into a reliable operational feasibility guarantee.
+
+\begin{landscape}
+\begin{figure}[p]
+\centering
+\captionsetup{font=small}
+\includegraphics[width=\linewidth,height=0.80\textwidth,keepaspectratio]{figures/fig4_engineering_cases.pdf}
+\caption{Independent operational evaluation. Rows correspond to ED staffing and the CAISO-driven microgrid. Left: strict 5\%-criterion feasible HV at $N=300,500,800$, with SE across 20 macroreplications. Middle: the mean proportion of recommendations exceeding 5\% estimated violation probability, at ED $N=500$ and microgrid $N=800$. Right: the mean and worst run maximum designwise estimated violation probabilities at those budgets. The 5\% line applies only to designwise probabilities. Each design is evaluated on 1,000 independent scenarios.}
+\label{fig:engineering}
+\end{figure}
+\end{landscape}
+
+\FloatBarrier
 
 \section{Limitations and scope}
 \label{sec:limitations}
-The method targets useful public structure and compressible response surfaces. Nominal cardinality alone does not determine difficulty. A coordinate-permuted spectral problem tests dependence on ordering. An exploratory 45-dimensional \texttt{ingolstadt21} traffic study did not show an advantage for compression: the archived $N=300$ trial gave OOS HV 0.1805 for the Tan-based adapter, 0.1196 for the box-feature structured variant, and 0.0000 for the graph-feature variant. Mean violation estimates were 0.083, 0.100, and 0.300. This is an unfavorable pilot observation, not a general theorem that dense networks defeat compression. Dense effects and highly correlated objectives are plausible explanations.
+The method targets useful public structure and compressible response surfaces. Nominal cardinality alone does not determine difficulty. The ordered/permuted contrast and the strong R1 results show that representation and the opportunity cost of replication both matter. An earlier exploratory 45-dimensional \texttt{ingolstadt21} traffic study also failed to show an advantage for compression: its $N=300$ trial gave OOS HV 0.1805 for the Tan-based adapter, 0.1196 for the box-feature structured variant, and 0.0000 for the graph-feature variant. Mean violation estimates were 0.083, 0.100, and 0.300. This historical pilot used an earlier implementation and is separate from the present comparison. Dense effects and highly correlated objectives are possible explanations rather than an established failure mechanism.
 
 Exact pure-error distributions require fixed-count Gaussian sampling. Later response-dependent counts and non-Gaussian noise use the correction as an approximation. Sparse-estimation theory concerns a fixed dictionary and auxiliary Lasso under an assumed restricted-eigenvalue condition; it does not prove automatic support recovery by forward selection. Fixed-kernel adaptive-input confidence theory also needs predictable or independently frozen noise scales and does not directly justify retrospective refitting of all scales and features from the same responses.
 
 The anchor-residual reliability factor, selected-model F diagnostic, pooled shrinkage, and gated shape adjustment are empirical regularizers. Dependent LOO residuals do not provide distribution-free conformal coverage; common affine invariance does not remove design-dependent mean error. The working posterior and fallback are evaluated by physical risk rather than interpreted as guaranteeing every returned design feasible. Independent scenario counts and cost are separate. Within-year held-out CAISO days support that evaluation setting, not future-year generalization.
 
-Competing methods are specified adapters, and some component comparisons alter several elements together. Conclusions concern the complete policies in the tested problems. Feasible Pareto quality, risk, allocation, and computational cost jointly determine the scientific interpretation, including unfavorable cases.
+Competing methods are specified adapters, and some component comparisons alter several elements together. In particular, R1 changes initialization, variance learning, and terminal allocation, while the no-replication comparison jointly removes sequential and terminal repetition. The present evidence identifies complete-policy tradeoffs rather than isolated contributions from every allocation component. Random streams include development use. Some unchanged baseline observations were obtained in earlier executions, and computation used a shared CPU cluster; wall-clock times describe computational expenditure under those conditions rather than a controlled speedup experiment. Evaluation counts, feasible quality, and physical risk form the primary comparison.
 
 \section{Conclusion}
 \label{sec:conclusion}
-\SHetMOO{} uses replicated pure-error information and public structure to share variance and mean information across a large discrete domain. Full universal-kriging identities align its leave-one-design-out calculations and conditional replication updates with trend uncertainty. The analysis separates exact identities from conditional statistical results and empirical decision rules. The feasible-HV decomposition shows that estimation, feasible-design discovery, and terminal selection are distinct requirements. Experiments are organized around finite-budget quality--risk--cost tradeoffs rather than an expectation that one policy dominates every problem.
+\SHetMOO{} combines replicated pure-error information with public structure to learn mean and variance surfaces across a large discrete domain. The theoretical results distinguish exact Gaussian identities from conditional estimation and selection bounds. The experiments show useful gains over pooled variance on sparse, nonlinear, and ordered synthetic problems, and substantial risk reductions from the tested combination of sequential and terminal replication. They also show that an implementable zero-replication policy can achieve higher quality, that misleading structure can reduce performance, and that empirical tail adjustment trades quality against risk.
+
+The operational studies establish a sharper boundary. Higher feasible hypervolume than some alternatives coexists with substantial physical-feasibility errors; pooled variance is stronger in mean microgrid quality and requires more independent evaluation calls. These findings support structured heteroscedastic learning as a useful finite-budget option under favorable representations, while reliable terminal feasibility in complex operational models remains unresolved. Replication, model flexibility, and returned-set size should therefore be assessed jointly through quality, risk, and actual simulation cost.
 
 \begin{thebibliography}{99}
 \small

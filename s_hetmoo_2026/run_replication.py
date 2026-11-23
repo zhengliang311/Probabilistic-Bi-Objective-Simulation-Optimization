@@ -11,6 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PAPERS = ["S_HetMOO_Electronic_Companion", "S_HetMOO_Operations_Research_Manuscript"]
+TABLES = ["main_synthetic", "main_engineering", "ec_synthetic", "ec_pairwise",
+          "ec_components", "ec_engineering", "ec_threshold", "ec_allocation", "ec_costs"]
 
 
 def _run(cmd, cwd=ROOT, env=None):
@@ -40,6 +42,12 @@ def main():
               "--out-dir", output / "figures"])
         status["figures"] = "created: 4 PDF figures and 4 PNG figures"
         if not args.skip_pdf:
+            table_source = args.results_root.resolve() / "publication_tables"
+            table_output = output / "tables"
+            table_output.mkdir(parents=True, exist_ok=True)
+            for stem in TABLES:
+                shutil.copy2(table_source / (stem + ".tex"), table_output / (stem + ".tex"))
+            status["tables"] = "copied: 9 existing analyzed TeX fragments; no statistics regenerated"
             pdflatex = shutil.which("pdflatex")
             if pdflatex is None:
                 raise FileNotFoundError("pdflatex is unavailable; install it on the analysis server or explicitly use --skip-pdf")

@@ -39,8 +39,14 @@ for proc in Path('/proc').iterdir():
             if (env.get('SCHEDULEURM_TASK_ID') == task['id']
                     or env.get('SCHEDULEURM_LAUNCH_TOKEN') == task['launch_token']
                     or ('cluster.shard_worker' in cmd and tag in cmd)):
-                matches[task['id']].append({'pid': int(proc.name), 'task_id': env.get('SCHEDULEURM_TASK_ID'),
-                    'launch_token': env.get('SCHEDULEURM_LAUNCH_TOKEN'), 'command': cmd[:1200]})
+                pid = int(proc.name)
+                stat = (proc/'stat').read_text().rsplit(')', 1)[1].split()
+                status = (proc/'status').read_text().splitlines()
+                rss_kb = next((int(s.split()[1]) for s in status if s.startswith('VmRSS:')), 0)
+                matches[task['id']].append({'pid': pid, 'task_id': env.get('SCHEDULEURM_TASK_ID'),
+                    'launch_token': env.get('SCHEDULEURM_LAUNCH_TOKEN'), 'command': cmd[:1200],
+                    'sid': os.getsid(pid), 'pgid': os.getpgid(pid), 'state': stat[0],
+                    'start_ticks': int(stat[19]), 'rss_mb': rss_kb//1024, 'pcpu': 0.0})
     except (FileNotFoundError, ProcessLookupError):
         continue
     except PermissionError:
@@ -51,6 +57,8 @@ for task in tasks:
     for label, value in [('exit', task['exit_status_path']), ('launch', task['exit_status_path']+'.launch'), ('log', task['log_path'])]:
         path = Path(value)
         evidence[label] = {'exists': path.exists(), 'bytes': path.stat().st_size if path.exists() else 0}
+        if label in ('exit', 'launch') and path.exists():
+            evidence[label]['text'] = path.read_text()[:2048]
     _, wave, tag = task['signature'].split('/')
     folder = Path('/home/zhengliang01/shetmoo_revision_20261123_results') / wave
     items = folder/(tag+'.items')
