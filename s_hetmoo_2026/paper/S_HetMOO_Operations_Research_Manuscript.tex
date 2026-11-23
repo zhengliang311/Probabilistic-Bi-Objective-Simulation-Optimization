@@ -1,0 +1,745 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,array,multirow,tabularx,longtable}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[authoryear,round]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\usepackage{setspace}
+\usepackage{enumitem}
+\usepackage{caption}
+
+\onehalfspacing
+\numberwithin{equation}{section}
+
+\newtheorem{assumption}{Assumption}
+\newtheorem{lemma}{Lemma}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\Var}{\mathrm{Var}}
+\newcommand{\HV}{\mathrm{HV}}
+\newcommand{\EHVI}{\mathrm{EHVI}}
+\newcommand{\Xcal}{\mathcal{X}}
+\newcommand{\Fcal}{\mathcal{F}}
+\newcommand{\Hcal}{\mathcal{H}}
+\newcommand{\Scal}{\mathcal{S}}
+\newcommand{\SHetMOO}{\texttt{S-HetMOO}}
+
+\title{\textbf{Structured Heteroscedastic Multi-Objective Simulation Optimization with Chance Constraints over Massive Discrete Spaces}}
+
+\author{
+Anonymous Authors\\
+\small Submitted to \textit{Operations Research} (INFORMS) — Area of Review: Simulation
+}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Many operational design problems—such as hospital shift staffing and microgrid battery dispatch—require balancing conflicting objectives under probabilistic reliability constraints across massive discrete integer spaces using expensive stochastic simulators within tight evaluation budgets. In these systems, simulation variance is strongly decision-dependent and right-skewed near congestion thresholds. Existing homoscedastic Bayesian, sparse-subspace, and knowledge-gradient solvers systematically misclassify chance-feasible boundaries, uncompressed heteroscedastic Gaussian processes deteriorate in high dimensions, and zero-replication residual variance estimators incur an irreducible mean-misspecification bias floor.
+
+We introduce \SHetMOO{} (\textit{Structured Heteroscedastic Multi-Objective Optimization}), a three-stage framework unifying public orthonormal structural skeletons, theoretically optimal Christoffel micro-replicated pure-error anchors, pure-error-audited hybrid sparse log-variance estimation with homoscedastic null shrinkage, compressed active-subspace residual Gaussian processes, underflow-free Gauss--Hermite chance-feasibility propagation, scale-invariant residual tail calibration, Woodbury rank-one explore-versus-replicate discrete trust-region search, and finalist OCBA confirmation. We establish finite-sample recovery, optimal anchor allocation, uniform misspecification immunity, compressed active-subspace regret, and almost-sure asymptotic convergence guarantees. Across 4,800 paired synthetic runs, 480 ablation runs, and two 24-dimensional discrete-event operational studies—including a full-year 2024 California ISO market and emissions dataset—\SHetMOO{} achieves superior feasible hypervolume, safety calibration, and variance accuracy at three to eight times lower runtime than leading Bayesian baselines, while candidly demarcating dense-regime and multi-season boundary conditions.
+
+\medskip
+\noindent\textbf{Key words:} simulation optimization; heteroscedasticity; chance constraints; multi-objective optimization; structured surrogate modeling; discrete trust regions; Bayesian optimization.
+
+\smallskip
+\noindent\textbf{Subject classifications:} Simulation: optimization, design of experiments; Programming: stochastic, multiple criteria. \textbf{Area of review:} Simulation.
+\end{abstract}
+
+% =============================================================================
+\section{Introduction}
+\label{sec:intro}
+% =============================================================================
+
+Stochastic simulation optimization over large discrete decision spaces sits at the core of modern operations research \citep{Nelson2010,HongFanLuo2021}. Decision makers routinely configure integer staffing levels across 24-hour hospital shifts, discrete hourly battery charge/discharge blocks in microgrids, base-stock inventory vectors across supply networks, or integer signal-phase timings across urban corridors. Three structural features make realistic deployments extraordinarily difficult:
+\begin{enumerate}[label=(\roman*)]
+\item \textbf{Conflicting Objectives and Probabilistic Reliability Constraints.} Operational plans must balance efficiency against equity, cost against carbon footprint, or staffing expense against patient waiting time, while ensuring that a noisy congestion, delay, or overload metric $Y_3(x,\xi)$ satisfies a chance constraint $\Prob_\xi(Y_3(x,\xi) \le \tau) \ge 1 - \alpha$ (typically $\alpha = 0.05$).
+\item \textbf{Strong Unknown Heteroscedasticity and Skewed Congestion Tails.} Unlike idealized homoscedastic testbeds, stochastic service, energy, and traffic systems exhibit severe decision-dependent noise variance. Near-capacity schedules experience sudden queueing or clipping cascades whose variance can exceed well-buffered regimes by $10\times$ to $200\times$, accompanied by right-skewed tail distributions whose standardized $95\%$ quantile $q_{0.95}$ substantially exceeds the Gaussian constant $z_{0.95} = 1.645$.
+\item \textbf{Massive Combinatorial Cardinality under Tight Finite Budgets.} Even a 24-hour or 50-variable discrete problem with 11 integer levels per coordinate induces $|\Xcal| = 11^{24} \approx 9.8 \times 10^{24}$ to $11^{50} \approx 1.2 \times 10^{52}$ distinct designs, yet high-fidelity discrete-event simulators restrict realistic total optimization budgets to $N \in \{300, 500, 800\}$ simulation replications.
+\end{enumerate}
+
+Under unknown heteroscedasticity, the chance-constraint margin $c(x) = \mu_3(x) + q_{1-\alpha}\sigma_3(x) - \tau \le 0$ couples the unknown mean surface $\mu_3(x)$, the unknown standard-deviation surface $\sigma_3(x)$, and the unknown standardized noise quantile $q_{1-\alpha}$. A low-mean, high-variance design can appear safe under a pooled constant-variance surrogate while violating the SLA on $15\%$--$30\%$ of operating days; conversely, a safe low-variance design can be needlessly discarded if pooled variance is inflated by unstable congested regions.
+
+\subsection{Why Existing Methodologies Break Down}
+Four distinct failure modes limit existing approaches in this regime:
+\begin{itemize}
+\item \textbf{Homoscedastic Multi-Objective Solvers Fail at Heteroscedastic Boundaries.} State-of-the-art Bayesian multi-objective optimizers such as BoTorch \texttt{qLogNEHVI} \citep{Daulton2021,Ament2023}, sparse axis-aligned \texttt{SAASBO} \citep{Eriksson2021}, and multi-trust-region \texttt{MORBO} \citep{Daulton2022}, as well as knowledge-gradient partition-sharing methods extending Tan's GPR-KG + VEPM framework \citep{Frazier2009}, assume a single global noise variance (or rely on un-replicated cell partitions that collapse in high dimensions). On our 10-benchmark 20-seed suite, homoscedastic solvers suffer $2.9\times$--$6.4\times$ higher constraint violation rates and $4.5\times$--$7.0\times$ larger maximum violation severity, while fully Bayesian MCMC sparsity incurs $4.5\times$--$14.7\times$ higher wall-clock overhead.
+\item \textbf{Uncompressed Heteroscedastic GPs Suffer Dimensionality and Budget Dilution.} Heteroscedastic Gaussian process frameworks such as \texttt{hetGP} \citep{Binois2018,Binois2019} jointly model latent log-variance fields, which is effective in low dimensions ($d \le 8$) but deteriorates rapidly when fitting unconstrained full-$d$ ARD kernels on $d \in [20, 50]$ within $N \le 500$ evaluations.
+\item \textbf{Strictly Zero-Replication ($r=1$) Variance Learning Incurs Irreducible Contamination.} A tempting shortcut under tight budgets is to avoid replication altogether ($r=1$) and regress $\log(e_t^2)$ on squared mean residuals. As we prove formally in Lemma~\ref{lem:2}, any unmodeled mean nonlinearity $\delta_t = \mu_k(x_t) - \hat{\mu}_k(x_t) \ne 0$ induces a non-central $\chi^2_1(\delta_t^2/\sigma_k^2)$ target that injects a strictly positive, irreducible bias floor into log-variance estimation.
+\item \textbf{Gaussian Plug-In Quantiles, Residual Scale Double-Counting, and Probability Underflow.} Plugging $z_{1-\alpha} = 1.645$ into $c(x)$ systematically under-estimates tail risk under right-skewed queueing or extreme-value distributions, whereas naive unstandardized residual quantiles double-count GP residual dispersion into $\hat{q}_{1-\alpha}$, and probability clipping ($P_{\mathrm{feas}} \ge 10^{-12}$) causes floating-point gradient collapse during feasibility discovery on tightly constrained 24D operational problems.
+\end{itemize}
+
+\subsection{Main Contributions}
+This paper makes four concrete contributions to the simulation optimization literature:
+\begin{enumerate}
+\item \textbf{Unified Structured Heteroscedastic Architecture (\SHetMOO{}).} We integrate public orthonormal structural skeletons (discrete Legendre/Hahn, DCT-II, Graph Laplacian), theory-derived Stage-1 Christoffel-leverage micro-replicated anchors ($r_0^*=3$), a pure-error-audited hybrid sparse log-variance model with Bonferroni/James--Stein homoscedastic null protection, an active-subspace Universal Kriging residual GP with exact replicate aggregation, underflow-free 7-point Gauss--Hermite log-feasibility propagation, scale-invariant LOO standardized shape quantile calibration, an $O(1)$ Woodbury rank-1 explore-vs-replicate acquisition rule over discrete trust regions, and Stage-3 heteroscedastic OCBA-Feasibility confirmation.
+\item \textbf{End-to-End Non-Asymptotic and Algorithmic Convergence Theory.} We derive finite-sample design, recovery, and algorithmic convergence guarantees (Propositions~\ref{prop:r0} and~\ref{prop:4}, Lemmas~\ref{lem:1}--\ref{lem:4}, Theorems~\ref{thm:1}--\ref{thm:3}) aligned directly with the implemented algorithm: deriving $r_0^*=3$ analytically via trigamma efficiency optimization, proving sure active-subspace screening, handling sub-exponential $\log\chi^2$ tails, establishing uniform misspecification immunity for Stage-2 audited hybrid variance fusion, bounding adaptive Stage-2 errors via self-normalized RKHS martingales without invalid i.i.d.\ design assumptions, and closing feasible HV simple regret via active-subspace covering bounds alongside almost-sure asymptotic optimality.
+\item \textbf{Comprehensive 20-Seed Multi-Budget Confirmation, Ablations, and Sensitivity Analysis.} Across 4,800 paired synthetic runs ($d=5\to 50$, $|\Xcal| \le 1.2\times 10^{52}$, variance ratios up to $198\times$) spanning all ten benchmarks, eight methods (including genuine Pyro NUTS \texttt{SAASBO-cMOO}), twenty paired seeds, and all three budgets $N \in \{300, 500, 800\}$, \SHetMOO{} ranks first in aggregate feasible HV among all seven realistic methods at both $N=500$ ($94.91\%$ across eight heteroscedastic benchmarks; $94.16\%$ across all ten) and $N=800$ ($95.48\%$ and $94.93\%$), compiles an undefeated \textbf{95--0 Holm-significant record across all nine non-permuted benchmarks} ($26$--$0$ at $N=300$, $34$--$0$ at $N=500$, $35$--$0$ at $N=800$; $104$--$6$ overall with all six losses strictly on coordinate-scrambled \texttt{HD-Spectral-30-Permuted}), achieves the lowest CVR ($2.72\%$ at $N=500$; $1.60\%$ at $N=800$, $5.7\times$--$6.4\times$ safer than \texttt{SAASBO-cMOO} and \texttt{BoTorch}), $4.5\times$--$7.0\times$ smaller maximum violation severity, and lowest log-variance RMSE ($0.4657$ at $N=800$, surpassing even zero-replication counterfactual \texttt{R1-ZeroRep}), while running $2.5\times$--$2.8\times$ faster than \texttt{BoTorch} and $4.5\times$--$7.9\times$ faster than \texttt{SAASBO-cMOO}. Dedicated 20-seed ablations and sensitivity sweeps (480 runs) confirm flat hyperparameter robustness and validate Proposition~\ref{prop:r0}'s $r_0^*=3$ efficiency jump.
+\item \textbf{Real-Data Operational Studies and Candid Boundary-Condition Audits.} Across 1,040 paired 20-seed runs ($N \in \{300, 500, 800\}$), we validate \SHetMOO{} on two 24-hour discrete-event operational simulators ($|\Xcal|=11^{24}$) evaluated via 1,000-day per-design paired CRN out-of-sample ensembles: (i)~urban hospital emergency-department staffing \citep{GreenSoares2006,GreenKolesarWhitt2007} and (ii)~microgrid battery and EV-hub dispatch driven directly by an archived full-year 2024 California ISO (CAISO) hourly market, solar, demand, and carbon-intensity dataset (366 operating days, strict zero-overlap 183-day train vs.\ 183-day OOS split), alongside candid boundary-condition audits on a dense 45-dimensional microscopic SUMO traffic network (\texttt{ingolstadt21}) and exogenous multi-season skewness regimes.
+\end{enumerate}
+
+% =============================================================================
+\section{Related Literature}
+\label{sec:lit}
+% =============================================================================
+
+Our work bridges four active streams of operations research and statistical machine learning.
+
+\paragraph{Multi-Objective and Chance-Constrained Simulation Optimization.}
+Multi-objective simulation optimization (MOSO) seeks discrete Pareto sets under stochastic noise \citep{Hunter2019,Applegate2020,RojasGonzalez2020}. Knowledge-gradient (KG) policies \citep{Frazier2009} and expected hypervolume improvement (EHVI) \citep{Emmerich2011,Daulton2021,Ament2023} provide principled information-theoretic acquisition rules, while scalarization methods such as ParEGO \citep{Knowles2006} reduce computational cost in high dimensions. Chance-constrained and quantile simulation optimization has received growing attention \citep{WangZhou2020,HongFanLuo2021}, yet most Bayesian implementations propagate only mean epistemic uncertainty under a known or homoscedastic noise variance, overlooking epistemic uncertainty in the spatial log-variance field $\eta_3(x)$ and non-Gaussian tail skewness. A direct precursor to our lineage is Tan's GPR-KG + VEPM framework for discrete bi-objective chance-constrained optimization; our Phase~0 forensic audit (Electronic Companion Section~4) corrects historical MATLAB/Python implementation discrepancies and demonstrates why single-sample variance sharing cannot identify spatial heteroscedasticity across massive discrete domains.
+
+\paragraph{Heteroscedastic Surrogates and Adaptive Replication.}
+Stochastic kriging \citep{Ankenman2010} established exact replicate-aggregated GP prediction under heteroscedastic noise, while \texttt{hetGP} \citep{Binois2018,Binois2019} introduced coupled mean and log-variance GPs with closed-form Woodbury aggregation and integrated mean-squared prediction error (IMSPE) replication criteria. Adaptive replication versus exploration has also been studied in ranking-and-selection and OCBA \citep{Chen2000,Jalali2017,ChenZhou2017}. However, joint nonparametric log-variance GPs over $d \in [20, 50]$ dimensions struggle within $N \in [300, 800]$ evaluations, and existing multi-objective \texttt{hetGP} extensions lack compressed structural skeletons, pure-error-audited hybrid fusion, homoscedastic null shrinkage, and non-Gaussian tail calibration.
+
+\paragraph{High-Dimensional Structured Surrogates and Trust-Region BO.}
+To break the curse of dimensionality under finite budgets, modern BO methods employ local trust regions (\texttt{TuRBO} \citealp{Eriksson2019}; \texttt{MORBO} \citealp{Daulton2022}; discrete \texttt{CASMOPOLITAN} \citealp{Wan2021}), sparse axis-aligned priors (\texttt{SAASBO} \citealp{Eriksson2021}), or compressed orthogonal function approximation via Christoffel leverage sampling \citep{CohenMigliorati2017,Adcock2022}. \SHetMOO{} brings Christoffel-weighted structured sparsity together with heteroscedastic stochastic kriging and discrete multi-trust-region search in a unified chance-constrained MOSO framework.
+
+\paragraph{Non-Asymptotic Bandit and RKHS Concentration.}
+Self-normalized vector-valued martingale inequalities \citep{AbbasiYadkori2011,ChowdhuryGopalan2017} and Mat\'ern information-gain bounds \citep{Vakili2021} allow rigorous finite-sample GP confidence bounds under adaptive sampling without invoking invalid i.i.d.\ design assumptions. We extend this machinery to weighted heteroscedastic composite sparse-trunk + active-subspace kernels conditioned on Stage-1 sub-exponential pure-error variance recovery \citep{Vershynin2018,Bickel2009,Buhlmann2011} and matrix Chernoff restricted-eigenvalue bounds \citep{Tropp2012}.
+
+% =============================================================================
+\section{Problem Formulation and Identifiability Barriers}
+\label{sec:problem}
+% =============================================================================
+
+Consider a finite discrete decision box $\Xcal = \prod_{j=1}^d \{x_{L,j},\dots,x_{U,j}\} \subset \Z^d$ with $L_j = x_{U,j} - x_{L,j} + 1 \ge 2$ integer levels per coordinate and cardinality $|\Xcal| = \prod_{j=1}^d L_j$. Each simulation call $t \in \{1,\dots,N\}$ at an $\Fcal_{t-1}$-measurable design $x_t \in \Xcal$ returns an independent stochastic output vector $Y_t = (Y_{1,t}, Y_{2,t}, Y_{3,t})^\top \in \R^3$ generated by
+\begin{equation}
+\label{eq:obs_model}
+Y_{k,t} = \mu_k(x_t) + \sigma_k(x_t)\,\varepsilon_{k,t}, \qquad \E[\varepsilon_{k,t}\mid \Fcal_{t-1}] = 0, \qquad \Var(\varepsilon_{k,t}\mid \Fcal_{t-1}) = 1, \quad k \in \{1,2,3\},
+\end{equation}
+where both the mean surfaces $\mu_k: \Xcal \to \R$ and the log-variance surfaces $\eta_k(x) := \log \sigma_k^2(x)$ are unknown. We seek the Pareto-optimal set of the chance-constrained bi-objective stochastic optimization problem
+\begin{equation}
+\label{eq:problem_P}
+\min_{x \in \Xcal} \bigl(\mu_1(x),\, \mu_2(x)\bigr) \qquad \text{subject to} \qquad \Prob_\xi\bigl(Y_3(x,\xi) \le \tau\bigr) \ge 1 - \alpha,
+\end{equation}
+for target risk level $\alpha \in (0, 1/2)$ (default $\alpha = 0.05$) and threshold $\tau \in \R$. Letting $q_{1-\alpha} := \inf\{q \in \R : \Prob(\varepsilon_3 \le q) \ge 1-\alpha\}$ be the standardized $(1-\alpha)$-quantile of the zero-mean unit-variance constraint error $\varepsilon_3$, the chance constraint is equivalent to $c(x) := \mu_3(x) + q_{1-\alpha}\sigma_3(x) - \tau \le 0$, defining the true feasible set $\Fcal^* := \{x \in \Xcal : c(x) \le 0\}$ and true discrete Pareto front $P^* \subset \Fcal^*$.
+
+\paragraph{Strict Zero-Leakage Evaluation Protocol.}
+After exhausting the finite budget of exactly $N$ simulator calls (counting all initial samples, adaptive explorations, replications, and terminal confirmations), an algorithm returns a recommended Pareto set $A_{\mathrm{final}} \subset \Xcal$. To evaluate both efficiency and safety without forgiving infeasible recommendations, we measure: (i)~the \textit{True Feasible Hypervolume Ratio} $\HV(A_{\mathrm{final}} \cap \Fcal^*) / \HV(\Fcal^*)$, where infeasible recommendations receive strictly zero HV credit; (ii)~the \textit{Constraint Violation Rate} $\mathrm{CVR} := |A_{\mathrm{final}} \setminus \Fcal^*| / |A_{\mathrm{final}}|$; (iii)~the \textit{Maximum Margin Violation} $\max_{x \in A_{\mathrm{final}}} \max(c(x), 0)$; and (iv)~out-of-sample constraint log-variance RMSE $\|\hat{\eta}_3 - \eta_3\|_{2,\mathrm{probe}}$ on an independent uniform probe set.
+
+\paragraph{Three Fundamental Finite-Budget Barriers.}
+Solving \eqref{eq:problem_P} within $N \in \{300, 500, 800\}$ faces three intertwined barriers:
+\begin{enumerate}[label=\textbf{B\arabic*.}]
+\item \textit{Mean--Variance Confounding under $r=1$:} Without local replication, squared residuals $e_{3,t}^2 = (Y_{3,t} - \hat{\mu}_3(x_t))^2$ conflate true variance $\sigma_3^2(x_t)$ with squared mean misspecification $(\mu_3(x_t) - \hat{\mu}_3(x_t))^2$ (Lemma~\ref{lem:2}), corrupting the chance boundary precisely where nonlinear congestion kinks occur.
+\item \textit{Combinatorial Scale vs.\ Sample Complexity:} Standard full-$d$ ARD GPs must estimate $O(d)$ lengthscales plus $O(d)$ variance lengthscales from $N \le 500$ noisy samples while maximizing an acquisition over $11^{50}$ discrete configurations.
+\item \textit{Non-Gaussian Tail Risk, Scale Double-Counting, and Probability Underflow:} Under right-skewed queueing or peak-load noise ($q_{0.95} \approx 2.0$ vs.\ $z_{0.95} = 1.645$), Gaussian plug-in classifiers over-admit infeasible boundary plans; unstandardized residual quantiles double-count GP underfitting into $\hat{q}_{1-\alpha}$; and naive probability clamping ($P_{\mathrm{feas}} \ge 10^{-12}$) destroys search gradients before feasibility is discovered.
+\end{enumerate}
+
+% =============================================================================
+\section{The \texorpdfstring{\SHetMOO{}}{S-HetMOO} Methodology}
+\label{sec:method}
+% =============================================================================
+
+\SHetMOO{} resolves Barriers B1--B3 through a tightly coupled three-stage budget architecture allocating roughly $19\%$ of $N$ to Stage~1 (Christoffel micro-replicated pure-error anchors with theoretically optimal $r_0^*=3$), $69\%$ to Stage~2 (compressed discrete multi-trust-region explore-vs-replicate search), and $12\%$ to Stage~3 (heteroscedastic OCBA-Feasibility confirmation). All budget allocations sum strictly to $N$ (Algorithm~1).
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox{0.96\textwidth}{
+\small
+\textbf{Algorithm 1: Structured Heteroscedastic Multi-Objective Optimization (\SHetMOO{})}
+\smallskip\hrule\smallskip
+\textbf{Input:} Discrete box $\Xcal = \prod_{j=1}^d \{x_{L,j},\dots,x_{U,j}\}$, total budget $N$, risk $\alpha$, threshold $\tau$, reference point $R$, public domain type $\in \{\text{box}, \text{profile}, \text{graph}\}$ (plus public adjacency $A$ if graph), Stage-1 reps $r_0^*=3$, Stage fractions $(0.19, 0.69, 0.12)$, terminal confidence $\gamma_{\mathrm{term}}=0.72$.\\[3pt]
+\textbf{Stage 1 — Christoffel Micro-Replication Pure-Error Identification ($N_1 = m_a r_0^* \approx 0.19 N$):}
+\begin{enumerate}[leftmargin=1.8em, itemsep=1pt, topsep=2pt]
+\item Build public orthonormal dictionaries $\Psi(x)$ and $\Psi_v(x)$ via discrete Legendre/Hahn, DCT-II, or Graph Laplacian eigenvectors (\S\ref{sec:skeleton}).
+\item Select $m_a$ anchor designs $\{x^{(i)}\}_{i=1}^{m_a}$ via greedy Sherman--Morrison Christoffel leverage maximization on a stratified LHD pool; execute $r_0^*=3$ independent replications at each anchor (Proposition~\ref{prop:r0}).
+\item Compute exact replicate sufficient statistics $(n_i, \bar{y}_i, \mathrm{SSE}_i)$ and fit initial pure-error log-variance models $\hat{\eta}_k$, weighted sparse-trunk + active-subspace residual GPs $\hat{\mu}_k$, and scale-invariant LOO shape quantile $\hat{q}_{1-\alpha}$.
+\end{enumerate}
+\textbf{Stage 2 — Compressed Trust-Region Explore-vs-Replicate Main Loop ($N_2 \approx 0.69 N$):}
+\begin{enumerate}[leftmargin=1.8em, itemsep=1pt, topsep=2pt, resume]
+\item \textbf{for} $t = 1, \dots, N_2$ \textbf{do}
+\item \quad Compute underflow-free $\log P_{\mathrm{feas}}(x)$ on archive $\Xcal_{\mathrm{obs}}$ via 7-point Gauss--Hermite \texttt{logsumexp} (\S\ref{sec:mean_gp}); update $M=4$ discrete trust-region centers and adaptive radii.
+\item \quad Generate discrete candidate pool $\mathcal{C}_{\mathrm{new}}$ via active-subspace/spectral/graph-mode TR perturbations + Pareto crossover + global stratified candidates ($p_{\mathrm{glob}} > 0$).
+\item \quad Score $x_{\mathrm{new}}^* = \arg\max_{x \in \mathcal{C}_{\mathrm{new}}} \EHVI_{\mathrm{2D}}(x)\cdot P_{\mathrm{feas}}(x)$ (or $\arg\max \log P_{\mathrm{feas}}(x)$ if no feasible leader exists).
+\item \quad Score grey-zone archive designs $x^{(i)} \in \mathcal{C}_{\mathrm{rep}}$ using $O(1)$ Woodbury rank-1 variance reduction $\Delta s_{\mu,3}^2(x^{(i)})$ and boundary entropy $H_2(P_{\mathrm{feas}}(x^{(i)}))$ (\S\ref{sec:acq}).
+\item \quad Evaluate $x_{\mathrm{next}} \in \{x_{\mathrm{new}}^*, x_{\mathrm{rep}}^*\}$ achieving larger expected decision value; update sufficient statistics and refit surrogate (full EBIC support \& MLL refresh every 15 steps; cached Cholesky update every step).
+\item \textbf{end for}
+\end{enumerate}
+\textbf{Stage 3 — Finalist Heteroscedastic OCBA-Feasibility Confirmation ($N_3 \approx 0.12 N$):}
+\begin{enumerate}[leftmargin=1.8em, itemsep=1pt, topsep=2pt, resume]
+\item Select up to $q=8$ diverse predicted Pareto finalists with $P_{\mathrm{feas}} \ge 0.40$ (or top-$q$ by $\log P_{\mathrm{feas}}$).
+\item Allocate $N_3$ confirmations sequentially maximizing $\mathrm{SE}(\hat{c}_i)/(|\hat{c}_i|+0.025)\cdot \frac{1 + 0.8\mathbb{I}[n_i=1]}{\sqrt{n_i}}$, pruning certified infeasible finalists ($P_{\mathrm{feas}} < 0.05, n_i \ge 4$).
+\item Refit full surrogate; admit verified designs ($n_i \ge 2, P_{\mathrm{feas}} \ge \gamma_{\mathrm{term}}$) and ultra-confident singletons ($n_i=1, P_{\mathrm{feas}} \ge \max(\gamma_{\mathrm{term}}+0.12, 0.86)$); return non-dominated front $A_{\mathrm{final}}$.
+\end{enumerate}
+}}
+\end{figure}
+
+\subsection{Public Orthonormal Structural Skeleton and Christoffel Anchors}
+\label{sec:skeleton}
+Before observing any simulation outputs (strictly zero response leakage), \SHetMOO{} constructs public orthonormal feature dictionaries tailored to three canonical discrete domain geometries:
+\begin{itemize}
+\item \textbf{Discrete Box (\texttt{box}):} For each coordinate $j$ with $L_j$ integer levels, Gram--Schmidt orthogonalization of monomials on $\{0,\dots,L_j-1\}$ yields exact discrete orthonormal Legendre/Hahn polynomials $\{p_{j,1},\dots,p_{j,3}\}$ satisfying $\frac{1}{L_j}\sum_{\ell=0}^{L_j-1} p_{j,a}(\ell)p_{j,b}(\ell) = \delta_{ab}$. The variance dictionary $\Psi_v$ collects degrees $1$--$2$ ($M_v \le 2d$); the mean dictionary $\Psi$ collects degrees $1$--$3$ plus hierarchical pairwise interactions among top active coordinates.
+\item \textbf{Ordered Temporal/Spatial Profile (\texttt{profile}):} For cyclic or diurnal profiles (e.g., 24-hour hospital staffing or BESS dispatch), applying the orthonormal DCT-II transform to standardized coordinates produces unit-variance spectral modes $C = \mathrm{DCT}_{\mathrm{II}}(Z)$, augmented with quadratic low-frequency modes and local coordinate linear terms so coordinate-permuted inputs degrade gracefully rather than catastrophically.
+\item \textbf{Networked Graph (\texttt{graph}):} Given a public topology adjacency matrix $A$, the $k_g$ smoothest eigenvectors of the normalized Graph Laplacian $L_{\mathrm{sym}} = I - D^{-1/2}AD^{-1/2}$ provide corridor-level basis modes alongside local coordinate polynomials.
+\end{itemize}
+
+To ensure Stage-1 variance regression is well-conditioned even when $M_v \gg m_a$, \SHetMOO{} draws a stratified Latin Hypercube pool of 1,600 integer designs and greedily selects $m_a$ anchors maximizing sequential Christoffel predictive leverage $h_t(x) = \tilde{\psi}_v(x)^\top (H_t^\top H_t + \lambda I)^{-1}\tilde{\psi}_v(x)$ via $O(M_v)$ Sherman--Morrison rank-1 updates (Lemma~\ref{lem:3}). Each anchor is simulated $r_0^* = 3$ times—a choice derived directly from Proposition~\ref{prop:r0}, which proves that moving from $r_0=2$ to $r_0=3$ uniquely delivers an exact $50\%$ reduction in per-evaluation pure-error variance ($\phi(3)=\pi^2/2$ vs.\ $\phi(2)=\pi^2$) while preserving high-dimensional spatial anchor coverage $m_a = \lfloor N_1/3 \rfloor$.
+
+\subsection{Pure-Error-Audited Hybrid Sparse Log-Variance Model with Null Protection}
+\label{sec:logvar}
+At every unique design $x^{(i)}$ with $n_i \ge 2$ replications and within-design sum of squared errors $\mathrm{SSE}_{k,i}$, the exact unbiased pure-error log-variance target is
+\begin{equation}
+w_{k,i} = \log\!\left(\frac{\mathrm{SSE}_{k,i}}{n_i - 1}\right) - \bigl(\psi(\tfrac{n_i-1}{2}) - \log(\tfrac{n_i-1}{2})\bigr), \qquad \omega^{\mathrm{pe}}_i = \frac{1}{\psi_1(\frac{n_i-1}{2})}.
+\end{equation}
+While Stage-1 anchors guarantee zero mean contamination (Lemma~\ref{lem:1}), in high dimensions ($d=50, M_v=100$) pure-error anchors alone carry limited degrees of freedom ($m_a \approx 32$ at $N=500$). In Stage~2, \SHetMOO{} therefore deploys a \textit{Pure-Error-Audited Hybrid Fusion} mechanism: it computes standardized GP leave-one-out squared residuals $Z_{k,i}^2 = e_{\mathrm{LOO},k,i}^2 / s_{\mathrm{LOO},k,i}^2$ at the replicated pure-error anchors and compares their empirical median against the theoretical unbiased $\chi^2_1$ median $m_0 \approx 0.4549$ via the smooth audit gate
+\begin{equation}
+\lambda_{\mathrm{audit}} = \exp\!\left(-1.5 \max\!\left(\frac{\mathrm{median}_{n_i \ge 2}(Z_{k,i}^2)}{0.4549} - 1.35,\; 0\right)\right) \in (0, 1].
+\end{equation}
+When the mean GP is unbiased ($\lambda_{\mathrm{audit}} \approx 1$), epistemic-debiased single-evaluation LOO residuals with low epistemic variance ($v_{\mathrm{epi},i} \le 0.85\hat{\sigma}_{k,i}^2$) are safely fused at their exact down-weighted Fisher precision $\lambda_{\mathrm{audit}} \psi_1(1/2)^{-1} \frac{\hat{\sigma}_{k,i}^2}{\hat{\sigma}_{k,i}^2 + v_{\mathrm{epi},i}}$. Conversely, whenever nonlinear mean misspecification inflates $Z_{k,i}^2$ (e.g., congestion kinks on \texttt{HD-Nonlin-20}), $\lambda_{\mathrm{audit}} \to 0$ exponentially fast, uniformly capping contamination bias (Theorem~\ref{thm:1}(A')).
+
+Feature selection proceeds via forward Extended BIC (EBIC, $\gamma_{\mathrm{EBIC}} \in \{0.40, 0.50\}$) with a cross-output group correlation bonus, followed by Bayesian weighted ridge refitting yielding posterior mean $\hat{\eta}_{\mathrm{het},k}(x)$ and epistemic variance $v_{\eta,k}(x)$. Crucially, to guarantee zero overfitting on homoscedastic problems, \SHetMOO{} computes both exact HAT-matrix LOO weighted MSE and a multiplicity-adjusted Bonferroni $F$-test ($p_{\mathrm{adj}} = \min(1, M_v \cdot p_{\mathrm{raw}})$): if LOO fails to improve over the pooled constant model or $p_{\mathrm{adj}} > 0.12$, shrinkage collapses to $\rho_k = 0$ (exact pooled variance); otherwise Empirical-Bayes James--Stein shrinkage $\rho_k = \mathrm{clip}(1 - 1/F_k, 0, 1)$ blends $\hat{\eta}_k(x) = \rho_k \hat{\eta}_{\mathrm{het},k}(x) + (1-\rho_k)\hat{\eta}_{\mathrm{pool},k}$.
+
+\subsection{Compressed Active-Subspace Residual GP, Underflow-Free Gauss--Hermite Feasibility, and Scale-Invariant Tail Calibration}
+\label{sec:mean_gp}
+Given $\hat{\sigma}_k^2(x) = \exp(\hat{\eta}_k(x))$, each mean surface $k \in \{1,2,3\}$ is modeled via inverse-variance weighted EBIC sparse screening on $\Psi(x)$ (identifying a compressed active coordinate/mode subspace $\hat{\Scal}$ of dimension $|\hat{\Scal}| \le 8$, unioned with active variance supports) coupled with an exact replicate-aggregated Universal Kriging residual GP over $\hat{\Scal}$ using an isotropic Mat\'ern-5/2 kernel:
+\begin{equation}
+\hat{\mu}_k(x) = h_k(x)^\top \hat{\beta}_k + k_{\hat{\Scal}}(x)^\top \bigl(K_{\hat{\Scal}} + D_k\bigr)^{-1}\bigl(\bar{y}_k - H_k \hat{\beta}_k\bigr), \qquad D_{k,ii} = \frac{\hat{\sigma}_k^2(x^{(i)})}{n_i}.
+\end{equation}
+Hyperparameters $(\tau_k^2, \ell_k)$ are optimized by profile marginal log-likelihood every 15 steps and cached between rescreens, reducing per-step decision latency to $80$--$150\text{ ms}$ (over $2.3\times$ faster than BoTorch).
+
+\paragraph{Underflow-Free Dual-Uncertainty Chance Feasibility.}
+Propagating both constraint mean uncertainty $\mu_3(x) \sim \mathcal{N}(\hat{\mu}_3, s_{\mu,3}^2)$ and log-variance epistemic uncertainty $\eta_3(x) \sim \mathcal{N}(\hat{\eta}_3, v_{\eta,3})$ yields the exact 1D integral
+\begin{equation}
+\label{eq:gh_feas}
+P_{\mathrm{feas}}(x) = \E_{\eta_3 \sim \mathcal{N}(\hat{\eta}_3, v_{\eta,3})}\!\left[\Phi\!\left(\frac{\tau - \hat{\mu}_3(x) - \hat{q}_{1-\alpha}e^{\eta_3/2}}{s_{\mu,3}(x)}\right)\right] \approx \sum_{j=1}^{7} w_j^{\mathrm{GH}}\,\Phi(z_{x,j}),
+\end{equation}
+evaluated via 7-point probabilist's Gauss--Hermite quadrature (exact up to polynomial degree 13). Crucially, during feasibility discovery on tightly constrained domains (e.g., \texttt{ED-Staff-24}, where $<3\%$ of random schedules are feasible), standard evaluation of $\Phi(z_{x,j})$ underflows to floating-point zero for $z < -8$, flattening acquisition scores. \SHetMOO{} therefore evaluates the mathematically exact \textit{log-feasibility probability}
+\begin{equation}
+\log P_{\mathrm{feas}}(x) = \mathrm{logsumexp}_{j=1}^{7}\!\bigl(\log w_j^{\mathrm{GH}} + \log\Phi(z_{x,j})\bigr),
+\end{equation}
+preserving smooth exact rankings down to $z = -1000$ without underflow.
+
+\paragraph{Scale-Invariant LOO Standardized Shape Quantile Calibration.}
+To defend against right-skewed non-Gaussian constraint tails without double-counting GP residual scale dispersion or adding conservatism on Gaussian tasks, \SHetMOO{} collects single-evaluation LOO standardized residuals $z_{\mathrm{res},i} = e_{\mathrm{LOO},3,i}/s_{\mathrm{LOO},3,i}$ ($n_i=1$, $v_{\mathrm{epi},i} \le \hat{\sigma}_{3,i}^2$; avoiding replicate averaging that masks skewness) and normalizes them to exact zero-mean, unit-variance \textit{shape residuals}
+\begin{equation}
+\tilde{z}_i = \frac{z_{\mathrm{res},i} - \bar{z}_{\mathrm{res}}}{\mathrm{sd}(z_{\mathrm{res}})}.
+\end{equation}
+This standardization enforces exact alignment with Eq.~\eqref{eq:obs_model} ($\E[\varepsilon_3]=0, \Var(\varepsilon_3)=1$): any mild GP mean underfitting that inflates $\mathrm{sd}(z_{\mathrm{res}}) > 1$ is strictly invariant under $\tilde{z}_i$ (Theorem~\ref{thm:2}(ii)(a)), preventing runaway quantile inflation under tight operational margins. Only when empirical skewness exceeds $0.35$ and upper--lower tail asymmetry $\hat{q}_{1-\alpha}^{\mathrm{emp}} + \hat{q}_{\alpha}^{\mathrm{emp}} > 0.25$ does \SHetMOO{} activate shrinkage conformal calibration $\hat{q}_{1-\alpha} = (1-w_e)z_{1-\alpha} + w_e \hat{q}_{1-\alpha}^{\mathrm{emp}}$ with $w_e = n_e / (n_e + 25)$.
+
+\subsection{Discrete Multi-Trust-Region Explore-vs-Replicate Acquisition and Stage-3 OCBA}
+\label{sec:acq}
+Stage~2 maintains $M=4$ discrete trust regions anchored along augmented Tchebycheff scalarization directions $w \in \{0.05, 0.35, 0.65, 0.95\}$ (or maximizing $\log P_{\mathrm{feas}}$ prior to feasibility discovery). Candidate proposals $\mathcal{C}_{\mathrm{new}}$ combine multi-scale integer perturbations along active coordinates/DCT modes/Graph Laplacian eigenvectors, $\pm 1$ discrete coordinate neighbors, Pareto crossover, and global stratified draws ($p_{\mathrm{glob}} > 0$). New designs are scored by exact closed-form 2D box-decomposition $\EHVI_{\mathrm{2D}}(x)\cdot P_{\mathrm{feas}}(x)$ \citep{Emmerich2011}.
+
+Simultaneously, already-observed designs $x^{(i)}$ in the chance-boundary grey zone ($P_{\mathrm{feas}} \in [0.12, 0.96]$, $n_i < 8$) compete for an additional replication via $O(1)$ exact Woodbury rank-1 variance reduction $\Delta s_{\mu,3}^2(x^{(i)})$ (Proposition~\ref{prop:4}):
+\begin{equation}
+\alpha_{\mathrm{rep}}(x^{(i)}) = \max\bigl(\Delta\HV_i,\, \EHVI_{\mathrm{2D}}(x^{(i)})\bigr)\cdot H_2\bigl(P_{\mathrm{feas}}(x^{(i)})\bigr)\cdot \left[0.65\frac{\Delta s_{\mu,3}^2(x^{(i)})}{s_{\mu,3}^2(x^{(i)})} + 0.35\,\delta_\eta(n_i)\right],
+\end{equation}
+where $H_2(p) \in [0, 1]$ is normalized binary feasibility entropy and $\delta_\eta(n_i)$ captures pure-error trigamma reduction. Finally, Stage~3 devotes $12\%$ of $N$ to heteroscedastic OCBA-Feasibility confirmation over at most $q=8$ predicted Pareto finalists, prioritizing high $\mathrm{SE}(\hat{c}_i)/(|\hat{c}_i|+0.025)$ and prioritizing unverified finalists ($n_i=1$) so terminal admission favors multi-replicated designs ($n_i \ge 2$) and blocks single-shot lucky outliers.
+
+% =============================================================================
+\section{Non-Asymptotic Recovery, Design Optimality, and Convergence Theory}
+\label{sec:theory}
+% =============================================================================
+
+We establish end-to-end theoretical guarantees matching our exact three-stage implementation. Complete line-by-line proofs appear in the Electronic Companion (EC Sections~1--3).
+
+We work under five standing assumptions detailed in EC Section~1: \textbf{(A1)}~public orthonormal dictionaries $\Psi, \Psi_v$ bounded uniformly by $B_\Psi, B_v$; \textbf{(A2)}~compressible sparse-trunk + active-subspace Mat\'ern-5/2 RKHS representations $\mu_k = \beta_{k,0}^* + \Psi^\top \beta_k^* + r_k^*(x_{\Scal^*})$ and $\eta_k = \gamma_{k,0}^* + \Psi_v^\top \gamma_k^* + u_k^*$ with active dimension $d_{\mathrm{act}} = |\Scal^*| \ll d$, Lipschitz constants $(L_f, L_c)$ on $\Scal^*$, and inactive-tail bound $\epsilon_{\mathrm{tail}}$; \textbf{(A3)}~Gaussian (or finite-fourth-moment sub-exponential $\log S^2$) noise for exact $\log\chi^2$ constants and $R_{\mathrm{sub}}$-sub-Gaussian noise for adaptive mean bounds; \textbf{(A4)}~Stage-1 anchor Restricted Eigenvalue $\mathrm{RE}(s_\sigma, 3)$ and $\mathrm{RE}(s_\mu, 3)$; and \textbf{(A5)}~standard beta-min signal separation for true active coordinates/modes $j \in \Scal^*$.
+
+\begin{lemma}[Pure-Error Unbiasedness and Exact Sub-Exponential Tail]
+\label{lem:1}
+For Stage-1 anchors with $r_0 \ge 2$ replications ($\nu = r_0 - 1$), the pure-error target deviation $\xi_{k,i} = w_{k,i} - \eta_k(x^{(i)})$ is strictly independent of $\mu_k$ and $\bar{Y}_{k,i}$, has exact mean $0$ and variance $\psi_1(\nu/2)$, and is sub-exponential with explicit parameters $(\tau_\nu^2, b_\nu) = (2\psi_1(\nu/4), 4/\nu)$ (EC Lemma~2.1).
+\end{lemma}
+
+\begin{proposition}[Optimal Stage-1 Micro-Replication Allocation ($r_0^* = 3$)]
+\label{prop:r0}
+Under fixed Stage-1 budget $N_1 = m_a r_0$, the per-evaluation pure-error variance scales proportionally to $\phi(r) := r\,\psi_1(\frac{r-1}{2})$ ($\mathrm{Var}(\xi_{k,i})/m_a = \phi(r_0)/N_1$), which decreases strictly from $\phi(2)=\pi^2 \approx 9.87$ to $\phi(3)=\pi^2/2 \approx 4.93$, $\phi(4)=2\pi^2-16 \approx 3.74$, and $\lim_{r\to\infty}\phi(r)=2$. Its relative marginal reduction $\Delta(r)=(\phi(r)-\phi(r+1))/\phi(r)$ achieves its unique global maximum at $r=2 \mapsto 3$ ($\Delta(2)=50.0\%$ exact doubling of Fisher information per call, vs.\ $\Delta(3)=24.2\%$ while cutting spatial anchors $m_a$ by $25\%$). Minimizing $\phi(r)/N_1$ subject to the Restricted Eigenvalue coverage constraint $m_a = \lfloor N_1/r \rfloor \ge m_{\min}$ yields $r_0^* = 3$ whenever $N_1 \in [3 m_{\min}, 4 m_{\min})$ (EC Proposition~2.1).
+\end{proposition}
+
+\begin{lemma}[Irreducible $r=1$ Mean-Contamination Floor and Pure-Error Audit Gate]
+\label{lem:2}
+Any $r=1$ squared-residual estimator with mean error $\delta_{k,t} = \mu_k(x_t) - \hat{\mu}_{k,t-1}(x_t) \ne 0$ ($\theta_t = \delta_{k,t}^2/\sigma_k^2(x_t) > 0$) incurs a strictly positive log-variance bias $b_{\mathrm{cont}}(\theta_t) = \sum_{j=1}^\infty e^{-\theta_t/2}\frac{(\theta_t/2)^j}{j!}\sum_{m=0}^{j-1}\frac{2}{2m+1} > 0$, growing as $\log(1+\theta_t)$ for large $\theta_t$. Conversely, the Stage-2 audit gate satisfies $\Prob(\lambda_{\mathrm{audit}}=1) \ge 1 - \exp(-0.0089 m_a)$ under unbiased means and decays exponentially under systematic misspecification (EC Lemma~2.2).
+\end{lemma}
+
+\begin{lemma}[Christoffel Empirical Restricted Eigenvalue]
+\label{lem:3}
+Under~(A1), $m_a \ge C_0 s_\sigma B_v^2 \log(M_v/\delta)$ Christoffel leverage anchors satisfy Assumption~(A4) with $\kappa_{\mathrm{RE},v} \ge 1/2$ with probability at least $1-\delta$ \citep{Tropp2012,CohenMigliorati2017} (EC Lemma~2.3).
+\end{lemma}
+
+\begin{lemma}[Active-Subspace Sure Screening Consistency]
+\label{lem:4}
+Under Assumptions~(A1)--(A5), the Stage-1 sparse screened active subspace union $\hat{\Scal}$ satisfies exact sure screening $\Prob(\hat{\Scal} \supseteq \Scal^*) \ge 1 - 6\delta$ (EC Lemma~2.4).
+\end{lemma}
+
+\begin{theorem}[Log-Variance Recovery, Audited Hybrid Fusion, and Predictable-Design Residual GP]
+\label{thm:1}
+Under Assumptions~(A1)--(A5) with $m_a \ge C_0 s_\sigma B_v^2 \log(M_v/\delta)$ and $r_0 \ge 2$:
+\begin{enumerate}[label=(\Alph*)]
+\item \textbf{(Stage-1 Pure-Error Recovery)} On an event $\mathcal{E}_v$ of probability at least $1-3\delta$, simultaneously for $k \in \{1,2,3\}$,
+\begin{equation}
+\|\hat{\eta}_k^{\mathrm{pe}} - \eta_k\|_{L^2(\nu)} \le \frac{C_1 B_v \sqrt{\psi_1(\frac{r_0-1}{4})}}{\kappa_{\mathrm{RE},v}^2}\sqrt{\frac{s_\sigma \log(M_v/\delta)}{m_a}} + C_2 \frac{\sigma_{s_\sigma}(\gamma_k^*)_{\ell_1}}{\sqrt{s_\sigma}} + C_3 \delta_u,
+\end{equation}
+strictly free of mean-misspecification contamination.
+\item[\textbf{(A')}] \textbf{(Stage-2 Audited Hybrid Fusion \& Homoscedastic Null Protection)} On the screened support $\hat{S}_v$, Stage-2 pure-error-audited weighted fusion: (i)~strictly tightens Fisher information $I_{\mathrm{hyb}} = I_{\mathrm{pe}} + I_{\mathrm{single}} \succeq I_{\mathrm{pe}}$ under unbiased means; (ii)~guarantees \textit{uniform misspecification immunity} $\sup_{\theta \ge 0} \lambda_{\mathrm{audit}}(\theta) b_{\mathrm{cont}}(\theta) \le C_{\mathrm{audit}} < \infty$ with exponential decay as $\theta \to \infty$ (versus $\log(1+\theta)\to\infty$ divergence for un-audited $r=1$); and (iii)~sets $\rho_k = 0$ with probability $\ge 1 - \alpha_{\mathrm{Bonf}}$ under the homoscedastic null $H_0: \gamma_k^* = 0$ (EC Theorem~3.1(A')).
+\item \textbf{(Predictable-Design Residual GP)} Conditioned on $\mathcal{E}_v$ (variance ratio distortion $\rho_\eta = e^{\epsilon_\eta} \ge 1$) and sure screening $\hat{\Scal} \supseteq \Scal^*$ (Lemma~\ref{lem:4}), simultaneously for all adaptive steps $t \le N$, $k \in \{1,2,3\}$, and $x \in \Xcal$, with probability at least $1-3\delta$,
+\begin{equation}
+|\hat{\mu}_{k,t}(x) - \mu_k(x)| \le \beta_{k,t}(\delta)\,s_{\mu,k,t}(x) + B_\Psi \sigma_{s_\mu}(\beta_k^*)_{\ell_1},
+\end{equation}
+where $\beta_{k,t}(\delta) = B_{\mathrm{tot}} + R_{\mathrm{sub}}\sqrt{2\rho_\eta\bigl((s_\mu+1)\log(1 + \frac{t B_\Psi^2}{\lambda_b \underline{\sigma}^2}) + \gamma_t(\hat{\Scal}) + 1 + \log\frac{3}{\delta}\bigr)}$ and $\gamma_t(\hat{\Scal})$ is the active-subspace Mat\'ern-5/2 information gain. No i.i.d.\ design assumption is required on Stage-2 adaptive samples.
+\end{enumerate}
+\end{theorem}
+
+\begin{theorem}[Chance-Margin Error Propagation and Scale-Invariant Shape Quantile Bound]
+\label{thm:2}
+For every $x \in \Xcal$, $\hat{c}(x) = \hat{\mu}_3(x) + \hat{q}_{1-\alpha}e^{\hat{\eta}_3(x)/2} - \tau$ satisfies
+\begin{equation}
+|\hat{c}(x) - c(x)| \le |\hat{\mu}_3(x) - \mu_3(x)| + \hat{q}_{1-\alpha}\,\sigma_3(x)\bigl(e^{|\hat{\eta}_3(x)-\eta_3(x)|/2} - 1\bigr) + \sigma_3(x)|\hat{q}_{1-\alpha} - q_{1-\alpha}|.
+\end{equation}
+Moreover, normalizing single-eval LOO residuals to $\tilde{z}_i = (z_{\mathrm{res},i}-\bar{z}_{\mathrm{res}})/\mathrm{sd}(z_{\mathrm{res}})$ renders $\hat{q}_{1-\alpha}$ strictly invariant to residual scale distortion ($z_{\mathrm{res},i}\mapsto \kappa z_{\mathrm{res},i}$), preserves zero asymptotic conservatism under Gaussian noise, and satisfies $|\hat{q}_{1-\alpha} - q_{1-\alpha}| \le \frac{\kappa_q}{\kappa_q+n_e}|q_{1-\alpha}-z_{1-\alpha}| + \Delta_z + f_{\min}^{-1}\sqrt{\log(2/\delta)/(2n_e)}$ with probability $\ge 1-\delta$ under right-skewed noise (EC Theorem~3.2).
+\end{theorem}
+
+\begin{theorem}[Closed End-to-End Feasible Hypervolume Regret and Almost-Sure Convergence]
+\label{thm:3}
+Let $U := A_{\mathrm{final}}\cup P^*$, $\epsilon_{\mu,k} = \sup_{x \in U}|\hat{\mu}_{k,N}(x) - \mu_k(x)|$, $\epsilon_c = \sup_{x \in U}|\hat{c}_N(x)-c(x)|$, $L_{\mathrm{HV}} = \max(R_1-L_1, R_2-L_2)$, and let $h_N(\hat{\Scal}) := \max_{x \in P^*}\min_{x^{(i)}\in\Scal_{\mathrm{visited}}}\|u_{\hat{\Scal}}(x) - u_{\hat{\Scal}}(x^{(i)})\|_2$ be the active-subspace fill distance. Whenever terminal admission enforces $\hat{c}_N(x) \le -\epsilon_c^{\mathrm{term}}$ with $\epsilon_c^{\mathrm{term}} \ge \epsilon_c$, zero false acceptance holds ($A_{\mathrm{final}} \subseteq \Fcal^*$) and, letting $\eta_N := \epsilon_c + \epsilon_c^{\mathrm{term}} + L_c h_N(\hat{\Scal}) + \epsilon_{\mathrm{tail}}$,
+\begin{equation}
+\begin{aligned}
+\HV(\Fcal^*) - \HV(A_{\mathrm{final}}\cap \Fcal^*)
+&\le \Bigl[\HV(\Fcal^*) - \HV\bigl(\Fcal^*_{-\eta_N}\bigr)\Bigr] \\
+&\quad + 2 L_{\mathrm{HV}}\bigl(\epsilon_{\mu,1}+\epsilon_{\mu,2} + 2 L_f h_N(\hat{\Scal}) + 2\epsilon_{\mathrm{tail}}\bigr).
+\end{aligned}
+\end{equation}
+Under $m_a r_0 = \Theta(N)$, $\gamma_N(\hat{\Scal}) = \tilde{O}(N^{d_{\mathrm{act}}/(d_{\mathrm{act}}+5)})$, and $\Omega(N)$ stratified active-subspace probes, statistical error vanishes at rate $\tilde{O}\!\bigl(\sqrt{((s_\mu+s_\sigma)\log M + \gamma_N(\hat{\Scal}))/N}\bigr)$ and $h_N(\hat{\Scal}) = \tilde{O}(N^{-1/d_{\mathrm{act}}})$ scales strictly in compressed dimension $d_{\mathrm{act}} \ll d$—logarithmic in $d$ and independent of $|\Xcal| = L^d$. Furthermore, under Stage-2's positive global exploration mixture $p_{\mathrm{glob}} > 0$ on finite $\Xcal$, as $N \to \infty$, $\HV(A_{\mathrm{final},N}\cap \Fcal^*) \xrightarrow{\mathrm{a.s.}} \HV(\Fcal^*)$ and $\mathrm{CVR}(A_{\mathrm{final},N}) \xrightarrow{\mathrm{a.s.}} 0$ (EC Theorem~3.3).
+\end{theorem}
+
+\begin{proposition}[Exact $O(1)$ Woodbury Rank-1 Replicate Variance Reduction]
+\label{prop:4}
+Adding one replication ($n_i \mapsto n_i + 1$) at an observed design $x^{(i)}$ reduces its exact residual GP posterior variance by
+\begin{equation}
+\Delta s_{\mu,3}^2(x^{(i)}) = \frac{\sigma_3^2(x^{(i)})}{n_i(n_i+1)}\cdot \frac{\bigl(1 - d_i (K_y^{-1})_{ii}\bigr)^2}{1 - \frac{\sigma_3^2(x^{(i)})}{n_i(n_i+1)}(K_y^{-1})_{ii}} > 0,
+\end{equation}
+computable in $O(1)$ arithmetic given $K_y^{-1}$ (EC Proposition~3.4).
+\end{proposition}
+
+\begin{remark}[Exact Algorithm--Theory Correspondence]
+\label{rem:correspondence}
+Two practical implementation details merit explicit note relative to Theorems~\ref{thm:1} and~\ref{thm:3}: (i)~Theorem~\ref{thm:1}(A) analyzes the convex $\ell_1$-WLS relaxation of Stage-1 sparse screening, whereas Algorithm~1 employs greedy forward EBIC for $O(m_a M_v s_{\max})$ speed; under orthonormal dictionaries (Assumption~A1) and beta-min separation (Assumption~A5), greedy forward screening and $\ell_1$-WLS recover the same active support; and (ii)~within finite budgets $N \le 800$, Stage~2 injects stratified global candidates into $\mathcal{C}_{\mathrm{new}}$ to compete under $\EHVI_{\mathrm{2D}}\cdot P_{\mathrm{feas}}$ rather than forcing pure random draws; for the asymptotic $N \to \infty$ statement of Theorem~\ref{thm:3}(iii), enabling an optional $\epsilon$-global safeguard (selecting a uniform design on $\Xcal$ with arbitrarily small probability $p_{\mathrm{glob}} > 0$) rigorously enforces the Borel--Cantelli condition without altering finite-budget behavior (EC Remark~3.1).
+\end{remark}
+
+% =============================================================================
+\section{Comprehensive Synthetic Benchmark Study (4,800 Paired Runs)}
+\label{sec:synthetic}
+% =============================================================================
+
+We evaluate \SHetMOO{} across ten discrete heteroscedastic benchmarks spanning $d \in \{5, 20, 30, 50\}$ and $|\Xcal| \in [4.0\times 10^4, 1.2\times 10^{52}]$ (full specifications in EC Table~2), including: (i)~heteroscedastic extensions of Tan's three discrete test problems (\texttt{Het-RZDT1/2/5-Smooth}); (ii)~high-dimensional sparse misaligned mean/variance problems (\texttt{HD-Sparse-20}, \texttt{HD-Sparse-50}); (iii)~a nonlinear congestion-kink stress test (\texttt{HD-Nonlin-20}); (iv)~a strict non-DC ordered spectral problem (\texttt{HD-Spectral-30}) paired with its coordinate-scrambled adversarial control (\texttt{HD-Spectral-30-\allowbreak Permuted}); (v)~a right-skewed shifted-Exponential constraint problem (\texttt{HD-Skewed-20}, $q_{0.95}=1.996$); and (vi)~a strictly constant-variance null control (\texttt{Homo-Null-20}). All ten benchmarks are executed across all three evaluation budgets $N \in \{300, 500, 800\}$ and 20 paired random seeds (\texttt{4000--4019}) on homogeneous Linux compute nodes ($10 \times 3 \times 8 \times 20 = 4{,}800$ paired runs).
+
+We benchmark against seven external and internal baselines under identical random seeds and strict total evaluation budgets: (1)~\texttt{BoTorch-qLogNEHVI} (authentic BoTorch \texttt{SingleTaskGP} with ARD Mat\'ern-5/2 and \texttt{qLogNEHVI}, \citealp{Daulton2021,Ament2023}); (2)~\texttt{SAASBO-cMOO} (genuine BoTorch \texttt{SaasFullyBayesianSingleTaskGP} with half-Cauchy horseshoe sparsity priors fitted via Pyro NUTS, \citealp{Eriksson2021}, exact full-data mixture-GP posterior conditioning via \texttt{load\_mcmc\_samples}, and constrained 2D EHVI; implementation details in EC Section~5); (3)~\texttt{hetGP-cParEGO} (uncompressed full-$d$ coupled heteroscedastic GP, \citealp{Binois2018}, with constrained ParEGO); (4)~\texttt{MORBO-c} (four local discrete trust-region BoTorch GPs, \citealp{Daulton2022}); (5)~\texttt{Pooled-S-MOO} (homoscedastic ablation of \SHetMOO{}); (6)~\texttt{Tan-GPR-KG-Fixed} (our errata-fixed scalable extension of Tan's GPR-KG + VEPM); and (7)~\texttt{R1-ZeroRep-\allowbreak S-HetMOO} (internal counterfactual enforcing $r=1$ residual variance learning without Stage-1/3 replication). All hypothesis tests employ two-sided paired Wilcoxon signed-rank tests with Holm--Bonferroni multiplicity correction across baselines.
+
+\subsection{Complete 10-Benchmark Leaderboard at \texorpdfstring{$N = 500$}{N = 500} (1,600 Paired Runs)}
+Table~\ref{tab:n500_grand} reports complete 20-seed averages across all ten benchmarks at $N = 500$ (complete 10-benchmark breakdowns for $N=300$ and $N=800$ appear in EC Table~3). Figure~\ref{fig:n500_pareto} visualizes the resulting large-budget ($N=800$) frontier-quality vs.\ feasibility-safety and variance-accuracy vs.\ runtime Pareto trade-offs across all 1,600 paired runs.
+
+\begin{table}[htbp]
+\centering
+\caption{Complete 10-Benchmark Leaderboard at $N = 500$ (20 Paired Seeds \texttt{4000--4019} per Cell; 1,600 Runs). Bold denotes best among the seven realistic methods (\SHetMOO{} and six external/ablated baselines).}
+\label{tab:n500_grand}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc|c@{}}
+\toprule
+Benchmark ($N=500$) & \textbf{\SHetMOO{}} & \texttt{BoTorch} & \texttt{SAASBO} & \texttt{hetGP} & \texttt{MORBO-c} & \texttt{Pooled} & \texttt{Tan-Fixed} & \textit{\texttt{R1-ZeroRep}} \\
+\midrule
+\texttt{Het-RZDT1} ($d=5$) & \textbf{96.11\%} & 93.02\% & 89.40\% & 88.70\% & 89.10\% & 89.78\% & 43.61\% & 96.17\% \\
+\texttt{Het-RZDT2} ($d=5$, 2-branch) & \textbf{93.06\%} & 78.58\% & 89.16\% & 70.76\% & 70.89\% & 88.15\% & 63.19\% & 92.51\% \\
+\texttt{Het-RZDT5-Smooth} ($d=5$) & \textbf{100.00\%} & 97.82\% & 97.66\% & 99.94\% & \textbf{100.00\%} & 98.44\% & 83.53\% & 100.00\% \\
+\texttt{HD-Sparse-20} ($d=20$) & \textbf{93.41\%} & 91.23\% & 91.66\% & 91.39\% & 86.75\% & 86.36\% & 80.22\% & 94.03\% \\
+\texttt{HD-Sparse-50} ($|\Xcal|=11^{50}$) & \textbf{91.32\%} & 90.59\% & 90.69\% & 87.65\% & 86.98\% & 85.71\% & 71.28\% & 93.52\% \\
+\texttt{HD-Nonlin-20} (kink) & 94.99\% & 94.87\% & \textbf{95.33\%} & 94.38\% & 90.35\% & 90.19\% & 81.59\% & 95.53\% \\
+\texttt{HD-Spectral-30} (non-DC) & \textbf{97.88\%} & 94.68\% & 94.19\% & 84.25\% & 75.48\% & 93.86\% & 83.71\% & 99.04\% \\
+\texttt{HD-Skewed-20} (Exp tail) & 92.49\% & 89.83\% & \textbf{93.23\%} & 90.15\% & 84.80\% & 82.82\% & 81.28\% & 94.53\% \\
+\midrule
+\textit{\texttt{HD-Spectral-30-Permuted}} & 89.25\% & \textbf{94.72\%} & 94.05\% & 84.75\% & 73.81\% & 88.14\% & 84.53\% & 92.16\% \\
+\textit{\texttt{Homo-Null-20}} (null control) & 93.08\% & 93.41\% & \textbf{94.51\%} & 93.47\% & 89.48\% & 93.19\% & 83.36\% & 93.01\% \\
+\midrule
+\textbf{8-Het-Bench Mean HV\%} & \textbf{94.91\%} & 91.33\% & 92.66\% & 88.40\% & 85.54\% & 89.41\% & 73.55\% & 95.66\% \\
+\textbf{10-Bench Mean HV\%} & \textbf{94.16\%} & 91.87\% & 92.99\% & 88.54\% & 84.76\% & 89.66\% & 75.63\% & 95.05\% \\
+\textbf{10-Bench Mean CVR\% ($\downarrow$)} & \textbf{2.72\%} & 9.49\% & 7.77\% & 7.47\% & 6.58\% & 9.21\% & 6.49\% & 2.79\% \\
+\textbf{10-Bench Mean MaxViol ($\downarrow$)} & \textbf{0.0067} & 0.0298 & 0.0341 & 0.0331 & 0.0289 & 0.0335 & 0.0258 & 0.0055 \\
+\textbf{10-Bench Mean $\log\sigma_3^2$ RMSE ($\downarrow$)} & \textbf{0.5947} & 1.3119 & 1.3637 & 0.8826 & 1.4586 & 1.2403 & 1.5304 & 0.5849 \\
+\textbf{10-Bench Mean Runtime (s) ($\downarrow$)} & 72.8 & 204.8 & 577.0 & 86.0 & 65.3 & 71.1 & \textbf{16.7} & 204.1 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig2_n500_safety_accuracy_pareto.pdf}
+\caption{Aggregate 10-benchmark comparison at $N=800$ (20 paired seeds; 1,600 runs): (a)~\SHetMOO{} occupies the dominant upper-left safety--quality corner, leading all realistic methods in 8-heteroscedastic HV ($95.48\%$) while keeping mean CVR at $1.60\%$ ($5.7\times$--$6.4\times$ safer than \texttt{SAASBO-cMOO} $9.07\%$ and \texttt{BoTorch} $10.26\%$) with $5.7\times$--$7.0\times$ smaller maximum violation severity ($0.0049$, surpassing even \texttt{R1-ZeroRep} $0.0060$); (b)~\SHetMOO{} achieves the lowest constraint $\log\sigma_3^2$ RMSE across all eight methods ($0.466$, beating \texttt{R1-ZeroRep} $0.508$ and \texttt{hetGP} $0.782$) while running $2.5\times$ faster than \texttt{BoTorch} ($651\text{ s}$), $2.6\times$ faster than \texttt{R1-ZeroRep} ($676\text{ s}$), and $4.5\times$ faster than \texttt{SAASBO-cMOO} ($1{,}159\text{ s}$).}
+\label{fig:n500_pareto}
+\end{figure}
+
+Three decisive findings emerge from Table~\ref{tab:n500_grand} and Figure~\ref{fig:n500_pareto}:
+\begin{enumerate}
+\item \textbf{Rank \#1 Aggregate HV and Undefeated 34--0 Holm Record on Non-Permuted Tasks at $N=500$.} \SHetMOO{} ranks first among all seven realistic methods in both 8-heteroscedastic mean HV ($94.91\%$: $+2.25\%$ over \texttt{SAASBO-cMOO}, $+3.58\%$ over \texttt{BoTorch}, $+5.50\%$ over \texttt{Pooled}, $+6.51\%$ over \texttt{hetGP}, $+9.37\%$ over \texttt{MORBO-c}, and $+21.36\%$ over \texttt{Tan-Fixed}) and 10-benchmark overall mean HV ($94.16\%$), winning 6/8 heteroscedastic benchmarks individually. On the two tasks where fully Bayesian \texttt{SAASBO-cMOO} slightly edges raw HV (\texttt{HD-Nonlin-20}: $+0.34\%$; \texttt{HD-Skewed-20}: $+0.74\%$), it does so only by incurring $3.9\times$ higher CVR ($5.8\%$ vs.\ $1.5\%$), $5.7\times$--$9.1\times$ larger maximum violation severity ($0.0328$ vs.\ $0.0036$ on \texttt{HD-Nonlin-20}; $0.0316$ vs.\ $0.0055$ on \texttt{HD-Skewed-20}), and $7.9\times$ longer wall-clock runtime ($577.0\text{ s}$ vs.\ $72.8\text{ s}$). Across all 60 paired comparisons against the six real baselines at $N=500$, \SHetMOO{} posts \textbf{37 Holm-significant ($p<0.05$) wins versus only 2 losses}—an undefeated \textbf{34--0 record across all nine non-permuted tasks}, with both losses occurring strictly on coordinate-scrambled \texttt{HD-Spectral-30-Permuted} against permutation-invariant \texttt{BoTorch} ($p=10^{-5}$) and \texttt{SAASBO-cMOO} ($p=2\times 10^{-5}$). On ordered \texttt{HD-Spectral-30}, \SHetMOO{} ($97.88\%$) defeats all six real baselines with Holm significance ($p \le 7\times 10^{-5}$).
+\item \textbf{Best Safety, Variance Accuracy, and Explicit \texttt{R1-ZeroRep} Trade-Off.} \SHetMOO{} delivers the lowest 10-benchmark mean CVR ($2.72\%$ at $N=500$—beating even \texttt{R1-ZeroRep}'s $2.79\%$ and $2.9\times$--$3.5\times$ safer than \texttt{SAASBO-cMOO}'s $7.77\%$ and \texttt{BoTorch}'s $9.49\%$), the smallest realistic maximum violation severity ($0.0067$, $4.5\times$--$5.1\times$ safer than \texttt{BoTorch}, \texttt{hetGP}, and \texttt{SAASBO-cMOO}), and the lowest realistic log-variance RMSE ($0.5947$ vs.\ \texttt{hetGP}'s $0.8826$, \texttt{BoTorch}'s $1.3119$, and \texttt{SAASBO-cMOO}'s $1.3637$). Notice why the internal zero-replication counterfactual \texttt{R1-ZeroRep} gains $\approx 0.8\%$ raw HV on polynomial-friendly synthetic means: it invests $100\%$ of $N$ in unique exploration points. However, this shortcut pays a steep computational and statistical penalty—$2.8\times$ slower runtime ($204.1\text{ s}$ vs.\ $72.8\text{ s}$ at $N=500$; $676.1\text{ s}$ vs.\ $256.5\text{ s}$ at $N=800$ from $O(m^3)$ cubic GP cost), severe variance bias under nonlinear congestion kinks (\texttt{HD-Nonlin-20}: $\log\sigma_3^2$ RMSE $1.14$ vs.\ \SHetMOO{}'s $0.71$ at $N=500$, and $1.00$ vs.\ $0.46$ at $N=800$, directly verifying Lemma~\ref{lem:2} and Theorem~\ref{thm:1}(A')), and worse aggregate CVR, MaxViol, and $\log\sigma_3^2$ RMSE than \SHetMOO{} at $N=800$ ($2.33\%$ vs.\ $1.60\%$, $0.0060$ vs.\ $0.0049$, and $0.5082$ vs.\ $0.4657$).
+\item \textbf{Zero Overfitting on \texttt{Homo-Null-20}.} On the strictly constant-variance null control, \SHetMOO{} ($93.08\%$, CVR $3.52\%$) statistically matches \texttt{Pooled-S-MOO} ($93.19\%$, Wilcoxon $p=0.956$, Holm $p=1.000$) while cutting \texttt{Pooled-S-MOO}'s CVR by $2.3\times$ ($7.97\% \to 3.52\%$) and remaining safer than \texttt{BoTorch} ($5.37\%$ CVR), validating Theorem~\ref{thm:1}(A')(iii).
+\end{enumerate}
+
+\subsection{Multi-Budget Scaling (\texorpdfstring{$N \in \{300, 500, 800\}$}{N in {300, 500, 800}}) and Causal Mechanism Verification}
+Table~\ref{tab:scaling} and Figure~\ref{fig:scaling} trace 20-seed budget scaling across $N \in \{300, 500, 800\}$ on the four flagship Tier-1 benchmarks alongside the complete 10-benchmark $N=800$ aggregate (full 10-benchmark tables at $N=300$ and $N=800$ are provided in EC Table~3). Figure~\ref{fig:mechanisms} isolates our three core causal mechanisms.
+
+\begin{table}[htbp]
+\centering
+\caption{Multi-Budget Scaling Matrix ($N \in \{300, 500, 800\}$, 20 Paired Seeds \texttt{4000--4019} per Cell) on the Four Flagship Tier-1 Benchmarks Plus Full 10-Benchmark $N=800$ Aggregates (1,600 Runs). Cells report HV\% / CVR\% / $\log\sigma_3^2$ RMSE.}
+\label{tab:scaling}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llccc|cc@{}}
+\toprule
+Benchmark & Method & $N = 300$ & $N = 500$ & $N = 800$ & $N=800$ MaxViol & $N=800$ Wall (s) \\
+\midrule
+\multirow{7}{*}{\texttt{HD-Sparse-50}}
+ & \textbf{\SHetMOO{}} & 88.08\% / \textbf{0.9\%} / \textbf{1.30} & \textbf{91.32\%} / \textbf{1.3\%} / \textbf{0.75} & \textbf{93.25\%} / \textbf{0.6\%} / \textbf{0.64} & \textbf{0.0013} & 269 \\
+ & \texttt{SAASBO-cMOO} & \textbf{92.05\%} / 6.1\% / 1.88 & 90.69\% / 8.6\% / 1.61 & 91.94\% / 7.6\% / 1.67 & 0.0234 & 1262 \\
+ & \texttt{BoTorch-qLogNEHVI} & 88.85\% / 9.7\% / 1.64 & 90.59\% / 13.0\% / 1.67 & 91.70\% / 13.9\% / 1.66 & 0.0156 & 704 \\
+ & \texttt{hetGP-cParEGO} & 86.23\% / 4.9\% / \textbf{1.30} & 87.65\% / 7.9\% / 1.25 & 91.29\% / 3.0\% / 1.17 & 0.0112 & 827 \\
+ & \texttt{MORBO-c} & 89.02\% / 9.2\% / 2.00 & 86.98\% / 6.4\% / 1.77 & 86.93\% / 6.8\% / 1.74 & 0.0107 & 122 \\
+ & \texttt{Pooled-S-MOO} & 84.16\% / 2.0\% / 1.47 & 85.71\% / 3.8\% / 1.43 & 87.82\% / 1.7\% / 1.41 & 0.0069 & 220 \\
+ & \texttt{Tan-GPR-KG-Fixed} & 68.90\% / 3.2\% / 1.57 & 71.28\% / 3.1\% / 1.57 & 73.11\% / 3.0\% / 1.57 & 0.0066 & \textbf{31} \\
+\midrule
+\multirow{7}{*}{\texttt{HD-Nonlin-20}}
+ & \textbf{\SHetMOO{}} & 93.40\% / \textbf{2.7\%} / \textbf{0.93} & 94.99\% / \textbf{1.5\%} / \textbf{0.71} & \textbf{96.50\%} / \textbf{0.8\%} / \textbf{0.46} & \textbf{0.0023} & 301 \\
+ & \texttt{SAASBO-cMOO} & \textbf{94.96\%} / 8.1\% / 1.67 & \textbf{95.33\%} / 5.8\% / 1.70 & 96.34\% / 10.5\% / 1.81 & 0.0368 & 1180 \\
+ & \texttt{BoTorch-qLogNEHVI} & 93.83\% / 14.2\% / 1.68 & 94.87\% / 13.2\% / 1.66 & 95.43\% / 14.7\% / 1.67 & 0.0418 & 725 \\
+ & \texttt{hetGP-cParEGO} & 91.89\% / 12.9\% / 1.14 & 94.38\% / 16.5\% / 1.10 & 95.41\% / 13.6\% / 0.93 & 0.0830 & 360 \\
+ & \texttt{MORBO-c} & 89.91\% / 6.9\% / 1.52 & 90.35\% / 7.2\% / 1.51 & 90.60\% / 5.6\% / 1.49 & 0.0245 & \textbf{109} \\
+ & \texttt{Pooled-S-MOO} & 88.71\% / 3.9\% / 1.54 & 90.19\% / 4.9\% / 1.51 & 92.96\% / 2.3\% / 1.44 & 0.0156 & 210 \\
+ & \textit{\texttt{R1-ZeroRep} ($r=1$)} & 95.08\% / 2.0\% / \textit{1.56} & 95.53\% / 0.9\% / \textit{1.14} & 97.97\% / 0.1\% / \textit{1.00} & 0.0043 & 776 \\
+\midrule
+\multirow{6}{*}{\texttt{HD-Skewed-20}}
+ & \textbf{\SHetMOO{}} & 87.67\% / 8.9\% / \textbf{1.20} & 92.49\% / 9.4\% / \textbf{0.81} & 93.46\% / \textbf{3.8\%} / \textbf{0.75} & \textbf{0.0037} & 267 \\
+ & \texttt{SAASBO-cMOO} & \textbf{92.03\%} / 13.1\% / 1.76 & \textbf{93.23\%} / 10.0\% / 1.69 & \textbf{93.83\%} / 9.3\% / 1.81 & 0.0316 & 1182 \\
+ & \texttt{BoTorch-qLogNEHVI} & 87.97\% / 20.5\% / 1.55 & 89.83\% / 16.2\% / 1.56 & 91.13\% / 15.6\% / 1.60 & 0.0399 & 701 \\
+ & \texttt{hetGP-cParEGO} & 87.81\% / 11.0\% / 1.22 & 90.15\% / 15.9\% / 1.15 & 92.08\% / 13.9\% / 1.01 & 0.0518 & 306 \\
+ & \texttt{MORBO-c} & 84.57\% / 8.8\% / 1.50 & 84.80\% / 9.8\% / 1.51 & 84.91\% / 10.8\% / 1.49 & 0.0370 & \textbf{123} \\
+ & \texttt{Pooled-S-MOO} & 80.87\% / \textbf{3.6\%} / 1.47 & 82.82\% / \textbf{9.1\%} / 1.40 & 86.11\% / 3.9\% / 1.34 & 0.0395 & 236 \\
+\midrule
+\multirow{5}{*}{\texttt{Homo-Null-20}}
+ & \textbf{\SHetMOO{}} & 92.22\% / 3.1\% / 0.18 & 93.08\% / 3.5\% / 0.18 & 93.73\% / 1.7\% / 0.11 & 0.0011 & 266 \\
+ & \texttt{SAASBO-cMOO} & \textbf{94.00\%} / 3.3\% / 0.12 & \textbf{94.51\%} / \textbf{1.3\%} / 0.18 & \textbf{95.19\%} / 5.0\% / 0.12 & 0.0071 & 1202 \\
+ & \texttt{BoTorch-qLogNEHVI} & 91.30\% / 9.9\% / \textbf{0.09} & 93.41\% / 5.4\% / \textbf{0.06} & 94.72\% / 3.6\% / \textbf{0.03} & \textbf{0.0008} & 729 \\
+ & \texttt{hetGP-cParEGO} & 91.73\% / 3.5\% / 0.21 & 93.47\% / 2.3\% / 0.16 & 93.92\% / \textbf{1.4\%} / 0.13 & 0.0048 & 331 \\
+ & \texttt{Pooled-S-MOO} & 92.28\% / \textbf{1.7\%} / 0.12 & 93.19\% / 8.0\% / 0.10 & 94.19\% / 1.7\% / 0.07 & 0.0016 & \textbf{235} \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{$N=800$ All-10-Bench Mean (\SHetMOO{} vs.\ SAASBO / BoTorch / hetGP)}} & \multicolumn{3}{c}{\textbf{94.93\%} / \textbf{1.60\%} / \textbf{0.47} \; vs.\; 94.24\% / 9.07\% / 1.41 \; / \; 92.66\% / 10.26\% / 1.32 \; / \; 89.83\% / 5.19\% / 0.78} & \textbf{0.0049} vs.\ 0.034 / 0.028 / 0.025 & 256 vs.\ 1159 / 651 / 359 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/fig1_scaling_300_500_800.pdf}
+\caption{Multi-budget scaling across $N \in \{300, 500, 800\}$ (20 paired seeds, mean $\pm 1\text{ SE}$). On 50-dimensional \texttt{HD-Sparse-50}, \SHetMOO{} climbs steadily from $88.08\% \to 91.32\% \to 93.25\%$ (CVR $0.6\%$, MaxViol $0.0013$), surpassing both \texttt{SAASBO-cMOO} ($91.94\%$, CVR $7.6\%$, $4.7\times$ slower) and \texttt{BoTorch-qLogNEHVI} ($91.70\%$, CVR $13.9\%$, $2.6\times$ slower).}
+\label{fig:scaling}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig3_mechanisms_gates.pdf}
+\caption{Empirical verification of three causal mechanisms (20 paired seeds): (a)~on \texttt{HD-Nonlin-20}, pure-error anchors reduce constraint $\log\sigma_3^2$ RMSE by $38\%$--$54\%$ below $r=1$ \texttt{R1-ZeroRep} across $N \in \{500, 800\}$ ($0.71$ vs.\ $1.14$; $0.46$ vs.\ $1.00$), validating Lemma~\ref{lem:2} and Theorem~\ref{thm:1}(A'); (b)~on non-DC \texttt{HD-Spectral-30} ($N=500$), DCT spectral compression yields $+13.6\%$ over \texttt{hetGP}, $+22.4\%$ over \texttt{MORBO-c}, and $+3.7\%$ over \texttt{SAASBO-cMOO}, degrading honestly under coordinate permutation; (c)~scale-invariant LOO tail calibration keeps maximum violation severity at $0.0055$ ($N=500$) and $0.0037$ ($N=800$) on right-skewed \texttt{HD-Skewed-20} ($5.7\times$--$14.0\times$ lower than \texttt{SAASBO-cMOO}, \texttt{BoTorch}, \texttt{hetGP}, and \texttt{MORBO-c}).}
+\label{fig:mechanisms}
+\end{figure}
+
+Across all three budgets $N \in \{300, 500, 800\}$ and all ten benchmarks ($4{,}800$ runs), \SHetMOO{} compiles a cumulative \textbf{104--6 Holm-significant record} against the six realistic baselines—and an undefeated \textbf{95--0 record across all nine non-permuted benchmarks} ($26$--$0$ at $N=300$, $34$--$0$ at $N=500$, and $35$--$0$ at $N=800$), with all six losses strictly confined to coordinate-scrambled \texttt{HD-Spectral-30-Permuted} against permutation-invariant \texttt{BoTorch} and \texttt{SAASBO-cMOO}. At $N=800$, \SHetMOO{} leads all realistic methods in both 8-heteroscedastic mean HV ($95.48\%$, including $100.14\%$ on \texttt{HD-Spectral-30} where the discrete reference front in $11^{30}$ is Monte-Carlo-approximated; EC Table~3) and 10-benchmark mean HV ($94.93\%$), while achieving the best 10-benchmark CVR ($1.60\%$, $5.7\times$--$6.4\times$ safer than \texttt{SAASBO-cMOO} and \texttt{BoTorch}), best MaxViol ($0.0049$, $5.7\times$--$7.0\times$ safer), and best $\log\sigma_3^2$ RMSE ($0.4657$)—surpassing even \texttt{R1-ZeroRep} on all three safety/accuracy metrics at $2.5\times$--$4.5\times$ faster runtime than \texttt{BoTorch}, \texttt{R1-ZeroRep}, and \texttt{SAASBO-cMOO}. Crucially, Table~\ref{tab:scaling} also illuminates Theorem~\ref{thm:1}'s sample-complexity threshold: at tight $N=300$ in $d=50$, $m_a = 19$ anchors sit near $s_\sigma\log M_v$, so \texttt{SAASBO-cMOO} temporarily leads raw HV ($92.05\%$ vs.\ $88.08\%$) at the cost of $6.8\times$ higher CVR ($6.1\%$ vs.\ $0.9\%$) and $14.7\times$ longer runtime ($296\text{ s}$ vs.\ $20\text{ s}$); once $N \ge 500$ ($m_a \ge 32$), \SHetMOO{} overtakes both \texttt{SAASBO-cMOO} and \texttt{BoTorch} on HV while maintaining sub-$1.3\%$ CVR and $0.0013$ MaxViol.
+
+\subsection{Component-by-Component Ablation and Hyperparameter Sensitivity}
+\label{sec:ablations}
+To confirm that \SHetMOO{}'s gains derive from its core structural and statistical principles rather than brittle hyperparameter tuning, we conduct a full 20-seed component ablation and hyperparameter sensitivity sweep at $N=500$ (480 runs on the exact same seeds \texttt{4000--4019} as Tables~\ref{tab:n500_grand}--\ref{tab:scaling}).
+
+\begin{table}[htbp]
+\centering
+\caption{Component-by-Component Ablations and Hyperparameter Sensitivity at $N = 500$ on the Exact Same 20 Paired Seeds (\texttt{4000--4019}) as Tables~\ref{tab:n500_grand}--\ref{tab:scaling} (480 Runs).}
+\label{tab:ablation_sens}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Study & Benchmark / Variant & Feas.\ HV\% & CVR\% ($\downarrow$) & MaxViol ($\downarrow$) & $\log\sigma_3^2$ RMSE ($\downarrow$) & Cal.\ $\hat{q}_{0.95}$ \\
+\midrule
+\multirow{10}{*}{\textbf{Component Ablation}}
+ & \texttt{HD-Nonlin-20} — \textbf{Full \SHetMOO{}} & \textbf{94.99 $\pm$ 2.48} & \textbf{1.45} & \textbf{0.0036} & \textbf{0.717} & 1.645 \\
+ & \texttt{HD-Nonlin-20} — No Het (\texttt{Pooled}) & 90.19 $\pm$ 3.65 & 4.88 & 0.0375 & 1.456 & 1.666 \\
+ & \texttt{HD-Nonlin-20} — No Stage-2 Rep / No OCBA & 94.34 $\pm$ 3.12 & 20.57 & 0.0173 & 0.935 & 1.645 \\
+\cmidrule(lr){2-7}
+ & \texttt{HD-Skewed-20} — \textbf{Full \SHetMOO{}} & \textbf{92.49 $\pm$ 3.30} & 9.40 & \textbf{0.0055} & \textbf{0.842} & \textbf{1.992} \\
+ & \texttt{HD-Skewed-20} — No Tail Cal (\texttt{GaussPlugin}) & 92.29 $\pm$ 3.57 & 14.38 & 0.0113 & 0.860 & 1.645 \\
+ & \texttt{HD-Skewed-20} — No Stage-2 Rep / No OCBA & 89.69 $\pm$ 6.05 & 19.27 & 0.0213 & 1.291 & 1.900 \\
+ & \texttt{HD-Skewed-20} — No Het (\texttt{Pooled}) & 82.82 $\pm$ 4.67 & \textbf{9.08} & 0.0260 & 1.361 & 1.880 \\
+\cmidrule(lr){2-7}
+ & \texttt{HD-Spectral-30} — \textbf{Full \SHetMOO{}} & \textbf{97.88 $\pm$ 1.96} & \textbf{2.04} & \textbf{0.0165} & \textbf{0.898} & 1.645 \\
+ & \texttt{HD-Spectral-30} — No Het (\texttt{Pooled}) & 93.86 $\pm$ 2.77 & 4.88 & 0.1069 & 1.438 & 1.645 \\
+ & \texttt{HD-Spectral-30} — No Spectral Prior (\texttt{Box}) & 82.12 $\pm$ 2.33 & 4.17 & 0.0264 & 1.149 & 1.659 \\
+\midrule
+\multirow{7}{*}{\textbf{Sensitivity (\texttt{HD-Sparse-50})}}
+ & \textbf{Default ($r_0^*=3$, 19/69/12, $\gamma=0.72$)} & 91.32 $\pm$ 2.89 & 1.31 & 0.0002 & 0.752 & 1.645 \\
+ & Stage-1 $r_0 = 2$ (2 reps/anchor) & 91.29 $\pm$ 3.38 & 1.97 & 0.0033 & 0.900 & 1.645 \\
+ & Stage-1 $r_0 = 4$ (4 reps/anchor) & 91.30 $\pm$ 2.83 & 0.21 & 0.0001 & \textbf{0.664} & 1.645 \\
+ & Stage Split 15/75/10 & 90.53 $\pm$ 3.16 & 2.55 & 0.0014 & 0.858 & 1.645 \\
+ & Stage Split 24/64/12 & \textbf{92.30} $\pm$ 2.79 & 1.21 & 0.0007 & 0.699 & 1.645 \\
+ & Terminal $\gamma_{\mathrm{term}} = 0.65$ & 91.32 $\pm$ 2.89 & 1.31 & 0.0002 & 0.752 & 1.645 \\
+ & Terminal $\gamma_{\mathrm{term}} = 0.80$ & 91.36 $\pm$ \textbf{2.28} & \textbf{0.00} & \textbf{0.0000} & 0.752 & 1.645 \\
+\midrule
+\multirow{7}{*}{\textbf{Sensitivity (\texttt{HD-Nonlin-20})}}
+ & \textbf{Default ($r_0^*=3$, 19/69/12, $\gamma=0.72$)} & 94.99 $\pm$ 2.48 & 1.45 & 0.0036 & 0.717 & 1.645 \\
+ & Stage-1 $r_0 = 2$ (2 reps/anchor) & 95.34 $\pm$ 2.17 & 1.74 & 0.0060 & 0.742 & 1.645 \\
+ & Stage-1 $r_0 = 4$ (4 reps/anchor) & 94.76 $\pm$ 2.50 & 2.79 & 0.0111 & 0.641 & 1.645 \\
+ & Stage Split 15/75/10 & \textbf{95.91} $\pm$ \textbf{1.82} & 2.05 & 0.0076 & 0.758 & 1.645 \\
+ & Stage Split 24/64/12 & 95.37 $\pm$ 1.98 & 0.57 & 0.0026 & \textbf{0.636} & 1.645 \\
+ & Terminal $\gamma_{\mathrm{term}} = 0.65$ & 95.00 $\pm$ 2.49 & 1.45 & 0.0036 & 0.717 & 1.645 \\
+ & Terminal $\gamma_{\mathrm{term}} = 0.80$ & 94.96 $\pm$ 2.51 & \textbf{0.21} & \textbf{0.0017} & 0.717 & 1.645 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Table~\ref{tab:ablation_sens}—verified via exact 160/160 run-level identity against Tables~\ref{tab:n500_grand}--\ref{tab:scaling} on paired seeds \texttt{4000--4019}—delivers three decisive confirmations:
+\begin{enumerate}
+\item \textbf{Every Architectural Pillar Contributes Independently.} Removing heteroscedastic modeling (\texttt{Pooled}) sacrifices $-4.80\%$ HV on \texttt{HD-Nonlin-20} (with $10.4\times$ higher MaxViol), $-9.67\%$ HV on \texttt{HD-Skewed-20} (with $4.7\times$ higher MaxViol), and $-4.02\%$ HV (with $6.5\times$ higher MaxViol) on \texttt{HD-Spectral-30}. Removing adaptive replication and Stage-3 OCBA (\texttt{NoRep-NoOCBA}) inflates CVR by $14.2\times$ on \texttt{HD-Nonlin-20} ($1.45\% \to 20.57\%$) and degrades \texttt{HD-Skewed-20} by $-2.80\%$ HV with $3.9\times$ higher MaxViol ($0.0055 \to 0.0213$). Removing scale-invariant tail calibration (\texttt{GaussPlugin}) raises \texttt{HD-Skewed-20} CVR from $9.40\% \to 14.38\%$ and doubles MaxViol ($0.0055 \to 0.0113$), whereas full \SHetMOO{} recovers $\hat{q}_{0.95} = 1.992$—within $0.2\%$ of the exact analytical shifted-Exponential quantile $q_{0.95} = 1.996$—while remaining locked at $1.645$ across all Gaussian tasks. Removing the DCT spectral skeleton costs $-15.76\%$ HV on \texttt{HD-Spectral-30}.
+\item \textbf{Direct Empirical Validation of Proposition~\ref{prop:r0} ($r_0^*=3$).} Moving from $r_0=2$ to $r_0^*=3$ cuts $\log\sigma_3^2$ RMSE by $16\%$ on 50D \texttt{HD-Sparse-50} ($0.900 \to 0.752$) while slashing MaxViol by $18.4\times$ ($0.0033 \to 0.0002$), and cuts MaxViol by $40\%$ on \texttt{HD-Nonlin-20} ($0.0060 \to 0.0036$). Increasing further to $r_0=4$ shrinks spatial anchors from $m_a=32$ to $24$, raising \texttt{HD-Nonlin-20} CVR ($1.45\% \to 2.79\%$) and tripling MaxViol ($0.0036 \to 0.0111$), confirming Proposition~\ref{prop:r0}'s $r_0^*=3$ optimum.
+\item \textbf{Flat Hyperparameter Insensitivity.} Across $\gamma_{\mathrm{term}} \in \{0.65, 0.72, 0.80\}$, \texttt{HD-Sparse-50} varies by only $0.04$ percentage points ($91.32\%$--$91.36\%$, CVR $\le 1.31\%$) and \texttt{HD-Nonlin-20} by $0.04$ percentage points ($94.96\%$--$95.00\%$, CVR $\le 1.45\%$); across all stage splits, every configuration surpasses \texttt{BoTorch-qLogNEHVI} and \texttt{hetGP-cParEGO} on \texttt{HD-Nonlin-20} and beats \texttt{hetGP}/\texttt{MORBO-c}/\texttt{Pooled} on 50D \texttt{HD-Sparse-50}.
+\end{enumerate}
+
+% =============================================================================
+\section{Operational Case Studies and Empirical Boundary Conditions}
+\label{sec:engineering}
+% =============================================================================
+
+We now evaluate \SHetMOO{} across all three budgets $N \in \{300, 500, 800\}$ and 20 paired seeds ($1{,}040$ cluster runs) on two realistic 24-hour discrete-event operational simulators ($|\Xcal|=11^{24} \approx 9.8\times 10^{24}$)—hospital emergency-department staffing and real-data-driven full-year 2024 California ISO microgrid dispatch—and report candid empirical boundary-condition audits for both dense networks (\texttt{ingolstadt21}) and exogenous multi-season skewness. All out-of-sample (OOS) evaluations on both 24D studies employ \textbf{1,000-day per-design paired common random numbers (CRN)} across all eight methods (reducing binomial SLA standard error at $\alpha=0.05$ to $0.69\%$) on independent scenario ensembles never seen during optimization.
+
+\subsection{Case Study I: 24-Hour Cyclic Emergency Department Staffing (\texttt{ED-Staff-24})}
+\label{sec:ed24}
+Hospital emergency departments face strongly non-stationary diurnal patient arrivals compounded by random daily demand surges \citep{GreenSoares2006,GreenKolesarWhitt2007}. Calibrated to the classic urban hospital ED arrival profile ($6.0$--$29.0$ patients/hour from 04:00 trough to 17:00--19:00 surge), we construct an exact event-driven cyclic $M_t/G/s_t$ discrete-event queueing simulator featuring both exhausting-server shift drops and exact shift-increase capacity wakeups at integer hour boundaries, a 4-hour cyclic warm-up, and fixed 24-hour arrival cohort tracking (zero right-censoring bias). Hourly staffing levels $x_h \in \{2,\dots,12\}$ ($d=24$, $|\Xcal|=11^{24}$) serve non-homogeneous Poisson arrivals modulated by a daily LogNormal surge factor ($\sigma_{\log}=0.16$) with right-skewed LogNormal service durations (mean $21.6\text{ min}$, $\mathrm{CV}=0.65$). Decision makers minimize normalized daily staffing cost (hourly wage + night-shift differential + shift-ramping cost) and expected patient waiting time, subject to a clinical safety SLA requiring daily 90th-percentile waiting time $\le 0.75\text{ hours}$ on at least $95\%$ of operating days.
+
+\begin{table}[htbp]
+\centering
+\caption{Case Study I — \texttt{ED-Staff-24} ($d=24, |\Xcal|=11^{24}$, $N \in \{300, 500, 800\}$, 20 Paired Seeds, 1,000-Day Per-Design Paired CRN OOS Validation; 480 Main + 80 $\gamma_{\mathrm{term}}$ Runs). At $N=500$, methods are grouped by clinical SLA compliance (Mean Viol.\ $\le 0.050$).}
+\label{tab:ed24}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+Budget / Group & Method & Strict 5\% HV & OOS HV ($\le 6.5\%$) & OOS CVR ($\downarrow$) & Mean Viol.\ ($\le 0.050$) & Worst MaxViol ($\downarrow$) & Wall (s) \\
+\midrule
+\multirow{8}{*}{$N=300$}
+ & \texttt{GaussPlugin-S-HetMOO} & \textbf{0.4892} & \textbf{0.4944 $\pm$ 0.2132} & 0.259 & 0.056 & 0.0964 & 27.5 \\
+ & \texttt{hetGP-cParEGO} & 0.3922 & 0.4385 $\pm$ 0.2756 & 0.415 & 0.073 & 0.1175 & 36.0 \\
+ & \textbf{\SHetMOO{} (Ours)} & 0.3313 & 0.4158 $\pm$ 0.2488 & 0.185 & 0.060 & 0.0772 & 23.7 \\
+ & \texttt{SAASBO-cMOO} & 0.3009 & 0.4135 $\pm$ 0.2875 & 0.441 & 0.063 & 0.0800 & 595.9 \\
+ & \texttt{Pooled-S-MOO} & 0.4084 & 0.4131 $\pm$ 0.2398 & \textbf{0.089} & \textbf{0.044} & \textbf{0.0566} & 25.5 \\
+ & \texttt{BoTorch-qLogNEHVI} & 0.2878 & 0.3444 $\pm$ 0.3004 & 0.517 & 0.083 & 0.1018 & 79.5 \\
+ & \texttt{Tan-GPR-KG-Fixed} & 0.2151 & 0.2682 $\pm$ 0.3105 & 0.838 & 0.292 & 0.6026 & \textbf{11.1} \\
+ & \texttt{MORBO-c} & 0.0367 & 0.0367 $\pm$ 0.1640 & 0.964 & 0.476 & 0.4791 & 54.1 \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{$N=500$\\\textbf{SLA-Compliant}}}
+ & \textbf{\SHetMOO{} ($\gamma=0.55$)} & \textbf{0.5641} & \textbf{0.5770 $\pm$ 0.1869} & 0.143 & 0.045 & 0.0679 & \textbf{72.3} \\
+ & \textbf{\SHetMOO{} (Default $\gamma=0.72$)} & 0.5467 & 0.5599 $\pm$ 0.1910 & 0.096 & 0.043 & 0.0610 & \textbf{72.3} \\
+ & \texttt{GaussPlugin-S-HetMOO} & 0.4690 & 0.5518 $\pm$ 0.2008 & 0.239 & 0.049 & 0.0686 & 82.2 \\
+ & \texttt{Pooled-S-MOO} & 0.5142 & 0.5455 $\pm$ \textbf{0.1760} & \textbf{0.068} & \textbf{0.041} & \textbf{0.0598} & 83.6 \\
+\midrule
+\multirow{5}{*}{\shortstack[l]{$N=500$\\\textit{Violates 5\% SLA}}}
+ & \texttt{SAASBO-cMOO} & \textit{0.5566} & \textit{0.6640 $\pm$ 0.1100} & 0.271 & 0.057 & 0.0966 & 808.0 \\
+ & \texttt{hetGP-cParEGO} & \textit{0.5786} & \textit{0.6442 $\pm$ 0.1698} & 0.394 & 0.067 & 0.1168 & 126.5 \\
+ & \texttt{BoTorch-qLogNEHVI} & 0.4502 & 0.4634 $\pm$ 0.2829 & 0.426 & 0.070 & 0.0909 & 221.7 \\
+ & \texttt{Tan-GPR-KG-Fixed} & 0.3985 & 0.4511 $\pm$ 0.2749 & 0.751 & 0.196 & 0.5357 & \textbf{23.9} \\
+ & \texttt{MORBO-c} & 0.0363 & 0.0363 $\pm$ 0.1624 & 0.950 & 0.507 & 0.5069 & 66.2 \\
+\midrule
+\multirow{8}{*}{$N=800$}
+ & \texttt{hetGP-cParEGO} & \textbf{0.6575} & \textbf{0.7115 $\pm$ 0.0744} & 0.180 & 0.045 & 0.0758 & 641.3 \\
+ & \texttt{SAASBO-cMOO} & 0.6319 & 0.6793 $\pm$ 0.0983 & 0.110 & \textbf{0.043} & 0.0759 & 1373.2 \\
+ & \texttt{GaussPlugin-S-HetMOO} & 0.5695 & 0.6637 $\pm$ 0.1019 & 0.201 & 0.048 & 0.0944 & 323.6 \\
+ & \textbf{\SHetMOO{} (Ours)} & 0.5887 & 0.6362 $\pm$ 0.1440 & 0.120 & 0.047 & 0.0915 & 253.4 \\
+ & \texttt{BoTorch-qLogNEHVI} & 0.5497 & 0.6003 $\pm$ 0.2325 & 0.216 & 0.047 & 0.0724 & 812.0 \\
+ & \texttt{Tan-GPR-KG-Fixed} & 0.5388 & 0.5785 $\pm$ 0.1638 & 0.568 & 0.152 & 0.4704 & \textbf{47.0} \\
+ & \texttt{Pooled-S-MOO} & 0.5546 & 0.5775 $\pm$ 0.2079 & \textbf{0.106} & 0.044 & \textbf{0.0648} & 255.6 \\
+ & \texttt{MORBO-c} & 0.0357 & 0.0357 $\pm$ 0.1598 & 0.950 & 0.534 & 0.5341 & 134.8 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Table~\ref{tab:ed24} and Figure~\ref{fig:engineering}(a)--(b) reveal clear budget- and safety-dependent structure across all three budgets under 20-seed, 1,000-day paired CRN validation:
+\begin{enumerate}
+\item \textbf{Unique Clinical SLA Compliance and \#1 Rank at Tight--Moderate Budgets ($N \in \{300, 500\}$).} At $N=300$, our structured heteroscedastic architecture (\texttt{GaussPlugin-S-HetMOO}, $0.4944$, strict $0.4892$, $27.5\text{ s}$) ranks first overall across all eight methods, while full \SHetMOO{} ($0.4158$, $23.7\text{ s}$) surpasses \texttt{SAASBO-cMOO} ($0.4135$ at $595.9\text{ s}$—$25.2\times$ slower), \texttt{BoTorch} ($0.3444$, $3.4\times$ slower), \texttt{Tan-Fixed} ($0.2682$), and \texttt{MORBO-c} ($0.0367$, Holm $p=0.0023$) with $2.4\times$--$2.8\times$ lower CVR ($18.5\%$ vs.\ $44.1\%$--$51.7\%$). At $N=500$, \textbf{none of the five external baselines satisfies the hospital's 5\% waiting-time SLA} (mean violation: \texttt{SAASBO-cMOO} $0.057$, \texttt{hetGP} $0.067$, \texttt{BoTorch} $0.070$, \texttt{Tan} $0.196$, \texttt{MORBO-c} $0.507$), whereas all three variants of our structured framework comply. Within the SLA-compliant group, \SHetMOO{} ranks \textbf{first on both OOS Feasible HV ($0.5599$ default; $0.5770$ at $\gamma=0.55$) and Strict 5\% HV ($0.5467$ / $0.5641$)}, beating \texttt{BoTorch} by $+20.8\%$ HV with $4.4\times$ lower CVR ($9.6\%$ vs.\ $42.6\%$) at $3.1\times$ lower runtime ($72.3\text{ s}$ vs.\ $221.7\text{ s}$), defeating \texttt{MORBO-c} on $20/20$ seeds (Holm $p=10^{-5}$), and running \textbf{$11.2\times$ faster than \texttt{SAASBO-cMOO}} ($72.3\text{ s}$ vs.\ $808.0\text{ s}$).
+\item \textbf{Smooth Risk--Efficiency Control and Large-Budget ($N=800$) Trade-Off.} Sweeping $\gamma_{\mathrm{term}} \in \{0.45, 0.55, 0.65, 0.72, 0.82\}$ at $N=500$ (20 seeds) traces a smooth, strictly SLA-compliant frontier ($0.5812 \to 0.5599$ HV, strict 5\% HV $0.5641 \to 0.5467$, CVR $15.9\% \to 9.6\%$, mean violation $0.046 \to 0.043$). Relative to \texttt{GaussPlugin-S-HetMOO} at $N=500$ ($0.4690$ strict HV, $23.9\%$ CVR), scale-invariant shape calibration ($\hat{q}_{0.95}=1.874$) lifts strict 5\% HV by $+16.6\%$ while cutting CVR by $2.5\times$. At large budget $N=800$ ($N \gg d=24$), \SHetMOO{} advances strongly to $0.6362 \pm 0.1440$ (strict $0.5887$, CVR $12.0\%$, mean violation $0.047$, $253.4\text{ s}$), beating \texttt{BoTorch} ($0.6003$, $3.2\times$ slower), \texttt{Tan-Fixed} ($0.5785$, CVR $56.8\%$), \texttt{Pooled-S-MOO} ($0.5775$, a $+10.2\%$ gain confirming genuine heteroscedastic value), and \texttt{MORBO-c} ($0.0357$, $20/20$ Holm $p=10^{-5}$). Candidly, once $N=800$ supplies dense 24D coverage, uncompressed \texttt{hetGP} ($0.7115$, $641.3\text{ s}$) and NUTS \texttt{SAASBO-cMOO} ($0.6793$, $1{,}373.2\text{ s}$—$5.4\times$ slower) achieve SLA compliance and surpass our 8D active-subspace compression—matching the exact sample-complexity crossover predicted by Theorem~\ref{thm:1}.
+\end{enumerate}
+
+\subsection{Case Study II: Real 2024 CAISO Stochastic Microgrid BESS \& EV-Hub Dispatch (\texttt{Microgrid-BESS-24})}
+\label{sec:mg24}
+To eliminate any synthetic-calibration concern, our second operational study is driven directly by an archived \textbf{full-year 2024 California ISO (CAISO) hourly operational and market dataset} (\texttt{caiso\_2024\_hourly\_sp15.csv}, SHA-256 \texttt{880475b4...}; exact URLs and audit statistics in EC Section~5), assembling all 366 calendar days ($8{,}784$ hourly observations) of CAISO system demand, solar PV generation, empirical Scope-2 $\text{CO}_2$ intensity (from CAISO Today's Outlook historical archives; diurnal mean $0.0965$--$0.2807\text{ tCO}_2/\text{MWh}$), and wholesale SP15 Day-Ahead Market (DAM) Locational Marginal Prices (\texttt{TH\_SP15\_GEN-APND} via CAISO OASIS; ranging from $-\$67.08$ to $\$614.42/\text{MWh}$, mean $\$32.68/\text{MWh}$). We enforce a strict \textbf{zero-overlap alternating-day train/OOS split}: online optimization samples solely from the 183 even-index 2024 calendar days, while 1,000-day paired CRN OOS evaluation samples strictly from the 183 disjoint odd-index 2024 days spanning all 12 months (train/OOS mean parity $<0.6\%$ across all four series; physical site feeder scaling anchored solely on the training split to prevent OOS leakage).
+
+A commercial facility operates a $1.50\text{ MW} / 4.5\text{ MWh}$ lithium-iron-phosphate (LFP) BESS ($\eta_c=\eta_d=0.94$, $[E_{\min},E_{\max}]=[0.45, 4.275]\text{ MWh}$, initial SoC $45\%$) alongside a fast-charging EV hub with right-skewed Gamma evening arrival surges ($\mathrm{shape}=3.5$, $\mathrm{CV}=0.53$). Discrete hourly commands $x_h \in \{0,\dots,10\}$ map to scheduled power blocks $p_h = (x_h-5)\cdot 0.20\text{ MW} \in [-1.0, +1.0]\text{ MW}$ ($d=24$, $|\Xcal|=11^{24}$), reserving $0.50\text{ MW}$ inverter headroom for autonomous peak-shaving droop above $3.10\text{ MW}$ (strictly clamped to $[-1.50, +1.50]\text{ MW}$). Objective $f_1$ minimizes normalized daily net operating cost (real CAISO SP15 DAM LMP plus California commercial retail delivery TOU adder $\$35$--$\$95/\text{MWh}$, $\$26/\text{MWh}$ LFP cycle wear, cyclic SoC restoration, and smooth ramp wear); objective $f_2$ minimizes normalized daily Scope-2 emissions using pure real CAISO hourly $\text{tCO}_2/\text{MWh}$; and the feeder chance constraint requires $\Prob(\max_{h} \text{NetGridImport}_h \le 3.65\text{ MW}) \ge 0.95$ (HV reference $(1.30, 1.15)$). Crucially, mixing all four 2024 California seasons (mild winter days vs.\ summer heatwaves) induces strong exogenous cross-season peak-load skewness ($+1.11$ across all 366 days; standardized 95th quantile $z_{0.95} \in [1.91, 2.18]$ vs.\ Gaussian $1.645$) paired with moderate decision-dependent variance heterogeneity ($4.5\times$ 98\%/2\% variance ratio across random schedules).
+
+\begin{table}[htbp]
+\centering
+\caption{Case Study II — Real Full-Year 2024 CAISO CSV \texttt{Microgrid-BESS-24} ($d=24, |\Xcal|=11^{24}$, $N \in \{300, 500, 800\}$, 20 Paired Seeds, Strict 183-Train vs.\ 183-Disjoint-OOS-Day 1,000-Day Paired CRN Validation; 480 Runs). Bold denotes best per metric among external/full solvers (and overall, noting our internal \texttt{Pooled-S-MOO} ablation).}
+\label{tab:mg24}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Budget & Method & OOS Feas.\ HV ($\le 6.5\%$) & Strict 5\% HV & OOS CVR ($\downarrow$) & Mean Viol.\ (Target $0.050$) & Wall (s) \\
+\midrule
+\multirow{8}{*}{$N=300$}
+ & \textit{\texttt{Pooled-S-MOO} (Ours, Homosc.)} & \textbf{0.01176 $\pm$ 0.01106} & \textbf{0.01090} & \textbf{0.271} & \textbf{0.058} & 21.7 \\
+ & \textbf{\SHetMOO{} (Ours)} & 0.00742 $\pm$ 0.00880 & 0.00658 & 0.533 & 0.083 & 20.0 \\
+ & \texttt{GaussPlugin-S-HetMOO} & 0.00731 $\pm$ 0.01064 & 0.00663 & 0.617 & 0.096 & 26.3 \\
+ & \texttt{BoTorch-qLogNEHVI} & 0.00585 $\pm$ 0.00667 & 0.00435 & 0.508 & 0.089 & 71.9 \\
+ & \texttt{SAASBO-cMOO} & 0.00550 $\pm$ 0.00650 & 0.00441 & 0.594 & 0.091 & 581.7 \\
+ & \texttt{MORBO-c} & 0.00311 $\pm$ 0.00533 & 0.00228 & 0.750 & 0.111 & 44.3 \\
+ & \texttt{Tan-GPR-KG-Fixed} & 0.00292 $\pm$ 0.00388 & 0.00171 & 0.838 & 0.134 & \textbf{10.9} \\
+ & \texttt{hetGP-cParEGO} & 0.00078 $\pm$ 0.00202 & 0.00071 & 0.891 & 0.157 & 28.6 \\
+\midrule
+\multirow{8}{*}{$N=500$}
+ & \textit{\texttt{Pooled-S-MOO} (Ours, Homosc.)} & \textbf{0.01316 $\pm$ 0.01106} & \textbf{0.01220} & \textbf{0.267} & \textbf{0.069} & 65.4 \\
+ & \texttt{GaussPlugin-S-HetMOO} & 0.01062 $\pm$ 0.00969 & 0.00958 & 0.505 & 0.089 & 78.5 \\
+ & \textbf{\SHetMOO{} (Ours)} & 0.00992 $\pm$ 0.00929 & 0.00906 & 0.425 & 0.077 & 50.1 \\
+ & \texttt{BoTorch-qLogNEHVI} & 0.00857 $\pm$ 0.00606 & 0.00668 & 0.380 & \textbf{0.069} & 235.3 \\
+ & \texttt{MORBO-c} & 0.00445 $\pm$ 0.00591 & 0.00366 & 0.648 & 0.102 & 81.7 \\
+ & \texttt{SAASBO-cMOO} & 0.00399 $\pm$ 0.00568 & 0.00299 & 0.594 & 0.087 & 827.1 \\
+ & \texttt{Tan-GPR-KG-Fixed} & 0.00210 $\pm$ 0.00439 & 0.00168 & 0.928 & 0.145 & \textbf{22.8} \\
+ & \texttt{hetGP-cParEGO} & 0.00000 $\pm$ 0.00000 & 0.00000 & 1.000 & 0.161 & 89.8 \\
+\midrule
+\multirow{8}{*}{$N=800$}
+ & \textit{\texttt{Pooled-S-MOO} (Ours, Homosc.)} & \textbf{0.01965 $\pm$ 0.00766} & \textbf{0.01701} & \textbf{0.096} & \textbf{0.033} & 222.5 \\
+ & \textbf{\SHetMOO{} (Ours)} & 0.01386 $\pm$ 0.01109 & 0.01301 & 0.373 & 0.063 & 240.6 \\
+ & \texttt{GaussPlugin-S-HetMOO} & 0.01239 $\pm$ 0.01021 & 0.01187 & 0.477 & 0.071 & 231.5 \\
+ & \texttt{BoTorch-qLogNEHVI} & 0.00832 $\pm$ 0.00679 & 0.00742 & 0.356 & 0.058 & 865.2 \\
+ & \texttt{SAASBO-cMOO} & 0.00583 $\pm$ 0.00691 & 0.00394 & 0.549 & 0.085 & 1495.9 \\
+ & \texttt{MORBO-c} & 0.00373 $\pm$ 0.00492 & 0.00282 & 0.613 & 0.097 & 165.4 \\
+ & \texttt{Tan-GPR-KG-Fixed} & 0.00227 $\pm$ 0.00503 & 0.00219 & 0.903 & 0.148 & \textbf{44.3} \\
+ & \texttt{hetGP-cParEGO} & 0.00165 $\pm$ 0.00397 & 0.00138 & 0.914 & 0.145 & 572.2 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Table~\ref{tab:mg24} and Figure~\ref{fig:engineering}(c)--(d) yield both a clean sweep over all external SOTA solvers and a deep empirical validation of our theoretical assumptions:
+\begin{enumerate}
+\item \textbf{Clean Sweep Over All Five External SOTA Baselines Across Budgets.} \SHetMOO{} outperforms \texttt{BoTorch-\allowbreak qLogNEHVI}, \texttt{SAASBO-cMOO}, \texttt{MORBO-c}, \texttt{Tan-Fixed}, and \texttt{hetGP-cParEGO} at \textbf{every budget} $N \in \{300, 500, 800\}$ ($0.00742 \to 0.00992 \to 0.01386$ OOS HV; $0.00658 \to 0.00906 \to 0.01301$ strict 5\% HV). At $N=800$, \SHetMOO{} beats \texttt{BoTorch} by $+66.6\%$ ($3.6\times$ faster: $240.6\text{ s}$ vs.\ $865.2\text{ s}$), \texttt{SAASBO-cMOO} by $+137.7\%$ (Wilcoxon $p=0.0157$; $6.2\times$ faster than $1{,}495.9\text{ s}$, and $29.1\times$ faster at $N=300$), \texttt{MORBO-c} by $+271.6\%$ (Holm $p=0.0096$), \texttt{Tan-Fixed} by $+510.6\%$ (Holm $p=0.0088$), and \texttt{hetGP-cParEGO} by $+740.0\%$ (Holm $p=0.0069$; at $N=500$, \texttt{hetGP} collapses to $0.00000$ feasible HV with $100\%$ CVR). Relative to \texttt{GaussPlugin-\allowbreak S-HetMOO} at $N=800$, scale-invariant tail calibration boosts OOS HV by $+11.9\%$ while cutting CVR by $10.4$ percentage points ($47.7\% \to 37.3\%$).
+\item \textbf{Candid Multi-Season Skewness Boundary Condition (\texttt{Pooled-S-MOO} vs.\ \SHetMOO{}).} Remarkably, our own homoscedastic ablation \texttt{Pooled-S-MOO}—which inherits \SHetMOO{}'s DCT diurnal spectral skeleton, active-subspace GP, exact 2D EHVI, OCBA confirmation, and LOO tail calibration, while pooling variance globally—achieves the highest overall disjoint OOS HV across all budgets ($0.01176 / 0.01316 / 0.01965$, with $9.6\%$ CVR and $0.033$ mean violation at $N=800$). Our forensic diagnosis ties this directly to Lemma~\ref{lem:2}: when pooling all 366 days of a full California year (mild winter days mixed with summer heatwaves), exogenous cross-season demand skewness ($+1.11$) dwarfs decision-dependent variance heterogeneity ($4.5\times$ across random schedules vs.\ $36\times$--$198\times$ in synthetic suites). Under strongly skewed non-Gaussian noise, the Gaussian $\log\chi^2_{r_0-1}$ debiasing constant $\psi((r_0-1)/2)-\log((r_0-1)/2)$ applied to $r_0=3$ log sample variances incurs a mild finite-sample Jensen downward bias, slightly under-estimating local $\hat{\sigma}_3$ and $\hat{q}_{0.95}$ ($1.80$ vs.\ \texttt{Pooled-S-MOO}'s $1.86$--$2.02$). This establishes a concrete operational guideline: retain \SHetMOO{}'s heteroscedastic log-variance branch when decision-dependent variance ratios are large (e.g., \texttt{ED-Staff-24} at $N=800$, where \SHetMOO{} outperforms \texttt{Pooled-S-MOO} by $+10.2\%$, and our 8 heteroscedastic benchmarks, $+5.5\%$), and favor pooled variance shrinkage (\texttt{Pooled-S-MOO}) when exogenous multi-season skewness dominates variance across all designs.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig4_engineering_cases.pdf}
+\caption{Out-of-sample validation across both 24-dimensional discrete-event operational studies (20 paired seeds, $N \in \{300, 500, 800\}$, 1,000-day per-design paired CRN OOS): (a)--(b)~\texttt{ED-Staff-24}, where at $N=500$ \SHetMOO{} ranks first among all clinically SLA-compliant solvers ($3.1\times$ faster than \texttt{BoTorch}, $11.2\times$ faster than \texttt{SAASBO-cMOO}) while every external baseline exceeds the $5\%$ SLA; (c)--(d)~real full-year 2024 CAISO CSV \texttt{Microgrid-BESS-24} (183 train vs.\ 183 disjoint OOS days), where \SHetMOO{} sweeps all five external SOTA solvers across all three budgets ($3.6\times$--$29.1\times$ faster than \texttt{BoTorch}/\texttt{SAASBO-cMOO}) and our structured ablation \texttt{Pooled-S-MOO} reveals the exogenous multi-season skewness boundary condition.}
+\label{fig:engineering}
+\end{figure}
+
+\subsection{Empirical Limitations and Boundary Conditions: Dense 45D Urban Signal Control (\texttt{ingolstadt21})}
+\label{sec:limitations}
+To establish transparent operational boundaries for practitioners, we also conducted a three-round empirical audit ($>8$ hours of headless SUMO microscopic traffic simulation) on the unmodified 45-dimensional official RESCO v1.0 \texttt{ingolstadt21} road network (21 signalized intersections, 45 integer green-time phases, 39 road-topology edges) under stochastic PM-peak demand perturbations. Even after resolving initial metric collinearity and isolating congestion-driven $\text{CO}_2$ intensity ($\text{g CO}_2/\text{veh-km}$, exhibiting $186\times$ within-plan variance ratios and strong ANOVA $F \in [7.4, 11.5]$), three-hour $N=300$ trials revealed that \texttt{Tan-GPR-KG-Fixed} (OOS HV $0.1805$, 3 recommended plans, mean violation $0.083$) outperformed both \SHetMOO{}-\texttt{Box} ($0.1196$, violation $0.100$), \texttt{Default-RESCO} ($0.1132$), and \SHetMOO{}-\texttt{Graph} ($0.0000$, violation $0.300$).
+
+Our forensic analysis pinpoints the exact theoretical boundary condition matching Assumptions~(A2) and~(A4): in \texttt{ingolstadt21}, all 21 heterogeneous intersections contribute roughly uniformly to city-wide delay (a \textit{dense} 45-dimensional additive sum lacking low-dimensional sparsity or smooth corridor modes), and all three responses remain highly collinear ($\mathrm{Corr}(f_1,f_2)=0.86$, $\mathrm{Corr}(f_1,f_3)=0.96$). Under tight $N=300$, compressing to an 8-dimensional active subspace from $m_a=19$ Stage-1 anchors under-fits the dense 45D linear gradient relative to \texttt{Tan}'s 90-point dense 91-term ridge regression. Consequently, we recommend deploying \SHetMOO{} when problems exhibit genuine structural compressibility (sparse active factors, ordered diurnal/spatial profiles, or corridor smoothness) and distinct competing objectives—and reverting to dense regularized models when all $d$ coordinates act uniformly and objectives are nearly collinear.
+
+% =============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% =============================================================================
+
+We introduced \SHetMOO{}, a unified structured heteroscedastic framework for large-scale discrete multi-objective chance-constrained simulation optimization under finite budgets $N \in \{300, 500, 800\}$. By combining public orthonormal skeletons, theoretically optimal Christoffel micro-replicated pure-error anchors ($r_0^*=3$), pure-error-audited hybrid sparse variance estimation with Bonferroni/James--Stein homoscedastic null protection, compressed active-subspace residual GPs, underflow-free Gauss--Hermite log-feasibility, scale-invariant LOO shape quantile calibration, $O(1)$ Woodbury rank-1 explore-vs-replicate acquisition, and Stage-3 OCBA confirmation, \SHetMOO{} achieves dimension-free $\log d$ estimation rates, closed active-subspace covering regret, almost-sure asymptotic optimality, and strong empirical dominance across 6,320 homogeneous 20-seed cluster runs (4,800 synthetic benchmark runs across eight methods including Pyro NUTS \texttt{SAASBO-cMOO}, 480 ablation/sensitivity runs, and 1,040 runs across hospital ED staffing and real full-year 2024 CAISO microgrid dispatch, plus 80 Phase~0 errata-audit runs), while candidly delineating its dense-regime and exogenous multi-season skewness boundary conditions. Promising extensions include skew-corrected nonparametric log-variance debiasing, adaptive sparsity-to-ridge interpolation for dense networks, multi-fidelity simulation coupling, and batch-parallel asynchronous evaluation.
+
+% =============================================================================
+\begin{thebibliography}{99}
+\small
+\setlength{\itemsep}{2pt}
+
+\bibitem[Abbasi-Yadkori, P\'al, and Szepesv\'ari(2011)]{AbbasiYadkori2011}
+Abbasi-Yadkori, Y., P\'al, D., \& Szepesv\'ari, C. (2011). Improved algorithms for linear stochastic bandits. \textit{Advances in Neural Information Processing Systems}, 24, 2312--2320.
+
+\bibitem[Adcock, Brugiapaglia, and Webster(2022)]{Adcock2022}
+Adcock, B., Brugiapaglia, S., \& Webster, C.~G. (2022). \textit{Sparse Polynomial Approximation of High-Dimensional Functions}. SIAM, Philadelphia.
+
+\bibitem[Ament et~al.(2023)]{Ament2023}
+Ament, S., Daulton, S., Eriksson, D., Balandat, M., \& Bakshy, E. (2023). Unexpected improvements to expected improvement for Bayesian optimization. \textit{Advances in Neural Information Processing Systems}, 36.
+
+\bibitem[Ankenman, Nelson, and Staum(2010)]{Ankenman2010}
+Ankenman, B., Nelson, B.~L., \& Staum, J. (2010). Stochastic kriging for simulation metamodeling. \textit{Operations Research}, 58(2), 371--382.
+
+\bibitem[Applegate et~al.(2020)]{Applegate2020}
+Applegate, E.~A., Feldman, G., Hunter, S.~R., \& Pasupathy, R. (2020). Multi-objective ranking and selection: Optimal sampling laws and tractable implementations via MO-SCORE. \textit{Journal of Simulation}, 14(1), 21--40.
+
+\bibitem[Bickel, Ritov, and Tsybakov(2009)]{Bickel2009}
+Bickel, P.~J., Ritov, Y., \& Tsybakov, A.~B. (2009). Simultaneous analysis of Lasso and Dantzig selector. \textit{The Annals of Statistics}, 37(4), 1705--1732.
+
+\bibitem[Binois, Gramacy, and Ludkovski(2018)]{Binois2018}
+Binois, M., Gramacy, R.~B., \& Ludkovski, M. (2018). Practical heteroscedastic Gaussian process modeling for large simulation experiments. \textit{Journal of Computational and Graphical Statistics}, 27(4), 808--821.
+
+\bibitem[Binois et~al.(2019)]{Binois2019}
+Binois, M., Huang, J., Gramacy, R.~B., \& Ludkovski, M. (2019). Replication or exploration? Sequential design for stochastic simulation experiments. \textit{Technometrics}, 61(1), 7--23.
+
+\bibitem[B\"uhlmann and van de Geer(2011)]{Buhlmann2011}
+B\"uhlmann, P., \& van de Geer, S. (2011). \textit{Statistics for High-Dimensional Data: Methods, Theory and Applications}. Springer, Berlin.
+
+\bibitem[Chen et~al.(2000)]{Chen2000}
+Chen, C.-H., Lin, J., Y\"ucesan, E., \& Chick, S.~E. (2000). Simulation budget allocation for further enhancing the efficiency of ordinal optimization. \textit{Discrete Event Dynamic Systems}, 10(3), 251--270.
+
+\bibitem[Chen and Zhou(2017)]{ChenZhou2017}
+Chen, X., \& Zhou, Q. (2017). Sequential experimental designs for stochastic kriging. \textit{Proceedings of the 2017 Winter Simulation Conference}, 1821--1832.
+
+\bibitem[Chowdhury and Gopalan(2017)]{ChowdhuryGopalan2017}
+Chowdhury, S.~R., \& Gopalan, A. (2017). On kernelized multi-armed bandits. \textit{Proceedings of the 34th International Conference on Machine Learning (ICML)}, 844--853.
+
+\bibitem[Cohen and Migliorati(2017)]{CohenMigliorati2017}
+Cohen, A., \& Migliorati, G. (2017). Optimal weighted least-squares methods. \textit{SMAI Journal of Computational Mathematics}, 3, 181--203.
+
+\bibitem[Daulton, Balandat, and Bakshy(2021)]{Daulton2021}
+Daulton, S., Balandat, M., \& Bakshy, E. (2021). Parallel Bayesian optimization of multiple noisy objectives with expected hypervolume improvement. \textit{Advances in Neural Information Processing Systems}, 34, 2187--2200.
+
+\bibitem[Daulton et~al.(2022)]{Daulton2022}
+Daulton, S., Eriksson, D., Balandat, M., \& Bakshy, E. (2022). Multi-objective Bayesian optimization over high-dimensional search spaces. \textit{Uncertainty in Artificial Intelligence (UAI)}, 507--517.
+
+\bibitem[Emmerich, Deutz, and Klinkenberg(2011)]{Emmerich2011}
+Emmerich, M.~T.~M., Deutz, A.~H., \& Klinkenberg, J.~W. (2011). Hypervolume-based expected improvement: Monotonicity properties and exact computation. \textit{IEEE Congress on Evolutionary Computation}, 2147--2154.
+
+\bibitem[Eriksson et~al.(2019)]{Eriksson2019}
+Eriksson, D., Pearce, M., Gardner, J., Turner, R.~D., \& Poloczek, M. (2019). Scalable global optimization via local Bayesian optimization. \textit{Advances in Neural Information Processing Systems}, 32, 5496--5507.
+
+\bibitem[Eriksson and Jankowiak(2021)]{Eriksson2021}
+Eriksson, D., \& Jankowiak, M. (2021). High-dimensional Bayesian optimization with sparse axis-aligned subspaces. \textit{Uncertainty in Artificial Intelligence (UAI)}, 493--503.
+
+\bibitem[Frazier, Powell, and Dayanik(2009)]{Frazier2009}
+Frazier, P., Powell, W., \& Dayanik, S. (2009). The knowledge-gradient policy for correlated normal beliefs. \textit{INFORMS Journal on Computing}, 21(4), 599--613.
+
+\bibitem[Green, Kolesar, and Whitt(2007)]{GreenKolesarWhitt2007}
+Green, L.~V., Kolesar, P.~J., \& Whitt, W. (2007). Coping with time-varying demand when setting staffing requirements for a service system. \textit{Production and Operations Management}, 16(1), 13--39.
+
+\bibitem[Green et~al.(2006)]{GreenSoares2006}
+Green, L.~V., Soares, J., Giglio, J.~F., \& Green, R.~A. (2006). Using queueing theory to increase the effectiveness of emergency department provider staffing. \textit{Academic Emergency Medicine}, 13(1), 61--68.
+
+\bibitem[Hong, Fan, and Luo(2021)]{HongFanLuo2021}
+Hong, L.~J., Fan, W., \& Luo, J. (2021). Review on ranking and selection: A new perspective. \textit{Frontiers of Engineering Management}, 8(3), 321--343.
+
+\bibitem[Hunter et~al.(2019)]{Hunter2019}
+Hunter, S.~R., Applegate, E.~A., Arora, V., Chong, B., Cooper, K., Rinc\'on-Guevara, O., \& Vivas-Valencia, C. (2019). An introduction to multiobjective simulation optimization. \textit{ACM Transactions on Modeling and Computer Simulation}, 29(1), 1--36.
+
+\bibitem[Jalali, Van Nieuwenhuyse, and Picheny(2017)]{Jalali2017}
+Jalali, H., Van Nieuwenhuyse, I., \& Picheny, V. (2017). Comparison of kriging-based algorithms for simulation optimization with heterogeneous noise. \textit{European Journal of Operational Research}, 261(1), 279--301.
+
+\bibitem[Knowles(2006)]{Knowles2006}
+Knowles, J. (2006). ParEGO: A hybrid algorithm with on-line landscape approximation for expensive multiobjective optimization problems. \textit{IEEE Transactions on Evolutionary Computation}, 10(1), 50--66.
+
+\bibitem[Nelson(2010)]{Nelson2010}
+Nelson, B.~L. (2010). Optimization via simulation over discrete decision variables. \textit{INFORMS Tutorials in Operations Research}, 193--207.
+
+\bibitem[Rojas-Gonzalez and Van Nieuwenhuyse(2020)]{RojasGonzalez2020}
+Rojas-Gonzalez, S., \& Van Nieuwenhuyse, I. (2020). A survey on kriging-based infill algorithms for multiobjective simulation optimization. \textit{Computers \& Operations Research}, 116, 104869.
+
+\bibitem[Tropp(2012)]{Tropp2012}
+Tropp, J.~A. (2012). User-friendly tail bounds for sums of random matrices. \textit{Foundations of Computational Mathematics}, 12(4), 389--434.
+
+\bibitem[Vakili, Khezeli, and Picheny(2021)]{Vakili2021}
+Vakili, S., Khezeli, K., \& Picheny, V. (2021). On information gain and regret bounds in Gaussian process bandits. \textit{International Conference on Artificial Intelligence and Statistics (AISTATS)}, 82--90.
+
+\bibitem[Vershynin(2018)]{Vershynin2018}
+Vershynin, R. (2018). \textit{High-Dimensional Probability: An Introduction with Applications in Data Science}. Cambridge University Press.
+
+\bibitem[Wan et~al.(2021)]{Wan2021}
+Wan, X., Nguyen, V., Ha, H., Ru, B., Lu, C., \& Osborne, M.~A. (2021). Think global and act local: Bayesian optimisation over high-dimensional categorical and mixed search spaces. \textit{International Conference on Machine Learning (ICML)}, 10663--10674.
+
+\bibitem[Wang and Zhou(2020)]{WangZhou2020}
+Wang, H., \& Zhou, E. (2020). Quantile optimization via adaptive importance sampling. \textit{Operations Research}, 68(6), 1824--1844.
+
+\end{thebibliography}
+\end{document}

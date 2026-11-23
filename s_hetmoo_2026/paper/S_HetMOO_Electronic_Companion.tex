@@ -1,0 +1,425 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,array,multirow,tabularx}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\usepackage{setspace}
+\usepackage{enumitem}
+\usepackage{caption}
+
+\onehalfspacing
+\numberwithin{equation}{section}
+\newtheorem{assumption}{Assumption}[section]
+\newtheorem{lemma}{Lemma}[section]
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}{Proposition}[section]
+\newtheorem{remark}{Remark}[section]
+
+\title{\textbf{Electronic Companion to:}\\
+\large Structured Heteroscedastic Multi-Objective Simulation Optimization\\
+with Chance Constraints over Massive Discrete Spaces}
+\author{Anonymous Authors (Submitted to \textit{Operations Research})}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\clearpage
+
+% =============================================================================
+\section{Notation, Standing Assumptions, and Algorithm--Theory Correspondence}
+\label{ec:sec:setup}
+% =============================================================================
+
+Let $\mathcal{X} = \prod_{j=1}^d \{x_{L,j},\dots,x_{U,j}\} \subset \mathbb{Z}^d$ denote a finite discrete decision space of cardinality $|\mathcal{X}| = \prod_{j=1}^d L_j$ (spanning $4.0\times 10^4$ to $10^{73.6}$ across our synthetic and operational case studies). At evaluation step $t \in \{1,\dots,N\}$, querying an $\mathcal{F}_{t-1}$-measurable design $x_t \in \mathcal{X}$ returns an independent stochastic output vector $Y_t = (Y_{1,t}, Y_{2,t}, Y_{3,t})^\top \in \mathbb{R}^3$ obeying
+\begin{equation}
+Y_{k,t} = \mu_k(x_t) + \sigma_k(x_t)\,\varepsilon_{k,t}, \qquad
+\mathbb{E}[\varepsilon_{k,t} \mid \mathcal{F}_{t-1}] = 0, \qquad
+\mathrm{Var}(\varepsilon_{k,t} \mid \mathcal{F}_{t-1}) = 1, \quad k \in \{1,2,3\},
+\end{equation}
+where $\mathcal{F}_{t-1} = \sigma(x_1, Y_1, \dots, x_{t-1}, Y_{t-1})$ is the natural filtration. Denote the unknown log-variance fields by $\eta_k(x) := \log \sigma_k^2(x) \in [\underline{\eta}, \overline{\eta}]$ on $\mathcal{X}$, so $0 < \underline{\sigma} \le \sigma_k(x) \le \overline{\sigma} < \infty$.
+
+For target risk level $\alpha \in (0, 1/2)$ and threshold $\tau \in \mathbb{R}$, let $q_{1-\alpha} := \inf\{q \in \mathbb{R} : \Pr(\varepsilon_{3,t} \le q) \ge 1 - \alpha\}$ be the exact standardized $(1-\alpha)$-quantile of the zero-mean, unit-variance noise $\varepsilon_{3,t}$. The chance constraint $\Pr(Y_3(x) \le \tau) \ge 1 - \alpha$ is equivalent to the chance-margin inequality
+\begin{equation}
+c(x) := \mu_3(x) + q_{1-\alpha}\,\sigma_3(x) - \tau \le 0, \qquad \mathcal{F}^* := \{x \in \mathcal{X} : c(x) \le 0\}.
+\end{equation}
+For a fixed reference point $R = (R_1, R_2)$ dominating all feasible Pareto points on $[L_1, R_1]\times[L_2, R_2]$, the 2D hypervolume functional is
+\begin{equation}
+\mathrm{HV}(A) := \mathrm{Leb}\!\left(\bigcup_{x \in A} \bigl([\mu_1(x), R_1] \times [\mu_2(x), R_2]\bigr)\right), \qquad A \subset \mathcal{X}.
+\end{equation}
+
+\begin{assumption}[Public Orthonormal Structural Dictionary]
+\label{ec:ass:A1}
+Prior to observing any simulation outputs, public dictionaries $\Psi: \mathcal{X} \to \mathbb{R}^M$ (for means) and $\Psi_v: \mathcal{X} \to \mathbb{R}^{M_v}$ (for log-variances) are constructed strictly from domain geometry (discrete orthonormal Legendre/Hahn polynomials on integer boxes, orthonormal DCT-II modes on ordered diurnal profiles, or normalized Graph Laplacian eigenvectors on networked topologies), satisfying $\mathbb{E}_{X \sim \nu}[\Psi(X)\Psi(X)^\top] = I_M$ under reference measure $\nu$ and uniform bounds $\sup_{x \in \mathcal{X}} \|\Psi(x)\|_\infty \le B_\Psi$, $\sup_{x \in \mathcal{X}} \|\Psi_v(x)\|_\infty \le B_v$.
+\end{assumption}
+
+\begin{assumption}[Compressible Sparse-Trunk + Active-Subspace RKHS Representation]
+\label{ec:ass:A2}
+For each output $k \in \{1, 2, 3\}$,
+\begin{equation}
+\mu_k(x) = \beta_{k,0}^* + \Psi(x)^\top \beta_k^* + r_k^*(x_{\mathcal{S}^*}), \qquad
+\eta_k(x) = \gamma_{k,0}^* + \Psi_v(x)^\top \gamma_k^* + u_k^*(x),
+\end{equation}
+where $\beta_k^*$ and $\gamma_k^*$ have best $s_\mu$- and $s_\sigma$-term $\ell_1$ approximation tails $\sigma_{s_\mu}(\beta_k^*)_{\ell_1}$ and $\sigma_{s_\sigma}(\gamma_k^*)_{\ell_1}$ supported on $S_{\mu,k}^*, S_{\sigma,k}^*$ inducing active coordinate/mode subspace $\mathcal{S}^*$ of dimension $d_{\mathrm{act}} = |\mathcal{S}^*| \ll d$, the residual $r_k^*$ lies in the Mat\'ern-5/2 RKHS $\mathcal{H}_{k,\mathcal{S}^*}$ over $\mathcal{S}^*$ with $\|r_k^*\|_{\mathcal{H}} \le B_r$, and $\|u_k^*\|_\infty \le \delta_u$. Moreover, $\mu_1, \mu_2, c$ are $L_f$- and $L_c$-Lipschitz in normalized active coordinates $u_{\mathcal{S}^*}(x) \in [0,1]^{d_{\mathrm{act}}}$ up to inactive-tail perturbation $\epsilon_{\mathrm{tail}} := \sup_{x, x':\, x_{\mathcal{S}^*}=x'_{\mathcal{S}^*}} \max(|\mu_1(x)-\mu_1(x')|, |\mu_2(x)-\mu_2(x')|, |c(x)-c(x')|)$.
+\end{assumption}
+
+\begin{assumption}[Noise Tail Regularity]
+\label{ec:ass:A3}
+For exact $\log\chi^2$ constants in Lemma~\ref{ec:lem:1} and Theorem~\ref{ec:thm:1}(A), $\varepsilon_{k,t} \stackrel{\text{i.i.d.}}{\sim} \mathcal{N}(0, 1)$ (extending directly to any zero-mean unit-variance distribution with finite fourth moment and sub-exponential $\log S^2$ tail, e.g., shifted Gamma/Exponential/LogNormal). For Theorem~\ref{ec:thm:1}(B), $\varepsilon_{k,t}$ is $R_{\mathrm{sub}}$-sub-Gaussian conditioned on $\mathcal{F}_{t-1}$.
+\end{assumption}
+
+\begin{assumption}[Stage-1 Anchor Restricted Eigenvalue Condition]
+\label{ec:ass:A4}
+Stage~1 selects $m_a$ distinct anchor designs $x^{(1)},\dots,x^{(m_a)}$ via greedy Christoffel/D-optimal leverage maximization and executes $r_0 \ge 2$ independent replications per anchor. Letting $H_v \in \mathbb{R}^{m_a \times (1+M_v)}$ and $H_\mu \in \mathbb{R}^{m_a \times (1+M)}$ be the Stage-1 augmented design matrices, assume $H_v$ satisfies $\mathrm{RE}(s_\sigma, 3)$ with constant $\kappa_{\mathrm{RE},v} > 0$ and $H_\mu$ satisfies $\mathrm{RE}(s_\mu, 3)$ with constant $\kappa_{\mathrm{RE},\mu} > 0$:
+\begin{equation}
+\frac{1}{m_a}\|H_v \Delta\|_2^2 \ge \kappa_{\mathrm{RE},v}^2 \|\Delta\|_2^2 \qquad \forall \Delta \in \mathbb{R}^{1+M_v} \text{ s.t. } \|\Delta_{S^c}\|_1 \le 3\|\Delta_S\|_1,\; |S| \le s_\sigma + 1.
+\end{equation}
+\end{assumption}
+
+\begin{assumption}[Beta-Min Signal Separation for Active-Subspace Sure Screening]
+\label{ec:ass:A5}
+Every true active coordinate or spectral mode $j \in \mathcal{S}^*$ is carried by at least one dictionary coefficient exceeding the Stage-1 estimation noise floor: for each $j \in \mathcal{S}^*$, either $\max_k |\gamma_{k,j}^*| > 2\epsilon_{\gamma}$ or $\max_k |\beta_{k,j}^*| > 2\epsilon_{\beta}$, where $\epsilon_{\gamma}$ and $\epsilon_{\beta}$ are the Stage-1 $\ell_2$ recovery radii in Lemma~\ref{ec:lem:4}.
+\end{assumption}
+
+% =============================================================================
+\section{Proofs of Auxiliary Lemmas and Optimal Stage-1 Design}
+\label{ec:sec:lemmas}
+% =============================================================================
+
+\begin{lemma}[Exact Unbiasedness and Sub-Exponential Tail of Pure-Error Log-Variance]
+\label{ec:lem:1}
+Let $S_{k,i}^2 = \frac{1}{r_0-1}\sum_{\ell=1}^{r_0}(Y_{k,i,\ell} - \bar{Y}_{k,i})^2$ be the within-design sample variance at anchor $x^{(i)}$ with $r_0 \ge 2$ Gaussian replications, $\nu := r_0 - 1 \ge 1$, $c_{r_0} := \psi(\nu/2) - \log(\nu/2)$, and
+\begin{equation}
+w_{k,i} := \log S_{k,i}^2 - c_{r_0}, \qquad \xi_{k,i} := w_{k,i} - \eta_k(x^{(i)}).
+\end{equation}
+Then:
+\begin{enumerate}[label=(\roman*)]
+\item $\xi_{k,i} \stackrel{d}{=} \log(\chi^2_\nu / \nu) - c_{r_0}$ is strictly independent of $\mu_k(x^{(i)})$ and $\bar{Y}_{k,i}$, with $\mathbb{E}[\xi_{k,i}] = 0$ and exact variance $\mathrm{Var}(\xi_{k,i}) = \psi_1(\nu/2)$, where $\psi_1$ is the trigamma function.
+\item $\xi_{k,i}$ is sub-exponential with explicit parameters $(\tau_\nu^2, b_\nu) = \bigl(2\psi_1(\nu/4),\, 4/\nu\bigr)$; that is, for all $|\lambda| \le 1/b_\nu = \nu/4$,
+\begin{equation}
+\log \mathbb{E}\bigl[e^{\lambda \xi_{k,i}}\bigr] \le \frac{\tau_\nu^2 \lambda^2}{2}.
+\end{equation}
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+By Cochran's theorem, $(r_0-1) S_{k,i}^2 / \sigma_k^2(x^{(i)}) \sim \chi^2_\nu$ independently of $\bar{Y}_{k,i}$ and of $\mu_k$. Taking logarithms gives $w_{k,i} - \eta_k(x^{(i)}) = \log(\chi^2_\nu/\nu) - c_{r_0}$. Writing $U := \log(\chi^2_\nu / 2)$, its exact moment generating function for $\lambda > -\nu/2$ is $M_U(\lambda) = \mathbb{E}[(\chi^2_\nu/2)^\lambda] = \Gamma(\nu/2 + \lambda)/\Gamma(\nu/2)$, so the cumulant generating function of $\xi_{k,i} = U - \psi(\nu/2)$ is
+\[
+K_\xi(\lambda) = \log\Gamma(\nu/2 + \lambda) - \log\Gamma(\nu/2) - \lambda\psi(\nu/2).
+\]
+Differentiating at $\lambda=0$ yields $K'_\xi(0)=0$ and $K''_\xi(0)=\psi_1(\nu/2)$. By Taylor's theorem with Lagrange remainder, for every $|\lambda| \le \nu/4$ there exists $\tilde{\lambda} \in [-|\lambda|, |\lambda|]$ such that
+\[
+K_\xi(\lambda) = \frac{\lambda^2}{2}\,\psi_1(\nu/2 + \tilde{\lambda}) \le \frac{\lambda^2}{2}\,\psi_1(\nu/4) \le \frac{\tau_\nu^2 \lambda^2}{2},
+\]
+since $\psi_1(z) = \sum_{n=0}^\infty (z+n)^{-2}$ is strictly decreasing on $(0,\infty)$. Setting $\tau_\nu^2 = 2\psi_1(\nu/4)$ and $b_\nu = 4/\nu$ yields explicit finite constants (e.g., for $r_0=3$, $\nu=2$, $\tau_2^2 = \pi^2$, $b_2 = 2$).
+\end{proof}
+
+\begin{proposition}[Optimal Stage-1 Micro-Replication Allocation ($r_0^* = 3$)]
+\label{ec:prop:r0}
+Fix a Stage-1 simulation budget $N_1 = m_a r_0$ allocated across $m_a \ge 1$ anchors with $r_0 \ge 2$ replications each. By Lemma~\ref{ec:lem:1}, the pure-error parametric variance per unit budget scales proportionally to the exact efficiency factor $\phi(r) := r\,\psi_1\!\left(\frac{r-1}{2}\right)$ (since $\mathrm{Var}(\xi_{k,i})/m_a = \phi(r_0)/N_1$). Then:
+\begin{enumerate}[label=(\roman*)]
+\item $\phi(r)$ is strictly decreasing for integers $r \ge 2$ with $\lim_{r\to\infty}\phi(r) = 2$, taking exact closed-form values
+\[
+\begin{aligned}
+\phi(2) &= \pi^2 \approx 9.8696, &
+\phi(3) &= \frac{\pi^2}{2} \approx 4.9348, \\
+\phi(4) &= 2\pi^2 - 16 \approx 3.7392, &
+\phi(5) &= \frac{5\pi^2}{6} - 5 \approx 3.2247.
+\end{aligned}
+\]
+\item The relative marginal variance reduction $\Delta(r) := \frac{\phi(r) - \phi(r+1)}{\phi(r)}$ achieves its unique global maximum at $r = 2 \mapsto 3$, delivering an exact $50.0\%$ reduction ($\Delta(2) = 1/2$, doubling Fisher information per simulation call), whereas $r = 3 \mapsto 4$ yields only $\Delta(3) = 24.2\%$ while shrinking spatial anchor count $m_a = \lfloor N_1/r \rfloor$ by $25\%$.
+\item Consequently, minimizing $\phi(r)/N_1$ subject to the Christoffel Restricted Eigenvalue coverage requirement $m_a = \lfloor N_1/r \rfloor \ge m_{\min} := \lceil C_0 s_\sigma B_v^2 \log(M_v/\delta)\rceil$ yields $r_0^* = \max\{2, \lfloor N_1/m_{\min}\rfloor\}$; in finite-budget high-dimensional regimes where $N_1 \in [3 m_{\min}, 4 m_{\min})$ (e.g., $N \in [300, 800]$, $N_1 \approx 0.19 N$, $d \in [20, 50]$), $r_0^* = 3$ is the unique constrained optimum.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+Using exact trigamma identities $\psi_1(1/2) = \pi^2/2$, $\psi_1(1) = \pi^2/6$, and the recurrence $\psi_1(z+1) = \psi_1(z) - z^{-2}$, we obtain $\phi(2) = 2(\pi^2/2) = \pi^2$, $\phi(3) = 3(\pi^2/6) = \pi^2/2$, $\phi(4) = 4(\pi^2/2 - 4) = 2\pi^2 - 16$, and $\phi(5) = 5(\pi^2/6 - 1) = 5\pi^2/6 - 5$. Using the sharp trigamma sandwich $\frac{1}{z} + \frac{1}{2z^2} < \psi_1(z) < \frac{1}{z} + \frac{1}{2z^2} + \frac{1}{6z^3}$ for all $z > 0$ with $z = (r-1)/2$, we verify $\phi(r) = \frac{2r}{r-1} + \frac{2r}{(r-1)^2} + O(r^{-2})$ is strictly decreasing for all $r \ge 2$ with $\lim_{r\to\infty}\phi(r) = 2$. Moreover, $\Delta(2) = (\pi^2 - \pi^2/2)/\pi^2 = 1/2$, $\Delta(3) = (\pi^2/2 - (2\pi^2-16))/(\pi^2/2) = 32/\pi^2 - 3 \approx 0.2423$, and for $r \ge 4$, $\Delta(r) \le \frac{1}{r-1} \le 1/3 < 1/2$. Part~(iii) follows immediately from monotonicity of $\phi(r)$ and the discrete feasibility bound $r \le \lfloor N_1 / m_{\min} \rfloor$.
+\end{proof}
+
+\begin{lemma}[Irreducible Contamination Floor under $r=1$ vs.\ Pure-Error Audit Gate]
+\label{ec:lem:2}
+Suppose a zero-replication ($r=1$) estimator learns $\eta_k(x)$ from leave-one-out or one-step-ahead squared residuals $e_{k,t}^2 = (Y_{k,t} - \hat{\mu}_{k,t-1}(x_t))^2$, with local mean bias $\delta_{k,t} := \mu_k(x_t) - \hat{\mu}_{k,t-1}(x_t)$ and non-centrality $\theta_t := \delta_{k,t}^2 / \sigma_k^2(x_t) \ge 0$. Under $\varepsilon_{k,t} \sim \mathcal{N}(0,1)$:
+\begin{enumerate}[label=(\roman*)]
+\item Conditioned on $\mathcal{F}_{t-1}$, $e_{k,t}^2/\sigma_k^2(x_t) \sim \chi^2_1(\theta_t)$, which strictly stochastically dominates $\chi^2_1(0)$ whenever $\delta_{k,t}\ne 0$.
+\item The log-variance target bias is strictly positive for every $\theta_t > 0$:
+\begin{equation}
+\label{ec:eq:ncchi2_bias}
+b_{\mathrm{cont}}(\theta_t) := \mathbb{E}\bigl[\log e_{k,t}^2 - c_1 \mid \mathcal{F}_{t-1}\bigr] - \eta_k(x_t) = \sum_{j=1}^{\infty} e^{-\theta_t/2}\frac{(\theta_t/2)^j}{j!}\sum_{m=0}^{j-1}\frac{2}{2m+1} > 0,
+\end{equation}
+growing as $\theta_t + O(\theta_t^2)$ near $0$ and as $\log(1+\theta_t) + O(1)$ as $\theta_t \to \infty$.
+\item \textit{(Pure-Error Audit Gate Soundness)} At the $m_a$ replicated anchors ($n_i \ge 2$), standardized LOO squared errors $Z_{k,i}^2 := e_{\mathrm{LOO},k,i}^2 / s_{\mathrm{LOO},k,i}^2$ have theoretical median $m_0 := F_{\chi^2_1}^{-1}(0.5) \approx 0.4549$ when $\hat{\mu}_k$ is unbiased, driving the audit gate $\lambda_{\mathrm{audit}} := \exp\bigl(-1.5\max(\hat{m}_Z / m_0 - 1.35, 0)\bigr)$ to $1$ with probability $\ge 1 - 2\exp(-c m_a)$. Conversely, under systematic misspecification $\theta \ge \underline{\theta} > 0$, the population median satisfies $m(\theta) \ge m_0 + c_1 \theta$, driving $\lambda_{\mathrm{audit}} \to 0$ exponentially fast in $\underline{\theta}$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+Write $e_{k,t}/\sigma_k(x_t) = \varepsilon_{k,t} + \sqrt{\theta_t}$. By the Poisson-mixture representation of the non-central chi-square distribution, $\chi^2_1(\theta_t) \stackrel{d}{=} \chi^2_{1+2J}$ with $J \sim \mathrm{Poisson}(\theta_t/2)$. Using $\mathbb{E}[\log(\chi^2_{1+2j}/2)] = \psi(\tfrac{1}{2}+j)$ and the recurrence $\psi(\tfrac{1}{2}+j) - \psi(\tfrac{1}{2}) = \sum_{m=0}^{j-1}\frac{2}{2m+1}$, taking expectation over $J$ yields~\eqref{ec:eq:ncchi2_bias}. Near $\theta_t=0$, the $j=1$ term equals $\theta_t$; as $\theta_t \to \infty$, concentration of $J$ around $\theta_t/2$ yields $\log(1+\theta_t)+O(1)$. For~(iii), when $\delta=0$, $p_0 := \Pr(\chi^2_1 \le 1.35 m_0) = F_{\chi^2_1}(0.6142) \approx 0.5667 > 1/2$, so by Hoeffding's inequality on indicator counts $\Pr(\hat{m}_Z > 1.35 m_0) = \Pr(\sum_{i=1}^{m_a}\mathbb{I}[Z_i^2 \le 1.35 m_0] < m_a/2) \le \exp(-2 m_a (p_0 - 1/2)^2)$, establishing $\Pr(\lambda_{\mathrm{audit}} = 1) \ge 1 - \exp(-0.0089 m_a)$ (and analogously for $\hat{m}_Z \ge m_0 + c_1\underline{\theta}$ under $\theta \ge \underline{\theta}$ since $\Pr(\chi^2_1(\theta) \le y)$ is strictly decreasing in $\theta$ for every $y > 0$).
+\end{proof}
+
+\begin{lemma}[Empirical Restricted Eigenvalue via Christoffel Leverage Anchors]
+\label{ec:lem:3}
+Under Assumption~\ref{ec:ass:A1}, if the $m_a$ Stage-1 anchors are drawn from the Christoffel leverage distribution (approximated deterministically via greedy submodular maximization of $\log\det(H_v^\top H_v + \lambda I)$), there exists an absolute constant $C_0 > 0$ such that whenever $m_a \ge C_0 s_\sigma B_v^2 \log(M_v/\delta)$, Assumption~\ref{ec:ass:A4} holds with $\kappa_{\mathrm{RE},v} \ge 1/2$ with probability at least $1-\delta$.
+\end{lemma}
+
+\begin{proof}
+Under Assumption~\ref{ec:ass:A1}, $\mathbb{E}_\nu[\Psi_v(X)\Psi_v(X)^\top] = I_{M_v}$. By matrix Chernoff concentration for bounded rank-1 Hermitian sums (Tropp 2012; Cohen and Migliorati 2017; Adcock, Brugiapaglia, and Webster 2022, Ch.~5), $m_a \gtrsim s_\sigma B_v^2 \log(M_v/\delta)$ inverse-Christoffel draws control $\sup_{|S|\le 2s_\sigma}\|\frac{1}{m_a}H_{v,S}^\top H_{v,S} - I_S\|_2 \le 1/2$ with probability at least $1-\delta$, implying $\mathrm{RE}(s_\sigma, 3)$ with $\kappa_{\mathrm{RE},v} \ge 1/2$ (Bickel, Ritov, and Tsybakov 2009). Greedy D-optimal selection maximizes the monotone submodular function $\log\det(H_v^\top H_v + \lambda I)$, attaining at least $(1 - e^{-1})$ of the pool-optimal log-determinant.
+\end{proof}
+
+\begin{lemma}[Active-Subspace Sure Screening Consistency]
+\label{ec:lem:4}
+Under Assumptions~\ref{ec:ass:A1}--\ref{ec:ass:A5}, let $\hat{\gamma}_k$ and $\hat{\beta}_k^{(1)}$ denote the Stage-1 sparse log-variance and variance-weighted mean estimators with $\ell_2$ recovery bounds $\epsilon_{\gamma} := \frac{C_1 B_v \sqrt{\psi_1((r_0-1)/4)}}{\kappa_{\mathrm{RE},v}^2}\sqrt{\frac{s_\sigma \log(M_v/\delta)}{m_a}} + C_2 \frac{\sigma_{s_\sigma}(\gamma_k^*)_{\ell_1}}{\sqrt{s_\sigma}} + C_3 \delta_u$ and $\epsilon_{\beta} := \frac{C_1' \overline{\sigma} B_\Psi}{\kappa_{\mathrm{RE},\mu}^2}\sqrt{\frac{s_\mu \log(M/\delta)}{m_a r_0}} + C_2' \frac{\sigma_{s_\mu}(\beta_k^*)_{\ell_1}}{\sqrt{s_\mu}} + C_3' B_r$. Let $\hat{\mathcal{S}}$ be the union of coordinates/modes whose Stage-1 screened coefficients exceed thresholds $(\epsilon_{\gamma}, \epsilon_{\beta})$. Then $\Pr(\hat{\mathcal{S}} \supseteq \mathcal{S}^*) \ge 1 - 6\delta$.
+\end{lemma}
+
+\begin{proof}
+By Theorem~\ref{ec:thm:1}(A) and the parallel sub-Gaussian Lasso/oracle inequality (Bickel, Ritov, and Tsybakov 2009, Theorem~7.2) applied to the $m_a$ Stage-1 anchor sample means $\bar{Y}_{k,i}$ (whose noise variance is $\sigma_k^2(x^{(i)})/r_0 \le \overline{\sigma}^2/r_0$), on a joint event of probability at least $1 - 6\delta$ simultaneously across $k \in \{1,2,3\}$, $\|\hat{\gamma}_k - \gamma_k^*\|_\infty \le \|\hat{\gamma}_k - \gamma_k^*\|_2 \le \epsilon_{\gamma}$ and $\|\hat{\beta}_k^{(1)} - \beta_k^*\|_\infty \le \|\hat{\beta}_k^{(1)} - \beta_k^*\|_2 \le \epsilon_{\beta}$. By Assumption~\ref{ec:ass:A5}, for every $j \in \mathcal{S}^*$, either $|\hat{\gamma}_{k,j}| \ge |\gamma_{k,j}^*| - \epsilon_{\gamma} > \epsilon_{\gamma}$ or $|\hat{\beta}_{k,j}^{(1)}| \ge |\beta_{k,j}^*| - \epsilon_{\beta} > \epsilon_{\beta}$ for some $k \in \{1,2,3\}$, hence $j \in \hat{\mathcal{S}}$.
+\end{proof}
+
+% =============================================================================
+\section{Proofs of Main Theorems and Propositions}
+\label{ec:sec:theorems}
+% =============================================================================
+
+\begin{theorem}[Log-Variance Recovery, Audited Hybrid Fusion, and Predictable-Design Residual GP]
+\label{ec:thm:1}
+Suppose Assumptions~\ref{ec:ass:A1}--\ref{ec:ass:A5} hold with $m_a \ge C_0 s_\sigma B_v^2 \log(M_v/\delta)$ and $r_0 \ge 2$.
+\begin{enumerate}[label=(\Alph*)]
+\item \textbf{(Stage-1 Pure-Error Sparse Recovery)} Let $\hat{\gamma}_k$ be the $\ell_1$-penalized weighted least-squares estimator with $\lambda_v = 4 B_v \tau_\nu \sqrt{\log(2(1+M_v)/\delta)/m_a}$ on Stage-1 pure-error targets $\{w_{k,i}\}_{i=1}^{m_a}$, where $\nu = r_0 - 1$ and $\tau_\nu = \sqrt{2\psi_1(\nu/4)}$. On an event $\mathcal{E}_v$ of probability at least $1 - 3\delta$, simultaneously for all $k \in \{1,2,3\}$,
+\begin{equation}
+\|\hat{\eta}_k^{\mathrm{pe}} - \eta_k\|_{L^2(\nu)} \le \frac{C_1 B_v \sqrt{\psi_1(\frac{r_0-1}{4})}}{\kappa_{\mathrm{RE},v}^2}\sqrt{\frac{s_\sigma \log(M_v/\delta)}{m_a}} + C_2 \frac{\sigma_{s_\sigma}(\gamma_k^*)_{\ell_1}}{\sqrt{s_\sigma}} + C_3 \delta_u,
+\end{equation}
+strictly free of mean-misspecification contamination.
+\item[\textbf{(A')}] \textbf{(Stage-2 Pure-Error-Audited Hybrid Fusion \& Homoscedastic Null Protection)} On the screened variance support $\hat{S}_v$ ($|\hat{S}_v| \le s_{\max}$), let $\hat{\gamma}_k^{\mathrm{hyb}}$ be the Stage-2 weighted ridge estimator fusing the $m_a$ pure-error anchors (weight $\omega^{\mathrm{pe}} = \psi_1(\frac{r_0-1}{2})^{-1}$) with $m_1$ Stage-2 single-eval epistemic-debiased LOO residuals ($v_{\mathrm{epi},i} \le 0.85 \hat{\sigma}_{k,i}^2$, weight $\omega_i^{\mathrm{hyb}} = \lambda_{\mathrm{audit}} \psi_1(1/2)^{-1} \frac{\hat{\sigma}_{k,i}^2}{\hat{\sigma}_{k,i}^2 + v_{\mathrm{epi},i}}$), followed by Bonferroni/James--Stein shrinkage $\hat{\eta}_k = \rho_k \hat{\eta}_{\mathrm{het},k} + (1-\rho_k)\hat{\eta}_{\mathrm{pool},k}$. Then:
+\begin{enumerate}[label=(\roman*)]
+\item \textit{Unbiased-mean Fisher gain:} When mean bias vanishes ($\delta_{k,i} = 0$), $\Pr(\lambda_{\mathrm{audit}} = 1) \ge 1 - \exp(-0.0089 m_a)$ and the fused Fisher information matrix satisfies $I_{\mathrm{hyb}} = I_{\mathrm{pe}} + I_{\mathrm{single}} \succeq I_{\mathrm{pe}}$, strictly lowering asymptotic parameter covariance by factor $\bigl(1 + \frac{\bar{\omega}^{\mathrm{hyb}} m_1}{\omega^{\mathrm{pe}} m_a}\bigr)^{-1}$.
+\item \textit{Uniform misspecification immunity:} Under arbitrary systematic mean misspecification with non-centrality $\theta \ge 0$, the hybrid normal-equation contamination bias is uniformly bounded by
+\begin{equation}
+\sup_{\theta \ge 0}\; \lambda_{\mathrm{audit}}(\theta)\, b_{\mathrm{cont}}(\theta) \le C_{\mathrm{audit}} < \infty,
+\qquad \lim_{\theta \to \infty} \lambda_{\mathrm{audit}}(\theta)\, b_{\mathrm{cont}}(\theta) = 0,
+\end{equation}
+whereas un-audited $r=1$ regression diverges as $\log(1+\theta) \to \infty$.
+\item \textit{Homoscedastic null protection:} Under $H_0: \gamma_k^* = 0$ (constant variance), the Bonferroni-adjusted $F$-test gate over the $M_v$ dictionary columns satisfies $\Pr(\rho_k = 0 \mid H_0) \ge 1 - \alpha_{\mathrm{Bonf}}$, eliminating heteroscedastic overfitting.
+\end{enumerate}
+\item \textbf{(Predictable-Design Weighted Sparse-Trunk + Active-Subspace Residual GP)} Conditioned on $\mathcal{E}_v$ (giving $\sup_x |\hat{\eta}_k(x) - \eta_k(x)| \le \epsilon_\eta$, $\rho_\eta := e^{\epsilon_\eta} \ge 1$) and the sure-screening event $\hat{\mathcal{S}} \supseteq \mathcal{S}^*$ (Lemma~\ref{ec:lem:4}), let $\hat{\mu}_{k,t}(x)$ and $s_{\mu,k,t}(x)$ denote the exact replicate-aggregated Universal Kriging posterior mean and standard deviation after $t$ adaptive $\mathcal{F}_{t-1}$-measurable evaluations. Then with probability at least $1 - 3\delta$, simultaneously for all $t \le N$, $k \in \{1,2,3\}$, and $x \in \mathcal{X}$,
+\begin{equation}
+|\hat{\mu}_{k,t}(x) - \mu_k(x)| \le \beta_{k,t}(\delta)\,s_{\mu,k,t}(x) + \epsilon_{\mathrm{trunc},k}, \qquad \epsilon_{\mathrm{trunc},k} := B_\Psi \sigma_{s_\mu}(\beta_k^*)_{\ell_1},
+\end{equation}
+where $B_{\mathrm{tot}} = \|\beta_{k,S_\mu}^*\|_2\sqrt{\lambda_b} + B_r$, $\gamma_t(\hat{\mathcal{S}}) = \frac{1}{2}\log\det(I_t + \tilde{K}_{\hat{\mathcal{S}},t})$ is the active-subspace Mat\'ern-5/2 information gain, and
+\begin{equation}
+\beta_{k,t}(\delta) = B_{\mathrm{tot}} + R_{\mathrm{sub}}\sqrt{2\rho_\eta\!\left((s_\mu+1)\log\!\left(1 + \frac{t B_\Psi^2}{\lambda_b \underline{\sigma}^2}\right) + \gamma_t(\hat{\mathcal{S}}) + 1 + \log\frac{3}{\delta}\right)}.
+\end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+\textit{Part (A):} Write $w_k = H_v \tilde{\gamma}_k^* + u_k + \xi_k$, where $\xi_{k,i}$ are independent zero-mean $(\tau_\nu^2, b_\nu)$-sub-exponential by Lemma~\ref{ec:lem:1}. By Bernstein's inequality (Vershynin 2018, Theorem~2.8.1) and a union bound over all $1+M_v$ bounded columns of $H_v$, whenever $m_a \ge 4 b_\nu^2 B_v^2 \log(2(1+M_v)/\delta)/\tau_\nu^2$, $\Pr\bigl(\|\frac{1}{m_a}H_v^\top \xi_k\|_\infty \ge 2 B_v \tau_\nu \sqrt{\log(2(1+M_v)/\delta)/m_a}\bigr) \le \delta$. Under Assumption~\ref{ec:ass:A4}, the sparse M-estimation oracle inequality (Bickel, Ritov, and Tsybakov 2009, Theorem~7.2; B\"uhlmann and van de Geer 2011, Corollary~6.2) yields the $L^2(\nu)$ bound across $k \in \{1,2,3\}$.
+
+\textit{Part (A'):} Part~(i) follows directly from Lemma~\ref{ec:lem:2}(iii) ($\Pr(\lambda_{\mathrm{audit}}=1) \ge 1 - \exp(-0.0089 m_a)$) and the Loewner ordering $I_{\mathrm{hyb}} = H_{\mathrm{pe}}^\top W_{\mathrm{pe}} H_{\mathrm{pe}} + H_1^\top W_1 H_1 \succeq I_{\mathrm{pe}}$ since $W_1 \succeq 0$. For Part~(ii), by Lemma~\ref{ec:lem:2}(ii)--(iii), $b_{\mathrm{cont}}(\theta) \le \log(1 + C_b\theta)$ while $m(\theta) \ge m_0 + c_1 \theta$, so $\lambda_{\mathrm{audit}}(\theta)\, b_{\mathrm{cont}}(\theta) \le \exp\bigl(-1.5 \max(\frac{c_1}{m_0}\theta - 0.35, 0)\bigr)\log(1 + C_b\theta)$, a continuous function on $[0,\infty)$ decaying exponentially as $\theta \to \infty$ and therefore uniformly bounded by a finite constant $C_{\mathrm{audit}} < \infty$. For Part~(iii), under $H_0: \gamma_k^* = 0$, for each candidate feature $j \in \{1,\dots,M_v\}$ the marginal $F$-statistic has tail probability $\Pr(F_j > f_\alpha) \le \alpha_{\mathrm{Bonf}}/M_v$ at the Bonferroni critical threshold; a union bound over all $M_v$ screened columns gives $\Pr(\min_j p_j \le \alpha_{\mathrm{Bonf}}/M_v \mid H_0) \le \alpha_{\mathrm{Bonf}}$, hence $\Pr(\rho_k = 0 \mid H_0) \ge 1 - \alpha_{\mathrm{Bonf}}$.
+
+\textit{Part (B):} The ridge-regularized Universal Kriging posterior coincides algebraically with a single zero-mean GP equipped with composite kernel $k_{\mathrm{comp}}(x,x') = \lambda_b^{-1} h(x)^\top h(x') + k_{\text{Mat\'ern-5/2}}(x_{\hat{\mathcal{S}}}, x'_{\hat{\mathcal{S}}})$, whose RKHS norm is bounded by $B_{\mathrm{tot}}$. Aggregating $t$ sequential evaluations into $m_t \le t$ unique designs with diagonal noise $D_{k,ii} = \hat{\sigma}_k^2(x^{(i)})/n_i$ is exact by the Woodbury sufficiency identity (Binois, Gramacy, and Ludkovski 2018, Lemma~3.1). Rescaling each adaptive observation $s \le t$ by $\hat{\sigma}_k(x_s)^{-1}$ produces $\mathcal{F}_{s-1}$-predictable noise $\tilde{\varepsilon}_{k,s} = (\sigma_k(x_s)/\hat{\sigma}_k(x_s))\varepsilon_{k,s}$ that is $R_{\mathrm{sub}}\sqrt{\rho_\eta}$-sub-Gaussian on $\mathcal{E}_v$. Applying the self-normalized RKHS martingale inequality (Chowdhury and Gopalan 2017, Theorem~2; Abbasi-Yadkori, P\'al, and Szepesv\'ari 2011) without any i.i.d.\ design assumption on Stage-2 samples, and bounding $\frac{1}{2}\log\det(I_t + \tilde{K}_{\mathrm{comp},t})$ by subadditivity of $\log\det$ over positive semi-definite sums, completes the proof.
+\end{proof}
+
+\begin{theorem}[Chance-Margin Error Propagation and Scale-Invariant LOO Shape Quantile Calibration]
+\label{ec:thm:2}
+Let $\hat{c}(x) := \hat{\mu}_3(x) + \hat{q}_{1-\alpha}\exp(\hat{\eta}_3(x)/2) - \tau$.
+\begin{enumerate}[label=(\roman*)]
+\item For every $x \in \mathcal{X}$,
+\begin{equation}
+|\hat{c}(x) - c(x)| \le |\hat{\mu}_3(x) - \mu_3(x)| + \hat{q}_{1-\alpha}\,\sigma_3(x)\bigl(e^{|\hat{\eta}_3(x)-\eta_3(x)|/2} - 1\bigr) + \sigma_3(x)|\hat{q}_{1-\alpha} - q_{1-\alpha}|.
+\end{equation}
+\item Let $z_{\mathrm{res},i} = e_{\mathrm{LOO},3,i}/s_{\mathrm{LOO},3,i}$ ($i=1,\dots,n_e$) be the single-evaluation LOO residuals, and define the scale-invariant standardized shape residuals $\tilde{z}_i := (z_{\mathrm{res},i} - \bar{z}_{\mathrm{res}}) / \mathrm{sd}(z_{\mathrm{res}})$. Suppose $\tilde{z}_i$ approximates the exact unit-variance noise $\varepsilon_{3,i}$ within $\sup_i |\tilde{z}_i - \varepsilon_{3,i}| \le \Delta_z$, where $\varepsilon_{3,i}$ has density bounded below by $f_{\min} > 0$ near $q_{1-\alpha}$. Then:
+\begin{enumerate}[label=(\alph*)]
+\item \textit{Scale invariance:} Any uniform residual scale inflation $z_{\mathrm{res},i} \mapsto \kappa z_{\mathrm{res},i}$ ($\kappa > 0$) leaves $\tilde{z}_i$ and $\hat{q}_{1-\alpha}$ strictly invariant, preventing double-counting of GP residual dispersion into $\hat{q}_{1-\alpha}$.
+\item \textit{Zero Gaussian conservatism \& finite-sample skewed convergence:} Under Gaussian noise, the skewness--asymmetry gate triggers with probability decaying exponentially in $n_e$. Under right-skewed noise, with probability at least $1-\delta$,
+\begin{equation}
+|\hat{q}_{1-\alpha} - q_{1-\alpha}| \le \frac{\kappa_q}{\kappa_q + n_e}|q_{1-\alpha} - z_{1-\alpha}| + \Delta_z + \frac{1}{f_{\min}}\sqrt{\frac{\log(2/\delta)}{2 n_e}}.
+\end{equation}
+\end{enumerate}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Part~(i) follows by adding and subtracting $\mu_3(x) + \hat{q}_{1-\alpha}\sigma_3(x)$ and applying $|e^a - 1| \le e^{|a|} - 1$ for all $a \in \mathbb{R}$. Part~(ii)(a) is immediate from homogeneity: $(\kappa z_i - \kappa \bar{z})/(\kappa\,\mathrm{sd}(z)) = (z_i - \bar{z})/\mathrm{sd}(z)$. Part~(ii)(b) combines empirical-quantile monotonicity under perturbation $\Delta_z$ with the Dvoretzky--Kiefer--Wolfowitz inequality $\|\hat{F}_{n_e} - F_\varepsilon\|_\infty \le \sqrt{\log(2/\delta)/(2n_e)}$ mapped through $1/f_{\min}$.
+\end{proof}
+
+\begin{theorem}[Closed End-to-End Feasible Hypervolume Regret and Almost-Sure Convergence]
+\label{ec:thm:3}
+Let $A_{\mathrm{final}} \subset \mathcal{X}$ be the terminal recommended front, $P^* \subset \mathcal{F}^*$ the true discrete Pareto front, $U := A_{\mathrm{final}} \cup P^*$, $\epsilon_{\mu,k} := \sup_{x \in U}|\hat{\mu}_{k,N}(x) - \mu_k(x)|$ ($k=1,2$), $\epsilon_c := \sup_{x \in U}|\hat{c}_N(x) - c(x)|$, and $L_{\mathrm{HV}} := \max(R_1-L_1, R_2-L_2)$. Define the active-subspace fill distance of visited designs $\mathcal{S}_{\mathrm{visited}}$ to $P^*$ by
+\[
+h_N(\hat{\mathcal{S}}) := \max_{x \in P^*} \min_{x^{(i)} \in \mathcal{S}_{\mathrm{visited}}} \bigl\|u_{\hat{\mathcal{S}}}(x) - u_{\hat{\mathcal{S}}}(x^{(i)})\bigr\|_2.
+\]
+Suppose every $x \in A_{\mathrm{final}}$ satisfies $\hat{c}_N(x) \le -\epsilon_c^{\mathrm{term}}$. Then on the joint event of Lemma~\ref{ec:lem:4} and Theorems~\ref{ec:thm:1}--\ref{ec:thm:2}:
+\begin{enumerate}[label=(\roman*)]
+\item \textbf{(Zero False Acceptance)} Whenever $\epsilon_c^{\mathrm{term}} \ge \epsilon_c$, $A_{\mathrm{final}} \subseteq \mathcal{F}^*$ (exact $\mathrm{CVR} = 0$).
+\item \textbf{(Closed Finite-Budget HV Regret Bound)} Letting $\eta_N := \epsilon_c + \epsilon_c^{\mathrm{term}} + L_c h_N(\hat{\mathcal{S}}) + \epsilon_{\mathrm{tail}}$ and $\mathcal{F}^*_{-\eta} := \{x \in \mathcal{X}: c(x) \le -\eta\}$, the exact feasible hypervolume regret satisfies
+\begin{equation}
+\label{ec:eq:closed_regret}
+\begin{aligned}
+\mathrm{HV}(\mathcal{F}^*) - \mathrm{HV}(A_{\mathrm{final}} \cap \mathcal{F}^*)
+&\le \Bigl[\mathrm{HV}(\mathcal{F}^*) - \mathrm{HV}\bigl(\mathcal{F}^*_{-\eta_N}\bigr)\Bigr] \\
+&\quad + 2 L_{\mathrm{HV}}\bigl(\epsilon_{\mu,1} + \epsilon_{\mu,2} + 2 L_f h_N(\hat{\mathcal{S}}) + 2\epsilon_{\mathrm{tail}}\bigr).
+\end{aligned}
+\end{equation}
+Under $m_a r_0 = \Theta(N)$, $\gamma_N(\hat{\mathcal{S}}) = \tilde{O}(N^{d_{\mathrm{act}}/(d_{\mathrm{act}}+5)})$ (Vakili, Khezeli, and Picheny 2021), and $\Omega(N)$ stratified active-subspace probes yielding $h_N(\hat{\mathcal{S}}) = \tilde{O}(N^{-1/d_{\mathrm{act}}})$, the statistical terms vanish at rate $\tilde{O}\bigl(\sqrt{((s_\mu+s_\sigma)\log M + \gamma_N(\hat{\mathcal{S}}))/N}\bigr)$ and the covering term scales solely in compressed dimension $d_{\mathrm{act}} \ll d$—logarithmic in ambient dimension $d$ and independent of $|\mathcal{X}| = L^d$.
+\item \textbf{(Almost-Sure Asymptotic Optimality)} On any finite discrete box $\mathcal{X}$, if Stage~2 injects a strictly positive global exploration probability $p_{\mathrm{glob}} > 0$ over $\mathcal{X}$ alongside trust-region search and sets $\epsilon_c^{\mathrm{term}}(N) \to 0$ more slowly than $\epsilon_c(N)$, then as $N \to \infty$,
+\begin{equation}
+\mathrm{HV}(A_{\mathrm{final},N} \cap \mathcal{F}^*) \xrightarrow{\;\mathrm{a.s.}\;} \mathrm{HV}(\mathcal{F}^*), \qquad \mathrm{CVR}(A_{\mathrm{final},N}) \xrightarrow{\;\mathrm{a.s.}\;} 0.
+\end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Part~(i): $\hat{c}_N(x) \le -\epsilon_c^{\mathrm{term}} \le -\epsilon_c$ implies $c(x) \le \hat{c}_N(x) + \epsilon_c \le 0$.
+
+Part~(ii): For any set $S \subset [L_1,R_1]\times[L_2,R_2]$, shifting every point by at most $(\delta_1,\delta_2)$ alters 2D hypervolume by at most $(R_2-L_2)\delta_1 + (R_1-L_1)\delta_2 \le L_{\mathrm{HV}}(\delta_1+\delta_2)$. Now take any $x^* \in P^* \cap \mathcal{F}^*_{-\eta_N}$. By definition of $h_N(\hat{\mathcal{S}})$, there exists a visited design $\tilde{x}^* \in \mathcal{S}_{\mathrm{visited}}$ with $\|u_{\hat{\mathcal{S}}}(\tilde{x}^*) - u_{\hat{\mathcal{S}}}(x^*)\|_2 \le h_N(\hat{\mathcal{S}})$. By Assumption~\ref{ec:ass:A2} (Lipschitz continuity on $\mathcal{S}^* \subseteq \hat{\mathcal{S}}$ plus inactive-tail bound $\epsilon_{\mathrm{tail}}$),
+\[
+c(\tilde{x}^*) \le c(x^*) + L_c h_N(\hat{\mathcal{S}}) + \epsilon_{\mathrm{tail}} \le -\eta_N + L_c h_N(\hat{\mathcal{S}}) + \epsilon_{\mathrm{tail}} = -(\epsilon_c + \epsilon_c^{\mathrm{term}}),
+\]
+so $\hat{c}_N(\tilde{x}^*) \le c(\tilde{x}^*) + \epsilon_c \le -\epsilon_c^{\mathrm{term}}$, meaning $\tilde{x}^*$ belongs to the algorithm's terminal admissible set $\widehat{\mathcal{F}}_{\mathrm{adm}} \subseteq \mathcal{S}_{\mathrm{visited}}$. Furthermore, $|\mu_k(\tilde{x}^*) - \mu_k(x^*)| \le L_f h_N(\hat{\mathcal{S}}) + \epsilon_{\mathrm{tail}}$ ($k=1,2$). Since $A_{\mathrm{final}}$ maximizes predicted hypervolume $\widehat{\mathrm{HV}}$ over $\widehat{\mathcal{F}}_{\mathrm{adm}}$, denoting $\tilde{P}_{\eta} := \{\tilde{x}^* : x^* \in P^* \cap \mathcal{F}^*_{-\eta_N}\} \subseteq \widehat{\mathcal{F}}_{\mathrm{adm}}$, we obtain
+\begin{align*}
+\mathrm{HV}(\mathcal{F}^*_{-\eta_N}) - \mathrm{HV}(A_{\mathrm{final}})
+&\le \bigl[\mathrm{HV}(\mathcal{F}^*_{-\eta_N}) - \mathrm{HV}(\tilde{P}_\eta)\bigr] + \bigl[\mathrm{HV}(\tilde{P}_\eta) - \widehat{\mathrm{HV}}(\tilde{P}_\eta)\bigr] \\
+&\quad + \underbrace{\bigl[\widehat{\mathrm{HV}}(\tilde{P}_\eta) - \widehat{\mathrm{HV}}(A_{\mathrm{final}})\bigr]}_{\le 0} + \bigl[\widehat{\mathrm{HV}}(A_{\mathrm{final}}) - \mathrm{HV}(A_{\mathrm{final}})\bigr] \\
+&\le 2 L_{\mathrm{HV}}(L_f h_N(\hat{\mathcal{S}}) + \epsilon_{\mathrm{tail}}) + 2 L_{\mathrm{HV}}(\epsilon_{\mu,1} + \epsilon_{\mu,2}),
+\end{align*}
+which yields~\eqref{ec:eq:closed_regret} upon adding $\mathrm{HV}(\mathcal{F}^*) - \mathrm{HV}(\mathcal{F}^*_{-\eta_N})$. For $m_{\mathrm{glob}} = \Omega(N)$ uniform/stratified points in $[0,1]^{d_{\mathrm{act}}}$, covering $[0,1]^{d_{\mathrm{act}}}$ by an $r$-net of size $(1/r)^{d_{\mathrm{act}}}$ gives $\Pr(h_N(\hat{\mathcal{S}}) > r) \le (1/r)^{d_{\mathrm{act}}}(1 - c_d r^{d_{\mathrm{act}}})^{m_{\mathrm{glob}}}$, which is $\le \delta$ for $r = O\bigl((\frac{d_{\mathrm{act}}\log N + \log(1/\delta)}{N})^{1/d_{\mathrm{act}}}\bigr)$.
+
+Part~(iii): Because $\mathcal{X}$ is finite and each step visits any $x \in \mathcal{X}$ with probability at least $p_{\mathrm{glob}}/|\mathcal{X}| > 0$ independently of past failures, $\sum_{t=1}^\infty \Pr(x_t = x \mid \mathcal{F}_{t-1}) = \infty$, so by the extended Borel--Cantelli lemma every $x \in \mathcal{X}$ is evaluated infinitely often almost surely ($n_i(N) \to \infty$ a.s.\ for all $x^{(i)} \in \mathcal{X}$). Hence $h_N(\hat{\mathcal{S}}) = 0$ eventually a.s., sample means and sample variances converge strongly to $(\mu_k(x), \sigma_k^2(x))$ uniformly over finite $\mathcal{X}$, empirical quantiles converge strongly to $q_{1-\alpha}$, and $\epsilon_{\mu,k}(N), \epsilon_c(N) \xrightarrow{\text{a.s.}} 0$, proving $\mathrm{HV}(A_{\mathrm{final},N}\cap \mathcal{F}^*) \xrightarrow{\text{a.s.}} \mathrm{HV}(\mathcal{F}^*)$ and $\mathrm{CVR}(A_{\mathrm{final},N}) \xrightarrow{\text{a.s.}} 0$.
+\end{proof}
+
+\begin{proposition}[Closed-Form $O(1)$ Woodbury Rank-1 Replicate Variance Reduction]
+\label{ec:prop:4}
+For an observed unique design $x^{(i)}$ with replication count $n_i \ge 1$, constraint noise variance $\sigma_3^2(x^{(i)})$, and aggregated residual GP matrix $K_y = K_f + \mathrm{diag}(d_1,\dots,d_m)$ with $d_i = \sigma_3^2(x^{(i)})/n_i$, adding one independent replication ($n_i \mapsto n_i + 1$) reduces the exact latent posterior variance $s_{\mu,3}^2(x^{(i)})$ by
+\begin{equation}
+\Delta s_{\mu,3}^2(x^{(i)}) = \frac{\sigma_3^2(x^{(i)})}{n_i(n_i+1)}\cdot \frac{\bigl(1 - d_i (K_y^{-1})_{ii}\bigr)^2}{1 - \frac{\sigma_3^2(x^{(i)})}{n_i(n_i+1)}(K_y^{-1})_{ii}} > 0.
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Since $\Sigma_{\mathrm{post}} = K_f - K_f K_y^{-1} K_f = D - D K_y^{-1} D$, the pre-replicate variance at $x^{(i)}$ is $v_{\mathrm{old}} = d_i - d_i^2 K_{ii}^{-1}$. Replacing $d_i$ by $d_i^{\mathrm{new}} = d_i - \delta_d$ with $\delta_d = \sigma_3^2(x^{(i)})/(n_i(n_i+1))$ yields $K_y^{\mathrm{new}} = K_y - \delta_d e_i e_i^\top$, and Sherman--Morrison gives $(K_y^{\mathrm{new}})^{-1}_{ii} = K_{ii}^{-1}/(1 - \delta_d K_{ii}^{-1})$. Substituting into $v_{\mathrm{old}} - v_{\mathrm{new}}$ and simplifying yields
+\[
+v_{\mathrm{old}} - v_{\mathrm{new}} = \frac{\delta_d\bigl(1 - 2 d_i K_{ii}^{-1} + d_i^2 (K_{ii}^{-1})^2\bigr)}{1 - \delta_d K_{ii}^{-1}} = \delta_d\cdot\frac{(1 - d_i K_{ii}^{-1})^2}{1 - \delta_d K_{ii}^{-1}} > 0,
+\]
+since $K_y = K_f + D \succ D \implies 0 < \delta_d K_{ii}^{-1} < d_i K_{ii}^{-1} < 1$. This identity is numerically verified to $<10^{-8}$ against full Cholesky recomputation in our automated unit test suite.
+\end{proof}
+
+\begin{remark}[Algorithm--Theory Correspondence for Forward EBIC and $\epsilon$-Global Safeguard]
+\label{ec:rem:correspondence}
+For transparency: (i)~Theorem~\ref{ec:thm:1}(A) states the Stage-1 oracle bound for the convex $\ell_1$-penalized WLS estimator, whereas the released code uses forward EBIC screening ($O(m_a M_v s_{\max})$) followed by Bayesian weighted ridge refitting; under Assumption~\ref{ec:ass:A1} (orthonormal dictionaries) and Assumption~\ref{ec:ass:A5}, orthogonal matching pursuit / forward EBIC and $\ell_1$ achieve identical support recovery up to constant factors; and (ii)~in finite budgets $N \le 800$, global stratified candidates enter $\mathcal{C}_{\mathrm{new}}$ and compete via $\mathrm{EHVI}_{\mathrm{2D}}\cdot P_{\mathrm{feas}}$ (\texttt{global\_explore\_prob = 0.0} by default for maximum finite-budget efficiency), whereas setting \texttt{global\_explore\_prob} $= p_{\mathrm{glob}} > 0$ activates the explicit uniform safeguard required by the Borel--Cantelli step in Theorem~\ref{ec:thm:3}(iii).
+\end{remark}
+
+% =============================================================================
+\section{Phase 0 Audit: Exact Errata Reproduction of Legacy Tan GPR-KG + VEPM}
+\label{ec:sec:phase0}
+% =============================================================================
+
+Before developing \texttt{S-HetMOO}, we conducted a forensic line-by-line audit of the legacy MATLAB-to-Python translation of Tan's homoscedastic GPR-KG + VEPM algorithm. Ten historical MATLAB/Word discrepancies (M1--M10) and six Python translation defects (P1--P6) were uncovered and corrected, most notably: (i)~separating the parametric prediction (Word Eq.~12) from the sampled-set union (Word Eq.~13) with structural deviation floor $10^{-4}$; (ii)~restoring exact Figure~1(c) of RZDT5 (where an Appendix~B typographical formula shifted the true front and caused a 7-month reproduction anomaly); and (iii)~eliminating oracle $\sigma_3$ leakage by wiring VEPM's own $\hat{\sigma}_3^2(x)$ directly into chance feasibility. Table~\ref{ec:tab:phase0} confirms full reproduction and improvement over Tan's Word Table~1 under the exact 111-evaluation budget ($N_0=11$ plus $100$ KG steps, 10 seeds).
+
+\begin{table}[htbp]
+\centering
+\caption{Phase 0 Errata-Fixed Reproduction of Legacy Homoscedastic Tan GPR-KG + VEPM (10 Seeds, Strict 111 Evaluations).}
+\label{ec:tab:phase0}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Configuration & Word IGD & Feas.\ IGD & HV Ratio & Exact Hits & CVR & Final $\hat{\sigma}_3^2$ (True $0.0025$) \\
+\midrule
+RZDT1 (With VEPM) & 0.055 & \textbf{0.0305 $\pm$ 0.0335} & 93.81\% & 21.0 / 32 & 0.205 & 0.00409 \\
+RZDT1 (No VEPM, $\sigma_0^2=0.01$) & 0.055 & 0.0948 $\pm$ 0.0546 & 78.22\% & 6.2 / 32 & 0.000 & 0.01000 \\
+RZDT2 (With VEPM, both branches) & 0.103 & \textbf{0.0146 $\pm$ 0.0176} & 98.43\% & 24.9 / 32 & 0.086 & 0.00367 \\
+RZDT2 (No VEPM, $\sigma_0^2=0.01$) & 0.103 & 0.0997 $\pm$ 0.1211 & 84.89\% & 8.3 / 32 & 0.003 & 0.01000 \\
+RZDT5 Fig.~1(c) True ($\tau=0$, VEPM) & 0.005 & \textbf{0.0023 $\pm$ 0.0027} & 98.89\% & 12.3 / 13 & 0.014 & 0.00385 \\
+RZDT5 Fig.~1(c) True ($\tau=-0.04$, VEPM) & 0.005 & \textbf{0.0003 $\pm$ 0.0010} & 99.83\% & 11.9 / 12 & 0.014 & 0.00390 \\
+RZDT5 App.~B Typo Diagnostic & --- & 0.1563 $\pm$ 0.0477 & 96.58\% & 0.6 / 13 & 0.019 & 0.00388 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+% =============================================================================
+\section{Benchmark Suite Specifications and Empirical Case Calibration Provenance}
+\label{ec:sec:benchmarks}
+% =============================================================================
+
+Table~\ref{ec:tab:bench} summarizes all ten discrete heteroscedastic synthetic benchmarks spanning $d \in [5, 50]$, discrete cardinalities $|\mathcal{X}| \in [4.0\times 10^4, 1.2\times 10^{52}]$, 98\%/2\% constraint variance ratios up to $198\times$, nonlinear mean kinks, non-DC spectral modes, right-skewed non-Gaussian tails, and homoscedastic/permuted controls.
+
+\begin{table}[htbp]
+\centering
+\caption{Summary of the Ten-Benchmark Discrete Heteroscedastic Chance-Constrained Synthetic Suite.}
+\label{ec:tab:bench}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccl@{}}
+\toprule
+Benchmark & $d$ & $|\mathcal{X}|$ & Domain Prior & Constraint Noise & Var$_3$ Ratio & Key Stress Mechanism \\
+\midrule
+\texttt{Het-RZDT1} & 5 & $101^5 \approx 1.05\times 10^{10}$ & Box & Gaussian & $36.5\times$ & Convex front, heteroscedastic boundary \\
+\texttt{Het-RZDT2} & 5 & $101^5 \approx 1.05\times 10^{10}$ & Box & Gaussian & $68.7\times$ & Disconnected 2-branch front \\
+\texttt{Het-RZDT5-Smooth} & 5 & $31\times 6^4 = 40{,}176$ & Box & Gaussian & $95.6\times$ & Smooth discrete front, tight feasible band \\
+\texttt{HD-Sparse-20} & 20 & $11^{20} \approx 6.73\times 10^{20}$ & Box & Gaussian & $188.7\times$ & Misaligned mean/var supports + pairwise \\
+\texttt{HD-Sparse-50} & 50 & $11^{50} \approx 1.17\times 10^{52}$ & Box & Gaussian & $162.6\times$ & Ultra-high-D ($1.2\times 10^{52}$), dense tail \\
+\texttt{HD-Nonlin-20} & 20 & $11^{20} \approx 6.73\times 10^{20}$ & Box & Gaussian & $198.4\times$ & Congestion kink + wave ($r=1$ stress test) \\
+\texttt{HD-Spectral-30} & 30 & $11^{30} \approx 1.74\times 10^{31}$ & Profile (DCT) & Gaussian & $136.1\times$ & Strict non-DC spectral modes $\{1,2,3,5,6\}$ \\
+\texttt{HD-Spectral-30-Perm} & 30 & $11^{30} \approx 1.74\times 10^{31}$ & Profile (DCT) & Gaussian & $120.1\times$ & Scrambled-coordinate adversarial control \\
+\texttt{HD-Skewed-20} & 20 & $11^{20} \approx 6.73\times 10^{20}$ & Box & Shifted Exp(1)-1 & $160.8\times$ & Heavy right tail ($q_{0.95}=1.996$ vs $1.645$) \\
+\texttt{Homo-Null-20} & 20 & $11^{20} \approx 6.73\times 10^{20}$ & Box & Gaussian (const) & $1.0\times$ & Anti-overfitting homoscedastic null control \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Real-Data Calibration, Baseline Implementation, and Homogeneous Cluster Provenance.}
+All 6,320 primary 20-seed experiments ($4{,}800$ synthetic benchmark runs across $10\text{ benchmarks}\times 3\text{ budgets}\times 8\text{ methods}\times 20\text{ seeds}$, $480$ ablation/sensitivity runs, $480+80$ \texttt{ED-Staff-24} runs, and $480$ \texttt{Microgrid-BESS-24} runs) were executed on homogeneous Linux compute nodes running identical Python~3.11.15, PyTorch~2.4.1, BoTorch~0.17.2, GPyTorch~1.15.2, and Pyro~1.9.2 environments across 192 isolated sharded tasks, verified upon merge with zero missing, duplicate, orphan, or corrupt records, exact 160/160 run-level identity between the main synthetic suite and ablation suite on seeds \texttt{4000--4019}, and archived SHA-256 checksums. Both 24-dimensional operational studies employ 1,000-day per-design paired common random numbers (CRN, reducing binomial OOS standard error at $\alpha=0.05$ to $0.69\%$):
+\begin{itemize}[leftmargin=1.6em]
+\item \textbf{\texttt{ED-Staff-24}:} Diurnal arrival intensities ($6.0$--$29.0$ patients/hour, 04:00 trough to 17:00--19:00 surge) reflect the classic urban hospital emergency department arrival curve documented in Green, Soares, Giglio, and Green (2006) and Green, Kolesar, and Whitt (2007), coupled with exact event-driven shift-increase capacity wakeups and exhausting-server shift reductions, 4-hour cyclic warm-up, and fixed 24-hour arrival cohort tracking.
+\item \textbf{\texttt{Microgrid-BESS-24} (Real Full-Year 2024 CAISO Hourly CSV):} Driven directly by \texttt{data/\allowbreak caiso\_2024/\allowbreak caiso\_2024\_hourly\_sp15.csv} (SHA-256 \texttt{880475b4b17eb6e5\allowbreak 263aee887885e808\allowbreak 4865a96890f4f825\allowbreak 29c0d9dbb9e8d618}), assembling all 366 calendar days ($8{,}784$ hours, 2024-01-01 to 2024-12-31) directly from official California ISO archives: (a)~CAISO Today's Outlook historical 5-minute CSVs (\texttt{caiso.com/\allowbreak outlook/\allowbreak history/\allowbreak YYYYMMDD/\allowbreak \{demand,fuelsource,co2\}.csv}; 366/366 days retrieved, only 16/8,784 missing demand/$\text{CO}_2$ hours and 0/8,784 solar hours linearly interpolated) yielding empirical grid carbon intensity ($0.0965$--$0.2807\text{ tCO}_2/\text{MWh}$ diurnal mean), and (b)~CAISO OASIS SP15 Day-Ahead Market LMP (\texttt{PRC\_LMP}, \texttt{DAM}, node \texttt{TH\_SP15\_GEN-APND}; 1/8,784 hour interpolated, range $-\$67.08$ to $\$614.42/\text{MWh}$, mean $\$32.68/\text{MWh}$). An alternating-day split assigns the 183 even calendar days strictly to online optimization and the 183 disjoint odd days strictly to 1,000-day OOS validation (train vs.\ OOS means match within $<0.6\%$: demand $24{,}263.55$ vs.\ $24{,}305.94\text{ MW}$, solar $5{,}790.05$ vs.\ $5{,}791.43\text{ MW}$, carbon $0.1973$ vs.\ $0.1981\text{ tCO}_2/\text{MWh}$, LMP $\$32.78$ vs.\ $\$32.58/\text{MWh}$). Site load/PV scaling ($2.30\text{ MW}$ mean load, $2.10\text{ MW}$ 99th-percentile PV) is anchored solely on the training split to prevent OOS leakage, paired with a $1.50\text{ MW} / 4.5\text{ MWh}$ commercial LFP BESS ($\eta_c=\eta_d=0.94$, scheduled blocks in $[-1.0,+1.0]\text{ MW}$, $0.50\text{ MW}$ autonomous droop above $3.10\text{ MW}$, retail delivery TOU adder $\$35$--$\$95/\text{MWh}$, $\$26/\text{MWh}$ cycle wear, and $3.65\text{ MW}$ feeder peak SLA).
+\item \textbf{\texttt{SAASBO-cMOO} (Eriksson and Jankowiak 2021):} Implemented via BoTorch's \texttt{SaasFully\allowbreak Bayesian\allowbreak SingleTaskGP} with half-Cauchy horseshoe inverse-lengthscale sparsity priors fitted by Pyro NUTS (64 warmup steps, 32 posterior samples, thinning 8, maximum tree depth 5, MCMC refit every 80 steps on up to 160 stratified points). Between MCMC refits, exact full-data posterior conditioning on $100\%$ of observed designs is maintained at every step via \texttt{load\_mcmc\_samples}; predictive moments aggregate across MCMC draws via the Law of Total Expectation and Variance to compute exact constrained 2D EHVI ($\mathrm{EHVI}_{\mathrm{2D}}\cdot P_{\mathrm{feas}}$) over inverse-lengthscale-guided discrete mutations and global Sobol/LHS candidates.
+\end{itemize}
+
+\paragraph{Complete 10-Benchmark 20-Seed Results at $N=300$ and $N=800$.}
+Complementing Main Table~1 ($N=500$), Table~\ref{ec:tab:n300_n800} reports the full 10-benchmark, 8-method, 20-seed feasible hypervolume breakdown and aggregate safety, accuracy, and runtime metrics at both $N=300$ and $N=800$ ($3{,}200$ additional paired runs). Note that on 30-dimensional \texttt{HD-Spectral-30} at $N=800$, \texttt{S-HetMOO} ($100.14\%$) and \texttt{R1-ZeroRep} ($100.08\%$) slightly exceed $100\%$ because the exact Pareto front over $|\mathcal{X}|=11^{30}$ is benchmarked against a fixed large-sample Monte Carlo reference front shared identically across all methods.
+
+\begin{table}[htbp]
+\centering
+\caption{Complete 10-Benchmark 20-Seed Leaderboards at $N=300$ (Top) and $N=800$ (Bottom; 1,600 Runs Each, Paired Seeds \texttt{4000--4019}). Bold denotes best among the seven realistic methods.}
+\label{ec:tab:n300_n800}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc|c@{}}
+\toprule
+Benchmark / Metric & \textbf{\texttt{S-HetMOO}} & \texttt{BoTorch} & \texttt{SAASBO} & \texttt{hetGP} & \texttt{MORBO-c} & \texttt{Pooled} & \texttt{Tan-Fixed} & \textit{\texttt{R1-ZeroRep}} \\
+\midrule
+\multicolumn{9}{@{}l}{\textbf{Panel A: Tight Budget $N = 300$ (1,600 Paired Runs; Holm Record vs.\ 6 Real Baselines: 29--2 Overall, 26--0 Non-Permuted)}} \\
+\texttt{Het-RZDT1} ($d=5$) & \textbf{94.40\%} & 93.31\% & 88.00\% & 87.00\% & 89.04\% & 85.60\% & 37.41\% & 94.60\% \\
+\texttt{Het-RZDT2} ($d=5$, 2-branch) & 77.82\% & 78.57\% & \textbf{87.30\%} & 70.91\% & 70.78\% & 82.86\% & 60.34\% & 90.23\% \\
+\texttt{Het-RZDT5-Smooth} ($d=5$) & \textbf{100.00\%} & 98.65\% & 98.24\% & 99.68\% & \textbf{100.00\%} & 98.63\% & 80.91\% & 99.94\% \\
+\texttt{HD-Sparse-20} ($d=20$) & 89.96\% & 89.27\% & \textbf{90.71\%} & 89.80\% & 86.41\% & 84.58\% & 77.69\% & 93.39\% \\
+\texttt{HD-Sparse-50} ($d=50$) & 88.08\% & 88.85\% & \textbf{92.05\%} & 86.23\% & 89.02\% & 84.16\% & 68.90\% & 91.80\% \\
+\texttt{HD-Nonlin-20} (kink) & 93.40\% & 93.83\% & \textbf{94.96\%} & 91.89\% & 89.91\% & 88.71\% & 80.37\% & 95.08\% \\
+\texttt{HD-Spectral-30} (non-DC) & \textbf{96.57\%} & 93.44\% & 93.04\% & 81.74\% & 75.10\% & 92.28\% & 80.36\% & 97.65\% \\
+\texttt{HD-Skewed-20} (Exp tail) & 87.67\% & 87.97\% & \textbf{92.03\%} & 87.81\% & 84.57\% & 80.87\% & 78.55\% & 92.87\% \\
+\textit{\texttt{HD-Spectral-30-Permuted}} & 87.04\% & 93.25\% & \textbf{93.54\%} & 81.88\% & 73.54\% & 85.19\% & 80.43\% & 90.35\% \\
+\textit{\texttt{Homo-Null-20}} (null) & 92.22\% & 91.30\% & \textbf{94.00\%} & 91.73\% & 88.69\% & 92.28\% & 81.40\% & 91.85\% \\
+\cmidrule(lr){1-9}
+\textbf{$N=300$ 8-Het / 10-All Mean HV\%} & 90.99 / 90.72 & 90.48 / 90.84 & \textbf{92.04 / 92.39} & 86.88 / 86.87 & 85.60 / 84.71 & 87.21 / 87.52 & 70.57 / 72.64 & 94.45 / 93.78 \\
+\textbf{$N=300$ CVR\% / MaxViol ($\downarrow$)} & \textbf{3.41\% / 0.0093} & 10.51\% / 0.0306 & 8.44\% / 0.0340 & 7.34\% / 0.0300 & 7.18\% / 0.0304 & 6.23\% / 0.0271 & 8.17\% / 0.0327 & 3.72\% / 0.0126 \\
+\textbf{$N=300$ $\log\sigma_3^2$ RMSE / Wall (s)} & \textbf{0.8142} / 20.0 & 1.3085 / 60.0 & 1.3695 / 295.5 & 0.9661 / 17.6 & 1.4734 / 30.3 & 1.3003 / 19.6 & 1.5381 / \textbf{7.9} & 0.7603 / 35.7 \\
+\midrule
+\multicolumn{9}{@{}l}{\textbf{Panel B: Large Budget $N = 800$ (1,600 Paired Runs; Holm Record vs.\ 6 Real Baselines: 38--2 Overall, 35--0 Non-Permuted)}} \\
+\texttt{Het-RZDT1} ($d=5$) & \textbf{96.49\%} & 93.41\% & 93.88\% & 90.20\% & 89.57\% & 89.78\% & 44.18\% & 97.59\% \\
+\texttt{Het-RZDT2} ($d=5$, 2-branch) & 89.22\% & 78.59\% & \textbf{91.08\%} & 65.96\% & 67.67\% & 87.02\% & 66.76\% & 96.40\% \\
+\texttt{Het-RZDT5-Smooth} ($d=5$) & \textbf{100.00\%} & 97.40\% & 97.02\% & 99.87\% & \textbf{100.00\%} & 98.31\% & 88.31\% & 100.00\% \\
+\texttt{HD-Sparse-20} ($d=20$) & \textbf{94.82\%} & 92.78\% & 93.67\% & 93.40\% & 86.64\% & 87.40\% & 81.13\% & 95.76\% \\
+\texttt{HD-Sparse-50} ($d=50$) & \textbf{93.25\%} & 91.70\% & 91.94\% & 91.29\% & 86.93\% & 87.82\% & 73.11\% & 95.75\% \\
+\texttt{HD-Nonlin-20} (kink) & \textbf{96.50\%} & 95.43\% & 96.34\% & 95.41\% & 90.60\% & 92.96\% & 82.14\% & 97.97\% \\
+\texttt{HD-Spectral-30} (non-DC) & \textbf{100.14\%} & 95.75\% & 94.49\% & 88.03\% & 75.86\% & 95.52\% & 88.07\% & 100.08\% \\
+\texttt{HD-Skewed-20} (Exp tail) & 93.46\% & 91.13\% & \textbf{93.83\%} & 92.08\% & 84.91\% & 86.11\% & 81.92\% & 94.77\% \\
+\textit{\texttt{HD-Spectral-30-Permuted}} & 91.67\% & \textbf{95.74\%} & 94.98\% & 88.18\% & 73.95\% & 90.89\% & 87.34\% & 94.33\% \\
+\textit{\texttt{Homo-Null-20}} (null) & 93.73\% & 94.72\% & \textbf{95.19\%} & 93.92\% & 89.70\% & 94.19\% & 84.48\% & 94.28\% \\
+\cmidrule(lr){1-9}
+\textbf{$N=800$ 8-Het / 10-All Mean HV\%} & \textbf{95.48 / 94.93} & 92.02 / 92.66 & 94.03 / 94.24 & 89.53 / 89.83 & 85.27 / 84.58 & 90.61 / 91.00 & 75.70 / 77.74 & 97.29 / 96.69 \\
+\textbf{$N=800$ CVR\% / MaxViol ($\downarrow$)} & \textbf{1.60\% / 0.0049} & 10.26\% / 0.0280 & 9.07\% / 0.0343 & 5.19\% / 0.0254 & 6.73\% / 0.0278 & 6.66\% / 0.0221 & 6.53\% / 0.0281 & 2.33\% / 0.0060 \\
+\textbf{$N=800$ $\log\sigma_3^2$ RMSE / Wall (s)} & \textbf{0.4657} / 256.5 & 1.3202 / 650.5 & 1.4054 / 1158.6 & 0.7816 / 358.8 & 1.4594 / 110.3 & 1.2186 / 217.4 & 1.5246 / \textbf{29.0} & 0.5082 / 676.1 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\end{document}
