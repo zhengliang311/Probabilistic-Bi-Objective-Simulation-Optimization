@@ -51,6 +51,7 @@ cd "$SOURCE"
     --baseline-root "$REV_ROOT/baseline_18e9e2e" \
     --out-root "$REV_ROOT/merged"
 "$PYTHON" -u -m paper.summarize_publication_details --results-root "$REV_ROOT/merged"
+"$PYTHON" -u -m paper.generate_result_tables --results-root "$REV_ROOT/merged"
 "$PYTHON" -u -m paper.generate_figures \
     --results-root "$REV_ROOT/merged" \
     --out-dir "$REV_ROOT/paper/figures"

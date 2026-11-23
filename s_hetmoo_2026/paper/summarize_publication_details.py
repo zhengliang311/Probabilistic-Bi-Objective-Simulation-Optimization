@@ -71,6 +71,9 @@ def synthetic_recommendations(records):
         for field in ("n_rec", "n_feas", "max_viol"):
             row.update(summarize_values(field, [r.get(field) for r in runs], spread=True))
         row["empty_recommendation_runs"] = sum(r["n_rec"] == 0 for r in runs)
+        # Existing IGD summaries exclude runs with no truly feasible return.
+        # Preserve that statistic and expose its effective denominator.
+        row["igd_n_recorded"] = sum(r["igd_feas"] is not None for r in runs)
         rows.append(row)
     return rows
 
