@@ -102,6 +102,7 @@ def _run_ed_gamma_one(job: Tuple[float, int, int, int]) -> Dict[str, Any]:
         label,
     )
     rec_x = np.unique(res.recommended_x, axis=0)
+    oos_started = time.perf_counter()
     f12_oos, viol_oos, _ = prob.evaluate_oos(rec_x, n_oos=n_oos, seed=880000 + seed)
     feas_strict = viol_oos <= prob.alpha + 1e-9
     feas_tol = viol_oos <= prob.alpha + 0.015
@@ -117,6 +118,18 @@ def _run_ed_gamma_one(job: Tuple[float, int, int, int]) -> Dict[str, Any]:
     )
     return {
         "gamma": round(float(gamma), 2),
+        "budget": int(budget),
+        "total_evals": int(res.total_evals),
+        "n_oos": int(n_oos),
+        "oos_evals": int(n_oos * len(rec_x)),
+        "total_physical_evals": int(res.total_evals + n_oos * len(rec_x)),
+        "oos_wall_sec": round(time.perf_counter() - oos_started, 4),
+        "recommended_x": rec_x.tolist(),
+        "oos_f12": f12_oos.tolist(),
+        "oos_viol_probs": viol_oos.tolist(),
+        "n_feas_strict": int(np.sum(feas_strict)),
+        "n_feas_tol": int(np.sum(feas_tol)),
+        "oos_cvr_strict": round(float(1.0 - np.mean(feas_strict)), 6),
         "seed": int(seed),
         "n_rec": int(len(rec_x)),
         "oos_hv_tol": round(float(hv_tol), 6),

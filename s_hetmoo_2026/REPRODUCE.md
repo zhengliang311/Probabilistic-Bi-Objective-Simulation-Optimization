@@ -1,52 +1,63 @@
-# One-Click Replication Package for `S-HetMOO`
+# Reproducing the corrected S-HetMOO study
 
-This directory (`s_hetmoo_2026/`) is a self-contained, fully reproducible replication package for the manuscript *"Structured Heteroscedastic Multi-Objective Simulation Optimization with Chance Constraints over Massive Discrete Spaces"*.
+The original commit `18e9e2e` and its result directories remain the historical record. Current execution is specified in [Research_Plan_Revision_20261123.md](Research_Plan_Revision_20261123.md) and [Unified_Pipeline_Revision_20261123.md](Unified_Pipeline_Revision_20261123.md). Use their bounded manifest and new result locations; do not run the historical launch commands against the original output directories.
 
-## 1. Environment Requirements
+## Environment and execution
 
-Verified on both Windows (Python 3.13) and homogeneous Linux HPC compute nodes (Python 3.11.15: `numpy 2.0.2`, `scipy 1.14.1`, `pandas 2.2.3`, `torch 2.4.1+cpu`, `botorch 0.17.2`, `gpytorch 1.15.2`, `pyro-ppl 1.9.2`, `pymoo 0.6.1`, `matplotlib`, `pytest`, `pdflatex`). Note: pin `botorch==0.17.2` for native Pyro NUTS support in `SAASBO-cMOO`.
+Formal simulations, numerical verification, result merging, statistical analysis and figure generation run on the servers through Scheduleurm. The analysis stage uses GPU2 (CPU execution). Before dispatch, verify the required source files, CAISO data and Python packages on every eligible compute node. The recorded historical environment was Python 3.11.15, NumPy 2.0.2, SciPy 1.14.1, pandas 2.2.3, PyTorch 2.4.1+cpu, BoTorch 0.17.2, GPyTorch 1.15.2, Pyro 1.9.2 and pymoo 0.6.1; this is provenance, not evidence that a new node is already configured. The revision preflight records the actual environment.
 
-```bash
-pip install -r cluster/requirements_cluster.txt
-```
-
-## 2. Fast Verification (< 90 Seconds): 15 Unit Tests + Figure & PDF Regeneration
-
-Run all 15 mathematical identity, Phase 0 errata, `S-HetMOO v2.3`, real CAISO 2024 CSV, `SAASBO-cMOO` NUTS, and engineering simulator unit tests, regenerate all 4 publication-grade vector figures directly from the SHA-256-verified 20-seed JSONL/CSV archives, and compile both PDFs:
+The corrected worker receives `--manifest`, `--start`, `--end`, `--workers`, `--out-dir` and `--shard-tag`; it has no `--shard-id` argument. For example, a scheduler task command has the form:
 
 ```bash
-python run_replication.py --fast
+python -u -m cluster.shard_worker \
+  --manifest /absolute/path/to/frozen_revision_manifest.json \
+  --start 0 --end 8 --workers 8 \
+  --out-dir /absolute/path/to/new_revision_shards \
+  --shard-tag shard_00000_00008
 ```
 
-## 3. Full From-Scratch Experimental Reproduction (6,320 Paired 20-Seed Runs + 80 Phase 0 Runs)
+The dispatcher assigns disjoint manifest slices and unique shard tags. Each shard retains started, completed and failed item records. Corrupt, duplicate or conflicting records stop recovery; interrupted or failed items are not automatically re-evaluated. Already completed child results can be collected after a parent interruption without repeating simulation. Fit-failure response arrays stay on the server. New random streams are not substituted for failures.
+
+The collector checks identities, missing/duplicate records and actual optimization/OOS costs before writing `MERGE_SUMMARY.json`. The corrected publication panel contains 6,320 records, including explicitly identified reused and derived records; that count is not a count of newly simulated runs. Its source directories are directly below the new merged root:
+
+```text
+MERGE_SUMMARY.json
+results_phase4_20seeds/
+results_ablations_sensitivity_20seeds/
+results_ed24_v23_20seeds/
+results_microgrid24_caiso2024_20seeds/
+```
+
+A complete panel is required before the current four-figure build. The receipt distinguishes new evaluations from reused and derived records. The original `MERGE_AUDIT_CERTIFICATE_20SEEDS.json` belongs to the original study and cannot certify the corrected results.
+
+## Code verification
+
+Submit the revision's targeted tests through Scheduleurm using the revision execution plan. The deterministic UK, output-scale, ED event-order and shard-persistence tests address the identified failures. Some older tests execute optimization or Monte Carlo calculations; they are server computations, not part of the archive-only rebuild below. A successful test run does not by itself establish comparative experimental performance.
+
+## Rebuilding figures and PDFs from the corrected merge
+
+Run these commands within the revision source directory on the analysis server as Scheduleurm task commands. Replace the example absolute paths with the frozen execution paths:
 
 ```bash
-# (0) Real Full-Year 2024 CAISO Hourly Dataset (366 days = 8,784 hours; already archived & SHA-256 verified)
-python -m data.download_caiso_2024
+python -m paper.generate_figures \
+  --results-root /absolute/path/to/new_corrected_merge \
+  --out-dir /absolute/path/to/new_revision_paper/figures
 
-# (1) Phase 0: Errata-Fixed Tan GPR-KG + VEPM (10 seeds, 111 evals, 80 runs)
-python -m phase0_tan_errata.run_phase0_repro
-
-# (2) Ultra-High-Parallel 20-Seed Cluster Manifest Generation (192 shards = 6,320 runs across 3 waves):
-#     - Wave 1: ED-Staff-24 (480 + 80 gamma) + Microgrid-BESS-24 CAISO 2024 (480) + Ablations/Sens (480) = 1,520 runs
-#     - Wave 2: All 10 Synthetic Benchmarks x 8 Methods x 20 Seeds at N in {300, 500} = 3,200 runs
-#     - Wave 3: All 10 Synthetic Benchmarks x 8 Methods x 20 Seeds at N = 800 = 1,600 runs
-python -m cluster.build_p1_manifests --out-dir cluster/manifests_p1_20seeds
-
-# Execute any shard independently with isolated outputs:
-python -m cluster.shard_worker --manifest cluster/manifests_p1_20seeds/wave1_eng_and_abl.json --shard-id 0 --out-dir results_shards
-
-# Verify zero missing/duplicate/orphan/corrupt records, 160/160 cross-table identity, and emit SHA-256 certificate:
-python -m cluster.verify_and_merge_shards --manifest-dir cluster/manifests_p1_20seeds --shards-dir results_shards --out-dir merged_verified
-
-# (3) Regenerate Figures 1-4 & Compile Manuscript (27 pp.) + Electronic Companion (13 pp.) PDFs
-python -m paper.generate_figures
-cd paper && pdflatex S_HetMOO_Operations_Research_Manuscript.tex && pdflatex S_HetMOO_Operations_Research_Manuscript.tex
-cd paper && pdflatex S_HetMOO_Electronic_Companion.tex && pdflatex S_HetMOO_Electronic_Companion.tex
+python run_replication.py \
+  --results-root /absolute/path/to/new_corrected_merge \
+  --out-dir /absolute/path/to/new_revision_paper
 ```
 
-## 4. SHA-256 Verified 20-Seed Archives & Cluster Bundle
+Both commands require a complete `MERGE_SUMMARY.json` for the 6,320-record corrected panel. There is no fallback to development or historical results. Without `--out-dir`, figure output is `paper/revision_20261123/figures/`, and the combined build writes PDFs to `paper/revision_20261123/`. Historical `paper/figures/` and PDFs are preserved.
 
-- Audited merge certificate: `cluster/MERGE_AUDIT_CERTIFICATE_20SEEDS.json` (`6,320/6,320` verified, `160/160` exact cross-table identity).
-- Archived 2024 CAISO CSV & provenance: `data/caiso_2024/caiso_2024_hourly_sp15.csv` & `PROVENANCE_AND_CHECKSUMS.json`.
-- Self-contained Linux cluster bundle: `cluster/s_hetmoo_2026_cluster_bundle.tar.gz` (see `cluster/README_CLUSTER.md`).
+`run_replication.py` regenerates four PDF/PNG figures and, when requested, compiles the current manuscript and electronic companion with `pdflatex`. It reports actual steps in `rebuild_status.json`, checks that both PDFs exist and that cross-references resolve, and reports a failed build when a requested dependency or step fails. Use `--skip-pdf` for an explicit figure-only build. The former unused `--fast` argument has been removed.
+
+This rebuild consumes existing merged tables: it does not run experiments, unit tests or the statistical table generators, and it does not independently certify the manuscript's numerical statements. Statistical tables are produced by the server-side collector/analysis stage. After compilation, inspect the PDFs visually and reconcile the text and tables with the completed analysis before publication.
+
+## Interpretation and retained evidence
+
+The engineering primary HV and recommendation-risk metrics use the physical 5% threshold. The existing 6.5% tolerance metrics remain sensitivity analyses. Mean run-maximum violation probability and worst run-maximum violation probability are separate quantities; the fraction of infeasible recommended designs is not a probability to compare to the physical 5% threshold. Each engineering design has 1,000 independent OOS response evaluations, accounted for separately from optimization. CAISO scenarios resample held-out days with the stated additional simulation randomness; they are not 1,000 distinct historical days.
+
+Plots retain R1 as an implementable strategy, disclose the adapted baseline names and include unfavorable results. Fixed victory annotations, cropped data-dependent performance axes and claims of causal isolation from multi-component contrasts have been removed. Figure 4 shows strict-threshold feasible HV, the infeasible-recommendation fraction and design-level violation probabilities in separate panels.
+
+Only compact final summaries, figures, PDFs and build/merge receipts are brought back to the local project. Raw responses, checkpoints and full result trees remain on the servers.

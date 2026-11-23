@@ -117,6 +117,7 @@ def _run_one(job: Tuple[int, str, int, int]) -> Dict[str, Any]:
 
     rec_x = np.unique(res.recommended_x, axis=0)
     # Paired CRN 200-day OOS validation (exact same OOS seed for all methods on this replication seed!)
+    oos_started = time.perf_counter()
     f12_oos, viol_oos, q95_oos = prob.evaluate_oos(rec_x, n_oos=n_oos, seed=880000 + seed)
     # Two transparent feasibility bars: strict (viol <= 0.05) and binomial-SE-tolerant (viol <= 0.065)
     feas_strict = viol_oos <= prob.alpha + 1e-9
@@ -139,6 +140,13 @@ def _run_one(job: Tuple[int, str, int, int]) -> Dict[str, Any]:
         "method": method,
         "seed": seed,
         "n_oos": n_oos,
+        "oos_evals": int(n_oos * len(rec_x)),
+        "total_physical_evals": int(res.total_evals + n_oos * len(rec_x)),
+        "oos_wall_sec": round(time.perf_counter() - oos_started, 4),
+        "recommended_x": rec_x.tolist(),
+        "oos_f12": f12_oos.tolist(),
+        "oos_viol_probs": viol_oos.tolist(),
+        "all_rec_feasible_strict": bool(np.all(feas_strict)),
         "total_evals": res.total_evals,
         "n_rec": int(len(rec_x)),
         "n_feas_tol": int(np.sum(feas_tol)),
@@ -174,6 +182,7 @@ def summarize_jsonl(jsonl_path: Path, out_dir: Path) -> None:
         hv_t = np.array([x["oos_hv_tol"] for x in items])
         hv_s = np.array([x["oos_hv_strict"] for x in items])
         cvr_t = np.array([x["oos_cvr_tol"] for x in items])
+        cvr_s = np.array([x["oos_cvr_strict"] for x in items])
         mviol = np.array([x["oos_mean_viol"] for x in items])
         maxv = np.array([x["oos_max_viol"] for x in items])
         wall = np.array([x["wall_time_sec"] for x in items])
@@ -187,9 +196,15 @@ def summarize_jsonl(jsonl_path: Path, out_dir: Path) -> None:
                 "oos_hv_tol_mean": round(float(np.mean(hv_t)), 4),
                 "oos_hv_tol_std": round(float(np.std(hv_t, ddof=1)) if len(items) > 1 else 0.0, 4),
                 "oos_hv_strict_mean": round(float(np.mean(hv_s)), 4),
+                "oos_hv_strict_std": round(float(np.std(hv_s, ddof=1)) if len(items)>1 else 0.0, 6),
+                "oos_cvr_strict_mean": round(float(np.mean(cvr_s)), 4),
+                "all_rec_feasible_strict_rate": float(np.mean([x["n_feas_strict"] == x["n_rec"] for x in items])),
+                "n_rec_mean": float(np.mean([x["n_rec"] for x in items])),
+                "oos_evals_mean": float(np.mean([x["n_oos"] * x["n_rec"] for x in items])),
                 "oos_cvr_tol_mean": round(float(np.mean(cvr_t)), 4),
                 "oos_mean_viol": round(float(np.mean(mviol)), 4),
-                "oos_max_viol": round(float(np.mean(maxv)), 4),
+                "mean_run_max_viol_prob": round(float(np.mean(maxv)), 4),
+                "worst_run_max_viol_prob": round(float(np.max(maxv)), 4),
                 "cal_q_mean": round(float(np.mean(qs)), 3) if qs else "",
                 "rho3_mean": round(float(np.mean(rhos)), 3) if rhos else "",
                 "wall_sec": round(float(np.mean(wall)), 2),
@@ -207,13 +222,13 @@ def summarize_jsonl(jsonl_path: Path, out_dir: Path) -> None:
     budgets = sorted({int(r["budget"]) for r in recs})
     for anchor in ["S-HetMOO", "S-HetMOO-Safe"]:
         for b in budgets:
-            base = {int(r["seed"]): r["oos_hv_tol"] for r in grouped.get((b, anchor), [])}
+            base = {int(r["seed"]): r["oos_hv_strict"] for r in grouped.get((b, anchor), [])}
             if len(base) < 5:
                 continue
             raw_p, meta = [], []
             present_methods = sorted({r["method"] for r in recs if int(r["budget"]) == b and r["method"] != anchor})
             for m in present_methods:
-                other = {int(r["seed"]): r["oos_hv_tol"] for r in grouped.get((b, m), [])}
+                other = {int(r["seed"]): r["oos_hv_strict"] for r in grouped.get((b, m), [])}
                 common = sorted(set(base.keys()) & set(other.keys()))
                 if len(common) < 5:
                     continue
@@ -229,6 +244,7 @@ def summarize_jsonl(jsonl_path: Path, out_dir: Path) -> None:
             for mt, ap in zip(meta, adj_p):
                 tests.append(
                     {
+                        "endpoint": "oos_hv_strict",
                         "anchor": mt[0],
                         "budget": mt[1],
                         "vs_method": mt[2],

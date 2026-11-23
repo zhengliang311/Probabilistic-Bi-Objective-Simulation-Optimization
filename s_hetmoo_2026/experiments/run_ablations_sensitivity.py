@@ -85,9 +85,9 @@ def _run_one(job: Tuple[str, str, str, int, int, Dict[str, Any]]) -> Dict[str, A
         igd = float("inf")
 
     # Independent probe set log-variance RMSE
-    rng_p = np.random.default_rng(99999)
+    rng_p = np.random.default_rng(999999)
     X_probe = np.column_stack(
-        [rng_p.integers(prob.x_lower[j], prob.x_upper[j] + 1, size=500) for j in range(prob.dim)]
+        [rng_p.integers(prob.x_lower[j], prob.x_upper[j] + 1, size=1000) for j in range(prob.dim)]
     )
     true_eta3 = np.log(np.maximum(prob.true_stds(X_probe)[:, 2] ** 2, 1e-12))
     pred_eta, _ = res.surrogate.predict_log_var(X_probe)
@@ -99,6 +99,9 @@ def _run_one(job: Tuple[str, str, str, int, int, Dict[str, Any]]) -> Dict[str, A
         "variant": variant_name,
         "budget": budget,
         "seed": seed,
+        "total_evals": int(res.total_evals),
+        "n_rec": int(len(rec_x)),
+        "n_feas": int(np.sum(feas)),
         "hv_ratio": round(float(hv_ratio), 6),
         "igd": round(float(igd), 6) if np.isfinite(igd) else None,
         "cvr": round(float(cvr), 6),

@@ -47,6 +47,31 @@ _HOURLY_WAGE = np.array([
 ], dtype=float)
 
 
+def fcfs_service_starts(staffing: np.ndarray, arrivals: np.ndarray,
+                        durations: np.ndarray) -> np.ndarray:
+    """FCFS starts for ordered arrivals and cyclic hourly capacity.
+
+    The clock never moves backwards. At a shift decrease, ongoing services finish
+    normally; no new service starts until occupancy is below the new capacity.
+    Processing arrivals in order represents the FCFS queue without reordering it.
+    """
+    busy_ends: list[float] = []
+    starts = np.empty(len(arrivals), dtype=float)
+    clock = float(arrivals[0]) if len(arrivals) else 0.0
+    for i, (arrival, duration) in enumerate(zip(arrivals, durations)):
+        clock = max(clock, float(arrival))
+        while True:
+            while busy_ends and busy_ends[0] <= clock:
+                heapq.heappop(busy_ends)
+            capacity = int(staffing[int(np.floor(clock)) % 24])
+            if len(busy_ends) < capacity:
+                break
+            clock = min(busy_ends[0], float(np.floor(clock) + 1.0))
+        starts[i] = clock
+        heapq.heappush(busy_ends, clock + float(duration))
+    return starts
+
+
 def simulate_ed_day(
     staffing: np.ndarray,
     rng: np.random.Generator,
@@ -56,7 +81,7 @@ def simulate_ed_day(
 ) -> Tuple[float, float, float]:
     """Run one 24-hour discrete-event simulation of the non-stationary M_t/G/s_t ED queue.
 
-    Uses a 4-hour warm-up (hours 20..23 of prior day) for cyclic steady state, then tracks
+    Uses a finite 4-hour warm-up (hours 20..23 of prior day), then tracks
     the exact fixed 24-hour arrival cohort (no selection bias: all arrivals during [0, 24)
     are served to completion!).
 
@@ -85,34 +110,10 @@ def simulate_ed_day(
     mu_s = float(np.log(mean_service_hr) - 0.5 * sig_s ** 2)
     serv = rng.lognormal(mean=mu_s, sigma=sig_s, size=len(arr))
 
-    # Exact event-driven multi-server M_t/G/s_t simulation with time-varying capacity s[h % 24]
-    # and exhausting-server shift drops + exact shift-increase wakeup at integer hour boundaries.
-    busy_ends: list[float] = []
-    cohort_waits: list[float] = []
-
-    for t_arr, dur in zip(arr, serv):
-        t_cur = float(t_arr)
-        while True:
-            # Release all servers that completed service by t_cur
-            while busy_ends and busy_ends[0] <= t_cur:
-                heapq.heappop(busy_ends)
-
-            h_now = int(np.floor(t_cur)) % 24
-            cap = int(s[h_now])
-            if len(busy_ends) < cap:
-                t_start = t_cur
-                break
-
-            # Advance to the earliest event that can open capacity:
-            # either the next server completion OR the next integer hour boundary (shift increase)
-            t_next_hr = float(np.floor(t_cur) + 1.0)
-            t_cur = busy_ends[0] if busy_ends[0] <= t_next_hr else t_next_hr
-
-        heapq.heappush(busy_ends, t_start + float(dur))
-        if t_arr >= 0.0:
-            cohort_waits.append(t_start - float(t_arr))
-
-    waits = np.asarray(cohort_waits, dtype=float) if cohort_waits else np.zeros(1)
+    starts = fcfs_service_starts(s, arr, serv)
+    waits = (starts - arr)[arr >= 0.0]
+    if not len(waits):
+        waits = np.zeros(1)
     mean_wait = float(np.mean(waits))
     p90_wait = float(np.quantile(waits, 0.90))
 

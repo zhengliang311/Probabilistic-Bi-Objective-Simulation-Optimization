@@ -1,3 +1,17 @@
+# 当前入口：审阅后正确性修订（2026-11-23）
+
+原始提交 `18e9e2e` 和所有原结果目录保留不动。当前修订分支为 `codex/shetmoo-correctness-20261123`。
+
+- [当前研究方案](Research_Plan_Revision_20261123.md)
+- [当前统一执行管线与状态](Unified_Pipeline_Revision_20261123.md)
+- [独立审阅报告](../reviews/review_18e9e2e_20261123/Review_18e9e2e_20261123.md)
+
+本轮修复通用克里金条件预测、基准输出尺度、急诊仿真时钟及理论适用范围。正式重跑清单含 4840 个运行；复用 1320 个未受影响旧记录，并从本轮主比较派生 160 个重复消融表行。44 项针对性回归及七节点环境核对已通过，正在推进正式实验派发。修复后的结果尚未完成，不沿用下方历史进度中的“全部完成”作为当前结论。
+
+---
+
+# 18e9e2e 历史入口（以下记录仅对应原提交）
+
 # S-HetMOO: Structured Heteroscedastic Multi-Objective Chance-Constrained Simulation Optimization
 
 > **Workspace Isolation Rule (Strict)**: All historical directories in the parent workspace (`Multiobj-KG_Tan/`, `OldVersion_Python/`, `Final_Submission/`, `Paper submission/`, `research_rebuild_20260908/`, etc.) are strictly **read-only / untouched**. All new research code, reproductions, benchmarks, experiments, and manuscript drafts live exclusively inside `s_hetmoo_2026/`.

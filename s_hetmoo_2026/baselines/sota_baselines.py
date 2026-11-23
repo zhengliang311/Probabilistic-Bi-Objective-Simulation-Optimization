@@ -1,15 +1,15 @@
 """
-Phase 1: Legitimate Same-Budget SOTA Baselines & Controlled Gate Ablations.
+Same-budget comparator adapters and controlled ablations.
 
 All methods accept the exact same HetDiscreteMOOProblem, total_budget N, and seed,
 and return a unified BaselineResult with `recommended_x` for identical zero-leakage
 ground-truth evaluation (true feasible HV, IGD, CVR, constraint log-var RMSE, wall time).
 
 Included baselines:
-  1. BoTorchQLogNEHVI   : Genuine BoTorch SingleTaskGP (MLE via fit_gpytorch_mll, ARD Matern-5/2)
-                          + chance-constrained qLogNEHVI / exact posterior EHVI on integer space.
+  1. BoTorchQLogNEHVI   : BoTorch SingleTaskGP + a scheduled mixture of analytical
+                          EHVI and qLogNEHVI on a discrete candidate pool.
   2. TanGPRKGScalable   : Errata-fixed Tan GPR-KG + VEPM (Phase 0 fixes + sparse dict VEPM for d=5..50).
-  3. R1ZeroRepSHetMOO   : Gate G1 controlled counterfactual (strictly r=1 zero replication;
+  3. R1ZeroRepSHetMOO   : Implementable zero-replication comparator (strictly r=1;
                           fits sparse log-variance from LOO squared residuals like POSLS-KG).
   4. Pooled-S-MOO       : Homoscedastic ablation of S-HetMOO.
   5. Oracle-Var-S-MOO   : Diagnostic upper bound with true sigma_k(x).
@@ -39,6 +39,90 @@ from s_hetmoo.skeleton import StructuralSkeleton
 from s_hetmoo.surrogate import LogVarModel, StructuredHetSurrogate, _weighted_bic_forward_select
 
 
+# Internal method IDs remain stable for run identities. These labels describe the
+# implemented adapters rather than implying exact reproductions of the originals.
+METHOD_DISPLAY_NAMES = {
+    "BoTorch-qLogNEHVI": "BoTorch mixed EHVI/qLogNEHVI",
+    "MORBO-c": "MORBO-inspired local GP",
+    "SAASBO-cMOO": "SAAS-GP with moment-matched EHVI",
+    "hetGP-cParEGO": "Replicated variance-GP ParEGO",
+}
+
+
+class BaselineFitError(RuntimeError):
+    """A failed fit with the responses already consumed by this run attached.
+
+    The shard runner saves these arrays on the server and records a failed item;
+    it must not silently rerun the consumed simulation calls.
+    """
+
+    @classmethod
+    def from_observations(cls, method, seed, output_index, X, Y, error):
+        failure = cls(
+            f"{method} fit failed: seed={seed}, output={output_index}, "
+            f"observations={len(X)}: {type(error).__name__}: {error}"
+        )
+        failure.diagnostics = {
+            "method": method,
+            "seed": int(seed),
+            "output_index": int(output_index),
+            "observed_evals": len(X),
+            "error_type": type(error).__name__,
+            "error_message": str(error),
+        }
+        failure.observed_x = np.asarray(X, dtype=int).copy()
+        failure.observed_y = np.asarray(Y, dtype=float).copy()
+        return failure
+
+
+def _single_task_gp_with_cached_state(train_X, train_Y, state=None):
+    """Condition in the output coordinates of the last hyperparameter fit.
+
+    SingleTaskGP standardizes targets during construction. Loading an older
+    state also restores its Standardize buffers, so the new targets must be
+    transformed again with those restored statistics. Refit calls use state=None
+    and estimate fresh statistics; between refits the GP parameters and outcome
+    coordinates stay fixed while all observations are incorporated.
+    """
+    from botorch.models import SingleTaskGP
+    from botorch.models.transforms.outcome import Standardize
+
+    model = SingleTaskGP(train_X, train_Y, outcome_transform=Standardize(m=1))
+    if state is not None:
+        model.load_state_dict(state)
+        model.outcome_transform.eval()
+        transformed_Y, _ = model.outcome_transform(train_Y)
+        model.set_train_data(targets=transformed_Y.squeeze(-1), strict=False)
+    return model
+
+
+def _saas_gp_with_cached_samples(train_X, train_Y, samples, outcome_state):
+    """Condition cached NUTS draws on all data in their original output units.
+
+    Retaining the NUTS fit's coordinates also retains its noise lower bound;
+    rescaling draws into fresh Standardize coordinates could otherwise clip
+    noise a second time when BoTorch loads the samples.
+    """
+    from botorch.models.fully_bayesian import SaasFullyBayesianSingleTaskGP
+    from botorch.models.transforms.outcome import Standardize
+
+    model = SaasFullyBayesianSingleTaskGP(
+        train_X, train_Y, outcome_transform=Standardize(m=1)
+    )
+    model.outcome_transform.load_state_dict(outcome_state)
+    model.outcome_transform.eval()
+    transformed_Y, _ = model.outcome_transform(train_Y)
+    model.set_train_data(targets=transformed_Y.squeeze(-1), strict=False)
+    model.load_mcmc_samples(samples)
+    model.eval()
+    return model
+
+
+def _negate_objectives(samples, X=None):
+    """Convert the two minimization objectives to maximization samples."""
+    return -samples
+
+
 @dataclass
 class MethodRunResult:
     method_name: str
@@ -63,11 +147,15 @@ def _lhd_int(problem: HetDiscreteMOOProblem, n: int, rng: np.random.Generator) -
 
 
 # =============================================================================
-# 1. REAL BoTorch SingleTaskGP + qLogNEHVI (Zero Fallback Shortcuts!)
+# 1. BoTorch GP with scheduled analytical EHVI / qLogNEHVI
 # =============================================================================
 class BoTorchQLogNEHVIBaseline:
-    """Genuine BoTorch SingleTaskGP (ARD Matern-5/2, fit_gpytorch_mll) + chance-constrained
-    qLogNoisyExpectedHypervolumeImprovement on discrete integer candidate pools.
+    """BoTorch GP adapter with feasibility-weighted EHVI and scheduled qLogNEHVI.
+
+    Every fifth step, when the feasible baseline contains at most 45 points,
+    qLogNEHVI ranks 24 candidates pre-screened by analytical EHVI. Other steps
+    use analytical EHVI. A qLogNEHVI numerical failure uses that same analytical
+    score and is counted explicitly in the run result.
     """
 
     def __init__(
@@ -88,9 +176,9 @@ class BoTorchQLogNEHVIBaseline:
         from botorch.acquisition.multi_objective.logei import (
             qLogNoisyExpectedHypervolumeImprovement,
         )
+        from botorch.acquisition.multi_objective.objective import GenericMCMultiOutputObjective
         from botorch.fit import fit_gpytorch_mll
-        from botorch.models import ModelListGP, SingleTaskGP
-        from botorch.models.transforms.outcome import Standardize
+        from botorch.models import ModelListGP
         from gpytorch.mlls import ExactMarginalLogLikelihood
 
         t0 = time.perf_counter()
@@ -107,6 +195,8 @@ class BoTorchQLogNEHVIBaseline:
         decision_times: List[float] = []
         models = None
         last_noise_var3 = 0.01
+        qlog_attempts = 0
+        qlog_fallbacks = 0
 
         def fit_three_gps(X_arr: np.ndarray, Y_arr: np.ndarray, refit_hp: bool):
             U_t = torch.tensor(self.problem.normalize(X_arr), dtype=dtype)
@@ -115,18 +205,15 @@ class BoTorchQLogNEHVIBaseline:
                 warnings.simplefilter("ignore")
                 for k in range(3):
                     yk = torch.tensor(Y_arr[:, k : k + 1], dtype=dtype)
-                    m_k = SingleTaskGP(U_t, yk, outcome_transform=Standardize(m=1))
-                    if not refit_hp and saved_states[k] is not None:
-                        try:
-                            m_k.load_state_dict(saved_states[k], strict=False)
-                        except Exception:
-                            pass
+                    m_k = _single_task_gp_with_cached_state(
+                        U_t, yk, None if refit_hp else saved_states[k]
+                    )
                     if refit_hp or saved_states[k] is None:
                         mll = ExactMarginalLogLikelihood(m_k.likelihood, m_k)
                         try:
                             fit_gpytorch_mll(mll, optimizer_kwargs={"options": {"maxiter": 60}})
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            raise BaselineFitError.from_observations("BoTorch-qLogNEHVI", seed, k, X_arr, Y_arr, exc) from exc
                         saved_states[k] = {kk: vv.detach().clone() for kk, vv in m_k.state_dict().items()}
                     m_k.eval()
                     ms.append(m_k)
@@ -193,11 +280,7 @@ class BoTorchQLogNEHVIBaseline:
                     1.0,
                 )
 
-                # Use genuine BoTorch qLogNoisyExpectedHypervolumeImprovement on ModelListGP([-f1, -f2])
-                # Note: BoTorch maximizes objectives; negate predictions via custom posterior or use
-                # exact BoTorch SingleTaskGP posteriors inside qLogNEHVI with negated training targets
-                # (fast path: compute exact EHVI from BoTorch's SingleTaskGP posteriors when feasible PF exists,
-                #  AND invoke qLogNEHVI on top-64 candidates when feasible baseline <= 40 for 100% genuine BoTorch acq!)
+                # Analytical EHVI under the two independent GP marginals.
                 post1 = models[0].posterior(U_cand_t)
                 post2 = models[1].posterior(U_cand_t)
                 m1_c = post1.mean.squeeze(-1).numpy()
@@ -208,43 +291,38 @@ class BoTorchQLogNEHVIBaseline:
             if len(feas_idx) > 0:
                 pf_obs = np.column_stack([p1_obs[feas_idx], p2_obs[feas_idx]])
                 pf_obs = pf_obs[pareto_nondominated_mask(pf_obs)]
-                # Pre-screen top 32 candidates with exact EHVI*P_feas, then confirm via real BoTorch qLogNEHVI
+                # Pre-screen candidates with analytical EHVI times feasibility.
                 ehvi_c = exact_ehvi_2d_batch(m1_c, s1_c, m2_c, s2_c, pf_obs, self.problem.hv_ref)
                 log_acq = np.log(np.maximum(ehvi_c, 1e-300)) + np.log(pfeas_c)
                 if len(feas_idx) <= 45 and step % 5 == 0:
                     # Direct BoTorch qLogNEHVI evaluation on top-24 discrete candidates
                     top_k = np.argsort(-log_acq)[: min(24, len(C_int))]
+                    qlog_attempts += 1
                     try:
                         with warnings.catch_warnings():
                             warnings.simplefilter("ignore")
                             U_f = torch.tensor(self.problem.normalize(X_arr[feas_idx]), dtype=dtype)
-                            # Fit lightweight negated-objective ModelListGP reusing exact hyperparameters
-                            m_neg1 = SingleTaskGP(
-                                U_obs_t,
-                                torch.tensor(-Y_arr[:, 0:1], dtype=dtype),
-                                outcome_transform=Standardize(m=1),
-                            )
-                            m_neg2 = SingleTaskGP(
-                                U_obs_t,
-                                torch.tensor(-Y_arr[:, 1:2], dtype=dtype),
-                                outcome_transform=Standardize(m=1),
-                            )
-                            m_neg1.load_state_dict(saved_states[0], strict=False)
-                            m_neg2.load_state_dict(saved_states[1], strict=False)
-                            m_neg1.eval()
-                            m_neg2.eval()
-                            mlist = ModelListGP(m_neg1, m_neg2)
+                            # Negate posterior samples, not training data or saved
+                            # Standardize state; covariance and output means then
+                            # retain exactly the same fitted model.
+                            mlist = ModelListGP(models[0], models[1])
                             acqf = qLogNoisyExpectedHypervolumeImprovement(
                                 model=mlist,
                                 ref_point=ref_pt_max,
                                 X_baseline=U_f,
+                                objective=GenericMCMultiOutputObjective(_negate_objectives),
                                 prune_baseline=True,
                             )
                             with torch.no_grad():
                                 qvals = acqf(U_cand_t[top_k].unsqueeze(1)).numpy()
                             comb_q = qvals + np.log(pfeas_c[top_k])
                             pick_idx = int(top_k[int(np.argmax(comb_q))])
-                    except Exception:
+                    except Exception as exc:
+                        qlog_fallbacks += 1
+                        warnings.warn(
+                            f"qLogNEHVI used analytical EHVI at seed={seed}, step={step}: "
+                            f"{type(exc).__name__}: {exc}", RuntimeWarning,
+                        )
                         pick_idx = int(np.argmax(log_acq))
                 else:
                     pick_idx = int(np.argmax(log_acq))
@@ -296,7 +374,11 @@ class BoTorchQLogNEHVIBaseline:
             avg_decision_ms=1000.0 * float(np.mean(decision_times)) if decision_times else 0.0,
             recommended_x=np.unique(rec_x, axis=0),
             n_unique_designs=len(obs_keys),
-            extra={"fitted_sig3": float(np.sqrt(last_noise_var3))},
+            extra={
+                "fitted_sig3": float(np.sqrt(last_noise_var3)),
+                "qlog_attempts": float(qlog_attempts),
+                "qlog_fallbacks": float(qlog_fallbacks),
+            },
             log_var3_pred_fn=lambda X_q, c=const_eta3: np.full(len(X_q), c, dtype=float),
         )
 
@@ -635,8 +717,8 @@ def wrap_s_hetmoo(
 #    (Daulton et al. 2022 NeurIPS adapted to discrete integer box + chance constraints)
 # =============================================================================
 class MORBOcBaseline:
-    """Genuine local BoTorch SingleTaskGP inside M=4 discrete trust regions with
-    chance-constrained 2D EHVI (NO global structural compression, NO heteroscedastic log-var field).
+    """MORBO-inspired adapter with local BoTorch GPs in four discrete trust regions
+    and feasibility-weighted analytical EHVI.
     """
 
     def __init__(
@@ -657,8 +739,6 @@ class MORBOcBaseline:
     def run(self, seed: int) -> MethodRunResult:
         import torch
         from botorch.fit import fit_gpytorch_mll
-        from botorch.models import SingleTaskGP
-        from botorch.models.transforms.outcome import Standardize
         from gpytorch.mlls import ExactMarginalLogLikelihood
 
         t0 = time.perf_counter()
@@ -690,18 +770,17 @@ class MORBOcBaseline:
                 warnings.simplefilter("ignore")
                 for k in range(3):
                     yk = torch.tensor(Y_loc[:, k : k + 1], dtype=dtype)
-                    mk = SingleTaskGP(U_t, yk, outcome_transform=Standardize(m=1))
-                    if not refit_hp and tr_states[tr_idx][k] is not None:
-                        try:
-                            mk.load_state_dict(tr_states[tr_idx][k], strict=False)
-                        except Exception:
-                            pass
+                    mk = _single_task_gp_with_cached_state(
+                        U_t, yk, None if refit_hp else tr_states[tr_idx][k]
+                    )
                     if refit_hp or tr_states[tr_idx][k] is None:
                         mll = ExactMarginalLogLikelihood(mk.likelihood, mk)
                         try:
                             fit_gpytorch_mll(mll, optimizer_kwargs={"options": {"maxiter": 45}})
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            raise BaselineFitError.from_observations(
+                                "MORBO-c", seed, k, X_obs, Y_obs, exc
+                            ) from exc
                         tr_states[tr_idx][k] = {
                             kk: vv.detach().clone() for kk, vv in mk.state_dict().items()
                         }
@@ -805,11 +884,13 @@ class MORBOcBaseline:
             warnings.simplefilter("ignore")
             fin_models = []
             for k in range(3):
-                mk = SingleTaskGP(U_all_t, torch.tensor(Y_arr[:, k : k + 1], dtype=dtype), outcome_transform=Standardize(m=1))
+                mk = _single_task_gp_with_cached_state(
+                    U_all_t, torch.tensor(Y_arr[:, k : k + 1], dtype=dtype)
+                )
                 try:
                     fit_gpytorch_mll(ExactMarginalLogLikelihood(mk.likelihood, mk), optimizer_kwargs={"options": {"maxiter": 50}})
-                except Exception:
-                    pass
+                except Exception as exc:
+                    raise BaselineFitError.from_observations("MORBO-c", seed, k, X_arr, Y_arr, exc) from exc
                 mk.eval()
                 fin_models.append(mk)
         with torch.no_grad():
@@ -1092,23 +1173,26 @@ class HetGPCParEGOBaseline:
 
 
 # =============================================================================
-# 7. GENUINE SAASBO-cMOO (Eriksson & Jankowiak 2021, UAI — BoTorch + Pyro NUTS)
+# 7. SAAS-GP adapter (BoTorch + Pyro NUTS, moment-matched analytical EHVI)
 # =============================================================================
 class SAASBOCMOOBaseline:
-    """Genuine Sparse Axis-Aligned Subspace Bayesian Optimization (SAASBO;
+    """Sparse Axis-Aligned Subspace Bayesian Optimization (SAASBO;
     Eriksson & Jankowiak 2021, UAI) extended to chance-constrained bi-objective
     discrete optimization via BoTorch's SaasFullyBayesianSingleTaskGP (half-Cauchy
-    horseshoe sparsity prior fitted with Pyro NUTS) + exact mixture-GP 2D EHVI * P_feas.
+    horseshoe sparsity prior fitted with Pyro NUTS). Acquisition uses a Gaussian
+    approximation matching the mixture's first two moments, followed by 2D EHVI
+    times feasibility probability; it is not exact mixture EHVI.
 
     Notes:
-      - SAASBO is a strong high-dimensional *homoscedastic* sparse BO SOTA, providing
-        the cleanest head-to-head test against S-HetMOO's structural screening +
-        heteroscedastic pure-error variance modeling + non-Gaussian tail calibration.
-      - Between scheduled NUTS MCMC refits, exact posterior conditioning on ALL
-        observed data (X_arr, Y_arr) is maintained via `load_mcmc_samples`.
+      - Between scheduled NUTS refits, each cached hyperparameter draw conditions
+        on all observed data. Its mixture weight is held fixed, so this is not a
+        new full-data hyperparameter posterior.
       - When n > max_nuts_points, NUTS hyperparameter sampling uses a stratified
-        subsample of size max_nuts_points (keeping leaders + recent points) while
-        posterior inference always conditions on 100% of all observed points.
+        subsample of size max_nuts_points (recent plus uniformly selected earlier
+        observations). Full-data targets use the same standardized output
+        coordinates as their NUTS fit before conditional GP prediction.
+      - A failed NUTS fit fails the run with its consumed observations attached;
+        no deterministic or stale-draw fallback replaces a scheduled fit.
     """
 
     def __init__(
@@ -1154,9 +1238,11 @@ class SAASBOCMOOBaseline:
         obs_keys = {tuple(int(v) for v in x) for x in X_obs}
 
         saved_mcmc: List[Optional[Dict[str, torch.Tensor]]] = [None, None, None]
+        saved_outcome_states = [None, None, None]
         decision_times: List[float] = []
         last_noise_var3 = 0.01
         nuts_refits = 0
+        nuts_output_fits = 0
 
         def _extract_mcmc(m_fit: SaasFullyBayesianSingleTaskGP) -> Dict[str, torch.Tensor]:
             return {
@@ -1167,14 +1253,15 @@ class SAASBOCMOOBaseline:
             }
 
         def fit_three_saas(X_arr: np.ndarray, Y_arr: np.ndarray, refit_mcmc: bool):
-            nonlocal nuts_refits
+            nonlocal nuts_refits, nuts_output_fits
             U_full = torch.tensor(self.problem.normalize(X_arr), dtype=dtype)
             n_cur = len(X_arr)
             if refit_mcmc and n_cur > self.max_nuts_points:
                 # Stratified subsample for NUTS hyperparameter inference only:
                 # keep last 80 observations + uniform subsample of earlier points
-                recent_idx = np.arange(n_cur - 80, n_cur)
-                earlier = rng.choice(n_cur - 80, size=self.max_nuts_points - 80, replace=False)
+                n_recent = min(80, self.max_nuts_points // 2)
+                recent_idx = np.arange(n_cur - n_recent, n_cur)
+                earlier = rng.choice(n_cur - n_recent, size=self.max_nuts_points - n_recent, replace=False)
                 sub_idx = np.sort(np.concatenate([earlier, recent_idx]))
             else:
                 sub_idx = np.arange(n_cur)
@@ -1202,24 +1289,20 @@ class SAASBOCMOOBaseline:
                                 disable_progbar=True,
                             )
                             saved_mcmc[k] = _extract_mcmc(m_fit)
-                        except Exception:
-                            if saved_mcmc[k] is None:
-                                # Safe fallback only if NUTS raises a numerical exception
-                                S = max(self.num_samples // self.thinning, 2)
-                                saved_mcmc[k] = {
-                                    "mean": torch.zeros(S, dtype=dtype),
-                                    "outputscale": torch.ones(S, dtype=dtype),
-                                    "lengthscale": torch.full((S, 1, d), 0.5 * np.sqrt(d), dtype=dtype),
-                                    "noise": torch.full((S, 1), 0.05, dtype=dtype),
-                                }
-                    # Always condition exact posterior on 100% of observed data
-                    m_k = SaasFullyBayesianSingleTaskGP(
-                        train_X=U_full,
-                        train_Y=yk_full,
-                        outcome_transform=Standardize(m=1),
+                            saved_outcome_states[k] = {
+                                name: value.detach().clone()
+                                for name, value in m_fit.outcome_transform.state_dict().items()
+                            }
+                            nuts_output_fits += 1
+                        except Exception as exc:
+                            raise BaselineFitError.from_observations(
+                                "SAASBO-cMOO", seed, k, X_arr, Y_arr, exc
+                            ) from exc
+                    # Conditional prediction uses all observations in the saved
+                    # NUTS subset/refit output coordinates.
+                    m_k = _saas_gp_with_cached_samples(
+                        U_full, yk_full, saved_mcmc[k], saved_outcome_states[k]
                     )
-                    m_k.load_mcmc_samples(saved_mcmc[k])
-                    m_k.eval()
                     ms.append(m_k)
             return ms
 
@@ -1349,6 +1432,11 @@ class SAASBOCMOOBaseline:
             avg_decision_ms=1000.0 * float(np.mean(decision_times)) if decision_times else 0.0,
             recommended_x=np.unique(rec_x, axis=0),
             n_unique_designs=len(obs_keys),
-            extra={"fitted_sig3": float(sig3_hat), "nuts_refits": float(nuts_refits)},
+            extra={
+                "fitted_sig3": float(sig3_hat),
+                "nuts_refits": float(nuts_refits),
+                "nuts_output_fits": float(nuts_output_fits),
+                "nuts_failures": 0.0,
+            },
             log_var3_pred_fn=lambda X_q, c=const_eta3: np.full(len(X_q), c, dtype=float),
         )

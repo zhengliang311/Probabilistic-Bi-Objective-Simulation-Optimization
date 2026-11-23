@@ -466,7 +466,8 @@ def select_next_explore_or_replicate(
                 if decision_stake <= 1e-8:
                     continue
 
-                # Exact Woodbury rank-1 variance reduction in constraint mean mu_3(x_i)
+                # Full UK rank-one reduction in constraint-mean variance, conditional
+                # on the current support, kernel, ridge and noise estimates.
                 dv_mu3 = surrogate.mean_models[2].rank1_replicate_var_reduction(
                     train_idx=int(i), sigma2_i=float(sig2_obs[i, 2]), n_i=int(n_obs[i])
                 )

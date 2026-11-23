@@ -3,18 +3,17 @@ Unit tests verifying mathematical correctness of all S-HetMOO primitives:
   1. Discrete Legendre/Hahn skeleton exact orthonormality (zero collinearity vs Tan's 0.968).
   2. Exact closed-form 2D box-decomposition EHVI vs 200,000-sample Monte Carlo.
   3. Exact 7-point Gauss-Hermite feasibility probability vs 200,000-sample Monte Carlo.
-  4. Exact O(1) Woodbury rank-1 replicate variance reduction vs brute-force Cholesky recomputation.
+  4. Full-UK LOO and rank-one refit regressions are in test_mean_gp_conditioning.py.
   5. Pure-error log-variance recovery on HD-Sparse-20 & homoscedastic null protection on Homo-Null-20.
 """
 
 import numpy as np
-from scipy.linalg import cho_factor, cho_solve
 
 from benchmarks.synthetic_suite import build_synthetic_suite
 from s_hetmoo.acquisition import exact_ehvi_2d_batch
 from s_hetmoo.optimizer import SHetMOOConfig, SHetMOOOptimizer
 from s_hetmoo.skeleton import StructuralSkeleton
-from s_hetmoo.surrogate import StructuredHetSurrogate, _matern52_kernel
+from s_hetmoo.surrogate import StructuredHetSurrogate
 
 
 def test_discrete_orthogonal_skeleton_orthonormality():
@@ -83,46 +82,6 @@ def test_gauss_hermite_pfeas_matches_monte_carlo():
         p_mc[i] = float(np.mean(m_draw + 1.6448536 * np.exp(0.5 * e_draw) <= tau))
 
     assert np.allclose(p_gh, p_mc, atol=4e-3)
-
-
-def test_woodbury_rank1_replicate_reduction_exact():
-    suite = build_synthetic_suite()
-    prob = suite["Het-RZDT1"]
-    skel = StructuralSkeleton(dim=prob.dim, x_lower=prob.x_lower, x_upper=prob.x_upper)
-    sur = StructuredHetSurrogate(skel, alpha=prob.alpha)
-    rng = np.random.default_rng(7)
-    anchors = skel.select_christoffel_anchors(15, rng)
-    for x in anchors:
-        for _ in range(3):
-            sur.add_observation(x, prob.simulate(x, rng))
-    sur.fit(rescreen=True)
-
-    mm = sur.mean_models[2]
-    i_test = 4
-    sig2_i = float(sur.predict_sigma2(sur._X_arr[i_test : i_test + 1])[0, 2])
-    n_i = int(sur._n_arr[i_test])
-
-    # O(1) Sherman-Morrison formula
-    dv_fast = mm.rank1_replicate_var_reduction(i_test, sig2_i, n_i)
-
-    # Brute-force recomputation of posterior variance at Z_train[i_test] before vs after n_i -> n_i + 1
-    m = len(mm.Z_train)
-    K_base = mm.tau2 * _matern52_kernel(mm.Z_train, mm.Z_train, mm.lengthscale)
-    d_old = mm.noise_diag.copy()
-    d_new = mm.noise_diag.copy()
-    d_old[i_test] = sig2_i / n_i
-    d_new[i_test] = sig2_i / (n_i + 1)
-
-    K1 = K_base + np.diag(d_old + 1e-6)
-    K2 = K_base + np.diag(d_new + 1e-6)
-    K1_inv = np.linalg.inv(K1)
-    K2_inv = np.linalg.inv(K2)
-    # Posterior variance of f(x_i) given noisy y: d - d^2 * (K^{-1})_{ii}
-    v1 = d_old[i_test] - (d_old[i_test] ** 2) * K1_inv[i_test, i_test]
-    v2 = d_new[i_test] - (d_new[i_test] ** 2) * K2_inv[i_test, i_test]
-    dv_exact = max(v1 - v2, 0.0)
-
-    assert np.isclose(dv_fast, dv_exact, rtol=1e-4, atol=1e-8)
 
 
 def test_smoke_s_hetmoo_hd_sparse_20_and_homo_null():

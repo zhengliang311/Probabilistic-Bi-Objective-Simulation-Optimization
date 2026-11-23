@@ -3,14 +3,14 @@ Module B/C: Structured Heteroscedastic Surrogate for S-HetMOO.
 
 Combines:
   1. Exact replicate-aggregated sufficient statistics (n_i, y_bar_i, sse_i) keyed by integer tuples.
-  2. Zero-mean-contamination pure-error log-variance sparse regression (on designs with n_i >= 2)
+  2. Pure-error log-variance sparse regression (on designs with n_i >= 2)
      with trigamma weighting, cross-output group importance, null-protected homoscedastic shrinkage,
      and Bayesian posterior epistemic variance v_{eta,k}(x).
   3. Inverse-variance weighted sparse orthogonal trunk (plus hierarchical pairwise interactions)
      coupled with a compressed active-subspace Matern-5/2 residual GP using exact Woodbury
      heteroscedastic aggregation (complexity O(m^3) over unique designs m <= N).
-  4. Exact LOO standardized residual tail calibration (shrinkage conformal quantile q_{1-alpha})
-     for non-Gaussian right-skewed constraint tails.
+  4. Fixed-model LOO standardized residuals for a gated, shrunk empirical tail quantile;
+     this is a working tail correction, not a conformal coverage guarantee.
 """
 
 from __future__ import annotations
@@ -26,6 +26,10 @@ from scipy.stats import f as f_dist
 from scipy.stats import norm
 
 from .skeleton import StructuralSkeleton
+
+
+_MEAN_NOISE_FLOOR = 1e-7
+_MEAN_GP_JITTER = 1e-6
 
 
 def _matern52_kernel(Z1: np.ndarray, Z2: np.ndarray, lengthscale: float) -> np.ndarray:
@@ -201,6 +205,17 @@ class MeanResidualGP:
     cho_K: Tuple[np.ndarray, bool]   # Cholesky factor of K_y = tau2 * R + diag(noise_diag)
     alpha_gp: np.ndarray             # K_y^{-1} (y_train - H_train @ beta)
     K_inv: np.ndarray                # explicit K_y^{-1} (m <= 400 -> fast Woodbury & LOO!)
+    residual_precision_diag: np.ndarray = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        # Integrating the ridge-regularized trend gives the residual precision
+        # Q = K^-1 - K^-1 H (H' K^-1 H + Lambda)^-1 H' K^-1.
+        # Cache its diagonal once per fit for O(1) replicate scoring.
+        Kinv_H = self.K_inv @ self.H_train
+        self.residual_precision_diag = np.maximum(
+            np.diag(self.K_inv) - np.sum((Kinv_H @ self.cov_beta) * Kinv_H, axis=1),
+            1e-12,
+        )
 
     def predict(
         self, H_test: np.ndarray, Z_test: np.ndarray
@@ -224,38 +239,36 @@ class MeanResidualGP:
         return mu, total_var
 
     def loo_residuals(self) -> Tuple[np.ndarray, np.ndarray]:
-        """Exact O(m^2) Leave-One-Out predictive residual and LOO predictive std at training designs.
-        Uses Dubrule's identity on residual r = y - H @ beta:
-          e_LOO_i = (K_inv @ r)_i / (K_inv)_{ii}
-          v_LOO_i = 1 / (K_inv)_{ii}   (total LOO variance = predictive epistemic + noise_diag[i])
+        """LOO residuals and observation standard deviations for the fitted UK model.
+
+        With support, kernel, noise estimates and ridge penalty held fixed,
+        e_i = (Q y)_i / Q_ii and v_i = 1 / Q_ii. The stored alpha_gp is Q y.
+        These identities refit the trend after deleting a design; they do not
+        redo feature selection or hyperparameter estimation. The observation
+        variance includes the numerical nugget used in K.
         """
-        r = self.y_train - self.H_train @ self.beta
-        diag_Kinv = np.maximum(np.diag(self.K_inv), 1e-12)
-        e_loo = (self.K_inv @ r) / diag_Kinv
-        v_loo = 1.0 / diag_Kinv
+        e_loo = self.alpha_gp / self.residual_precision_diag
+        v_loo = 1.0 / self.residual_precision_diag
         return e_loo, np.sqrt(np.maximum(v_loo, 1e-12))
 
     def rank1_replicate_var_reduction(self, train_idx: int, sigma2_i: float, n_i: int) -> float:
-        """Exact closed-form reduction in epistemic mean variance s_mu^2(x_i) after adding 1 replicate.
+        """O(1) full-UK variance reduction for one additional replicate at x_i.
 
-        Current observation noise variance at unique design i is d_old = sigma2_i / n_i.
-        Adding 1 replicate changes it to d_new = sigma2_i / (n_i + 1), i.e. delta_d < 0.
-        By Sherman-Morrison on K_y_new = K_y + delta_d * e_i e_i^T:
-          (K_y_new^{-1})_{ii} = Kinv_ii / (1 + delta_d * Kinv_ii)
-        And posterior mean variance at training point x_i is:
-          v_old = d_old - d_old^2 * Kinv_ii   (exact Gaussian identity!)
-          v_new = d_new - d_new^2 * Kinv_new_ii
-        Returns max(v_old - v_new, 0.0) in O(1) time!
+        Hold the support, kernel, ridge penalty and per-response noise estimate
+        fixed, and reduce the aggregate noise from sigma2_i/n_i to
+        sigma2_i/(n_i+1), with the same floor and nugget as the fitted model.
+        Writing delta = d_new - d_old and q = Q_ii, Sherman--Morrison gives
+        Q_new,ii = q/(1 + delta*q). The full latent variance is d - d^2 Q_ii,
+        so its reduction is -delta*(1 - d_old*q)^2/(1 + delta*q).
+        The trend posterior covariance changes in this calculation. Refitting
+        noise, features or kernel parameters is outside this conditional update.
         """
-        d_old = max(sigma2_i / max(n_i, 1), 1e-10)
-        d_new = max(sigma2_i / (n_i + 1), 1e-10)
-        delta_d = d_new - d_old  # negative
-        kii = float(self.K_inv[train_idx, train_idx])
-        denom = max(1.0 + delta_d * kii, 1e-6)
-        kii_new = kii / denom
-        v_old = max(d_old - (d_old * d_old) * kii, 1e-10)
-        v_new = max(d_new - (d_new * d_new) * kii_new, 1e-10)
-        return max(v_old - v_new, 0.0)
+        d_old = float(self.noise_diag[train_idx]) + _MEAN_GP_JITTER
+        d_new = max(sigma2_i / (n_i + 1), _MEAN_NOISE_FLOOR) + _MEAN_GP_JITTER
+        delta_d = d_new - d_old
+        qii = float(self.residual_precision_diag[train_idx])
+        reduction = -delta_d * (1.0 - d_old * qii) ** 2 / (1.0 + delta_d * qii)
+        return max(float(reduction), 0.0)
 
 
 class StructuredHetSurrogate:
@@ -362,13 +375,16 @@ class StructuredHetSurrogate:
                 )
             return
 
-        # Extract exact zero-mean-contamination pure-error log-variance targets w_{k,i}
+        # Pure-error targets use within-design deviations, avoiding contamination
+        # by the fitted mean. The digamma/trigamma formulas are exact for fixed
+        # replicate counts under Gaussian responses; later adaptive counts and
+        # non-Gaussian responses use them as working approximations.
         X_rep_psi = Psi_v_all[rep_mask]
         df_i = (n_arr[rep_mask] - 1).astype(float)
         half_df = 0.5 * df_i
         # Unbiased log-chi2 bias correction: E[log(S^2)] = log(sigma^2) + digamma(df/2) - log(df/2)
         bias_corr = digamma(half_df) - np.log(half_df)
-        obs_var_w = polygamma(1, half_df)  # exact trigamma variance!
+        obs_var_w = polygamma(1, half_df)
         weights_pe = 1.0 / np.maximum(obs_var_w, 1e-4)
 
         w_targets_pe = np.zeros((n_rep_designs, 3), dtype=float)
@@ -380,10 +396,10 @@ class StructuredHetSurrogate:
             s2_pool = max(float(np.sum(SSE[rep_mask, k])) / float(np.sum(df_i)), 1e-7)
             pooled_etas[k] = float(np.log(s2_pool))
 
-        # Pure-Error-Audited Hybrid Augmentation (Stage 2+):
-        # Safely combines Stage-1+ pure-error anchors (zero mean contamination, high Fisher weight)
-        # with epistemic-debiased single-eval LOO residuals ONLY AFTER auditing mean unbiasedness
-        # against the pure-error anchors! When mean misspecification exists, audit_trust -> 0.
+        # Anchor-weighted hybrid augmentation (Stage 2+): use anchor LOO residuals
+        # to downweight single-evaluation residual targets when their scale is
+        # inconsistent with the current model. This empirical weighting does not
+        # establish mean unbiasedness or detect every local misspecification.
         single_mask = n_arr == 1
         n_single = int(np.sum(single_mask))
         c_chi1 = float(digamma(0.5) - np.log(0.5))  # -1.27036
@@ -406,10 +422,11 @@ class StructuredHetSurrogate:
                 and len(mm_k.y_train) == len(X)
             ):
                 e_loo, std_loo = mm_k.loo_residuals()
-                # Audit mean consistency at pure-error anchors: standardized LOO z^2 has median ~0.455 under unbiased GP
+                # The chi-square_1 median (~0.455) is a reference for this scale
+                # diagnostic; adaptive LOO residuals are neither iid nor exactly N(0,1).
                 z2_pe = (e_loo[rep_mask] / np.maximum(std_loo[rep_mask], 1e-8)) ** 2
                 med_ratio = float(np.median(z2_pe)) / 0.4549364
-                # Smooth pure-error audit gate in [0, 1]: ~1 when unbiased, drops smoothly under misspecification
+                # Smoothly reduce augmentation weight for inflated anchor residuals.
                 audit_trust = float(np.exp(-1.5 * max(med_ratio - 1.35, 0.0)))
 
                 if audit_trust > 0.10:
@@ -480,8 +497,9 @@ class StructuredHetSurrogate:
             cov_b = np.linalg.inv(prec)
             beta = cov_b @ (H_k.T @ (wk * yk))
 
-            # Null-protected shrinkage rho in [0, 1]:
-            # Evaluated with exact HAT-matrix LOO + multiplicity-adjusted known-variance F test
+            # Pooled shrinkage rho in [0, 1], guided by stabilized fixed-model LOO
+            # and an F-reference statistic. Selection, ridge and adaptive targets
+            # mean this is not an exact post-selection hypothesis test.
             if len(sel_cols) == 0 or n_eff <= p_sel + 2:
                 rho = 0.0
             else:
@@ -506,7 +524,7 @@ class StructuredHetSurrogate:
                 if loo_mse_het >= 0.995 * loo_mse_null or p_adj > 0.12:
                     rho = 0.0
                 else:
-                    # James-Stein / Empirical-Bayes shrinkage calibrated to F-stat (immune to log-chi2_1 R2 dilution!)
+                    # Empirical shrinkage based on the F-reference statistic.
                     rho = float(np.clip(1.0 - 1.0 / max(f_stat, 1.0), 0.0, 1.0))
                     if p_adj < 0.01:
                         rho = max(rho, 0.95)
@@ -632,7 +650,7 @@ class StructuredHetSurrogate:
 
         # Step B: Fit Weighted Sparse-Trunk + Active-Subspace Matern-5/2 Residual GP for k=0,1,2
         for k in range(3):
-            noise_diag = np.maximum(sigma2_hat[:, k] / np.maximum(n_arr, 1), 1e-7)
+            noise_diag = np.maximum(sigma2_hat[:, k] / np.maximum(n_arr, 1), _MEAN_NOISE_FLOOR)
             w_inv = 1.0 / noise_diag
             w_med = float(np.median(w_inv))
             w_inv_clip = np.clip(w_inv, 0.05 * w_med, 20.0 * w_med)
@@ -682,7 +700,7 @@ class StructuredHetSurrogate:
                 def neg_log_lik(log_ls: float, tau2_val: float) -> float:
                     ls = float(np.exp(log_ls))
                     K_mat = tau2_val * _matern52_kernel(Z_train, Z_train, ls)
-                    K_mat[np.diag_indices(m)] += noise_diag + 1e-6
+                    K_mat[np.diag_indices(m)] += noise_diag + _MEAN_GP_JITTER
                     try:
                         c_fac = cho_factor(K_mat, lower=True, check_finite=False)
                     except np.linalg.LinAlgError:
@@ -718,7 +736,7 @@ class StructuredHetSurrogate:
 
             # Final Universal Kriging exact Cholesky & GLS beta update
             K_mat = best_tau2 * _matern52_kernel(Z_train, Z_train, best_ls)
-            K_mat[np.diag_indices(m)] += noise_diag + 1e-6
+            K_mat[np.diag_indices(m)] += noise_diag + _MEAN_GP_JITTER
             cho_K = cho_factor(K_mat, lower=True, check_finite=False)
             K_inv = cho_solve(cho_K, np.eye(m, dtype=float), check_finite=False)
             K_inv = 0.5 * (K_inv + K_inv.T)
@@ -748,14 +766,14 @@ class StructuredHetSurrogate:
             )
 
     # ------------------------------------------------------------------
-    # 3. Non-Gaussian Tail Quantile Calibration (Exact LOO Standardized Residuals)
+    # 3. Empirical Tail Quantile Correction (Fixed-Model LOO Standardized Residuals)
     # ------------------------------------------------------------------
     def _calibrate_tail_quantile(self, X: np.ndarray, n_arr: np.ndarray) -> None:
         if not self.use_tail_calibration or self.mean_models[2] is None:
             self.calibrated_q = self.z_gauss
             return
 
-        # Use exact LOO standardized residuals on single-observation designs (n_i == 1),
+        # Use fixed-model LOO residuals on single-observation designs (n_i == 1),
         # because un-averaged observations preserve the true skewness/heavy tail of eps_3!
         e_loo, std_loo = self.mean_models[2].loo_residuals()
         sig3_hat = np.sqrt(np.maximum(self.predict_sigma2(X)[:, 2], 1e-8))
@@ -765,7 +783,7 @@ class StructuredHetSurrogate:
         n_good = int(np.sum(good_mask))
 
         if n_good < 25:
-            # Too few clean single-eval LOO residuals yet -> stay safely near z_gauss
+            # Too few selected single-evaluation residuals: keep the Gaussian reference.
             self.calibrated_q = self.z_gauss
             return
 
@@ -778,7 +796,8 @@ class StructuredHetSurrogate:
         z_sd = float(np.std(z_cent, ddof=1)) + 1e-12
         z_std = z_cent / z_sd
 
-        # Clean finite-sample conformal quantile on standardized shape residuals
+        # Empirical upper quantile on standardized shape residuals. Adaptive
+        # sampling, LOO dependence, gating and clipping preclude a conformal claim.
         level = min(((n_good + 1.0) * (1.0 - self.alpha)) / float(n_good), 0.985)
         q_emp = float(np.quantile(z_std, level))
         q_lo = float(np.quantile(z_std, self.alpha))
@@ -841,10 +860,10 @@ class StructuredHetSurrogate:
         tau_e: float,
         q_factor: Optional[float] = None,
     ) -> np.ndarray:
-        """Underflow-free exact 7-point Gauss-Hermite log P_feas(x) using norm.logcdf + logsumexp.
+        """Seven-point Gauss-Hermite approximation to log P_feas(x), evaluated in log space.
 
         Mathematically identical to log(predict_chance_feasibility(...)) whenever P_feas > 1e-12,
-        while retaining exact smooth ranking down to z = -1000 during deep-infeasible discovery!
+        Log-space evaluation retains ranking when the probability is very small.
         """
         q_use = self.calibrated_q if q_factor is None else float(q_factor)
         nodes, log_weights = _GH7_NODES, _GH7_LOG_WEIGHTS
@@ -864,8 +883,8 @@ class StructuredHetSurrogate:
         tau_e: float,
         q_factor: Optional[float] = None,
     ) -> np.ndarray:
-        """Exact 7-point 1D Gauss-Hermite feasibility probability propagating BOTH
-        mean epistemic uncertainty (var_mu3) AND log-variance epistemic uncertainty (var_eta3)!
+        """Seven-point quadrature for the working posterior feasibility probability,
+        propagating mean and log-variance epistemic uncertainty.
 
         P_feas(x) = E_{eta3 ~ N(eta_hat, v_eta)} [ Phi((tau - mu_hat - q * exp(eta3/2)) / s_mu) ]
         """

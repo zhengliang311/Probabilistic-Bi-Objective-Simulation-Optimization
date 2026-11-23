@@ -1,3 +1,5 @@
+> 当前执行已转入 [2026-11-23 修订研究方案](Research_Plan_Revision_20261123.md) 与 [统一执行管线](Unified_Pipeline_Revision_20261123.md)。以下为 18e9e2e 历史计划。
+
 # S-HetMOO Master Research Plan & Execution Pipeline (Phases 0–5)
 
 **Date**: 2026-11-19  
