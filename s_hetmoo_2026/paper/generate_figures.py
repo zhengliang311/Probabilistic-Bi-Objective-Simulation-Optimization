@@ -54,9 +54,10 @@ def method_label(method):
 def require_complete_results(results_root: Path):
     receipt_path = results_root / "MERGE_SUMMARY.json"
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    exp_cnt = receipt.get("expected_count")
     if (receipt.get("status") != "complete" or receipt.get("unresolved") != 0
-            or receipt.get("expected_count") != 6320 or receipt.get("actual_count") != 6320):
-        raise ValueError(f"A complete corrected 6320-record merge is required: {receipt_path}")
+            or exp_cnt not in (6320, 6440) or receipt.get("actual_count") != exp_cnt):
+        raise ValueError(f"A complete corrected merge is required: {receipt_path}")
     return receipt
 
 

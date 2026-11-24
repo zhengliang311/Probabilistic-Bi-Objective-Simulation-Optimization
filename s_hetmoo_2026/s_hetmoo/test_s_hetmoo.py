@@ -211,4 +211,86 @@ def test_real_caiso_2024_csv_and_saasbo_baseline():
     assert len(res.recommended_x) >= 1
 
 
+def test_eb_moderated_moment_matched_variance_eliminates_clamping_and_skew_bias():
+    """Verify Proposition 2: EB-moderated + moment-matched log-variance resists zero-SSE clamping
+    (as in Microgrid-BESS-24 droop clamping) and eliminates non-Gaussian skewness bias (Exp(1)-1)."""
+    rng = np.random.default_rng(20261123)
+    d = 6
+    skel = StructuralSkeleton(dim=d, x_lower=np.zeros(d, dtype=int), x_upper=np.full(d, 10, dtype=int))
+
+    # Case A: 40% exact point-mass clamping under genuine heteroscedasticity (r=4 anchors)
+    sur_clamp = StructuredHetSurrogate(skel, alpha=0.05)
+    X_pts = rng.integers(0, 11, size=(64, d))
+    true_vars = []
+    naive_log_s2 = []
+    for x in X_pts:
+        sd = 0.05 * np.exp(1.50 * (x[0] / 10.0))
+        true_vars.append(sd ** 2)
+        ys_r = []
+        for _ in range(4):
+            is_active = rng.random() >= 0.40
+            eps = rng.normal(0.0, np.sqrt(1.0 / 0.60) * sd) if is_active else 0.0
+            y = np.array([x[0] * 0.1, (10 - x[0]) * 0.1, -0.5 + eps], dtype=float)
+            sur_clamp.add_observation(x, y)
+            ys_r.append(y[2])
+        naive_log_s2.append(np.log(max(float(np.var(ys_r, ddof=1)), 1e-8)))
+    sur_clamp.fit(rescreen=True)
+    eta_pred, _ = sur_clamp.predict_log_var(X_pts)
+    true_log_var = np.log(np.array(true_vars))
+    rmse_eb = float(np.sqrt(np.mean((eta_pred[:, 2] - true_log_var) ** 2)))
+    bias_eb = float(np.mean(eta_pred[:, 2] - true_log_var))
+    bias_naive = float(np.mean(np.array(naive_log_s2) - true_log_var))
+    assert sur_clamp.var_models[2].shrinkage_rho > 0.5
+    assert abs(bias_eb) < 0.35 and rmse_eb < 0.60
+    assert bias_naive < -1.0  # confirms naive log(max(s^2, 1e-8)) collapses under zero-SSE clamping!
+
+    # Case B: Centered Exp(1) - 1 right-skewed noise (true variance = 1.0, log var = 0.0)
+    sur_skew = StructuredHetSurrogate(skel, alpha=0.05)
+    for x in X_pts:
+        for _ in range(3):
+            eps = rng.exponential(1.0) - 1.0
+            y = np.array([x[0] * 0.1, (10 - x[0]) * 0.1, -2.5 + eps], dtype=float)
+            sur_skew.add_observation(x, y)
+    sur_skew.fit(rescreen=True)
+    eta_skew, _ = sur_skew.predict_log_var(X_pts)
+    assert abs(float(np.mean(eta_skew[:, 2]))) < 0.25  # Gaussian digamma alone gives -0.49 downward bias!
+
+
+def test_hybrid_empirical_exceedance_veto_blocks_violating_boundary_designs():
+    """Verify Proposition 3: a boundary design with optimistic smoothed mean margin but repeated
+    physical constraint exceedances is vetoed by the one-sided binomial gate."""
+    suite = build_synthetic_suite()
+    prob = suite["HD-Sparse-20"]
+    opt = SHetMOOOptimizer(prob, SHetMOOConfig(total_budget=60))
+
+    x_safe = np.full(prob.dim, 2, dtype=int)
+    x_bad = np.full(prob.dim, 3, dtype=int)
+    # Give x_safe 5 clean observations well below tau_e = 0.0
+    for r in range(5):
+        opt.surrogate.add_observation(x_safe, np.array([0.40, 0.40, -0.35 + 0.01 * r]))
+    # Give x_bad better objectives (0.20, 0.20), negative sample mean (-0.10), but 3/6 physical violations (> 0.0)!
+    bad_y3 = [-0.45, -0.40, -0.35, 0.22, 0.18, 0.20]
+    for val in bad_y3:
+        opt.surrogate.add_observation(x_bad, np.array([0.20, 0.20, val]))
+    # Add background anchors so surrogate fits cleanly
+    rng = np.random.default_rng(99)
+    for _ in range(12):
+        xr = rng.integers(0, 11, size=prob.dim)
+        if tuple(xr.tolist()) not in opt.surrogate.key_to_idx:
+            for _ in range(2):
+                opt.surrogate.add_observation(xr, np.array([0.6, 0.6, -0.3 + rng.normal(0, 0.03)]))
+    opt.surrogate.fit(rescreen=True)
+
+    _, _, emp_gate, _ = opt._certified_feasibility(prob.tau_e)
+    bad_idx = opt.surrogate.key_to_idx[tuple(x_bad.tolist())]
+    safe_idx = opt.surrogate.key_to_idx[tuple(x_safe.tolist())]
+    assert bool(emp_gate[safe_idx]) is True
+    assert bool(emp_gate[bad_idx]) is False
+
+    rec = opt._recommend_final_front(prob.tau_e)
+    rec_keys = {tuple(row.tolist()) for row in rec}
+    assert tuple(x_bad.tolist()) not in rec_keys
+
+
+
 

@@ -1,389 +1,364 @@
 \documentclass[11pt]{article}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
-\usepackage[margin=1in]{geometry}
+\usepackage[margin=0.95in]{geometry}
 \usepackage{amsmath,amssymb,amsthm,mathtools}
 \usepackage{booktabs,array,multirow,tabularx,longtable}
-\usepackage{pdflscape}
-\usepackage{graphicx}
+\usepackage{graphicx,xcolor}
 \usepackage[hidelinks]{hyperref}
 \usepackage{microtype,setspace,enumitem,caption}
 \onehalfspacing
+\setlength{\emergencystretch}{1.8em}
 \numberwithin{equation}{section}
+\renewcommand{\thesection}{\Alph{section}}
 \newtheorem{assumption}{Assumption}[section]
 \newtheorem{lemma}{Lemma}[section]
 \newtheorem{theorem}{Theorem}[section]
 \newtheorem{proposition}{Proposition}[section]
 \newtheorem{remark}{Remark}[section]
-\newcommand{\E}{\mathbb E}
-\newcommand{\Prob}{\mathbb P}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
 \newcommand{\HV}{\mathrm{HV}}
+\newcommand{\EHVI}{\mathrm{EHVI}}
+\newcommand{\Xcal}{\mathcal{X}}
+\newcommand{\Fcal}{\mathcal{F}}
+\newcommand{\SHetMOO}{\texttt{S-HetMOO}}
+
 \title{\textbf{Electronic Companion to:}\\
 \large Structured Heteroscedastic Multi-Objective Simulation Optimization\\
-with Chance Constraints over Massive Discrete Spaces}
+with Chance Constraints over High-Dimensional Discrete Spaces}
 \author{Anonymous Authors}
 \date{}
+
 \begin{document}
 \maketitle
 \tableofcontents
 \clearpage
 
-\section{Model and scope of the mathematical results}
-\label{ec:sec:setup}
-The finite decision set is $\mathcal X\subset\mathbb Z^d$. A simulation response is
-\[
-Y_k(x)=\mu_k(x)+\sigma_k(x)\varepsilon_k(x),\qquad
-\E[\varepsilon_k(x)]=0,\quad\mathrm{Var}(\varepsilon_k(x))=1,
-\]
-for two objectives $k=1,2$ and a constraint response $k=3$. Independent simulation calls have fresh random inputs; outputs within one call may be dependent. The physical constraint is $\Prob(Y_3(x)\le\tau)\ge1-\alpha$. Write $q(x)$ for the standardized $(1-\alpha)$ quantile at design $x$. For a continuous response distribution this is equivalent to
-\[
-c(x)=\mu_3(x)+q(x)\sigma_3(x)-\tau\le0.
-\]
-A common shape distribution gives $q(x)=q$; a pooled shape estimate is a working approximation when shape changes with the decision.
+% =============================================================================
+% APPENDIX A: MODULAR ALGORITHMIC PROCEDURES (TAN-STYLE ALGORITHMS 1-4)
+% =============================================================================
+\section{Modular Algorithmic Procedures}
+\label{ec:sec:algorithms}
 
-The results below have three distinct roles. Fixed-count Gaussian identities justify initial pure-error targets. Fixed-model Gaussian conditioning identities support the implemented leave-one-design-out and replication computations. The sparse-regression and hypervolume results describe explicitly stated auxiliary estimators or terminal rules. They separate estimation, candidate discovery, and terminal selection rather than asserting that the adaptive implementation satisfies every premise automatically.
+Following modular simulation-optimization conventions, we present the complete computational workflow of \SHetMOO{} in four self-contained procedures: (i) split-plot structural leverage initialization and sufficient-statistic archiving (Algorithm~EC.1); (ii) clamping-aware empirical-Bayes log-variance learning with sample-split pure-error confirmation and total-SSE moment matching (Algorithm~EC.2); (iii) full universal-kriging subspace belief updating and multi-branch trust-region explore-versus-replicate sampling (Algorithm~EC.3); and (iv) Stage-3 sequential binomial-veto confirmation and hybrid terminal Pareto certification (Algorithm~EC.4).
 
-\section{Pure-error information and the replication tradeoff}
-\label{ec:sec:lemmas}
+\medskip
+\noindent\rule{\textwidth}{0.8pt}\par\nopagebreak
+\noindent\textbf{Algorithm EC.1:} Split-Plot Structural Leverage Initialization and Archive Maintenance\par\vspace{-4pt}\nopagebreak
+\noindent\rule{\textwidth}{0.4pt}\par\nopagebreak
+{\small\singlespacing
+\begin{enumerate}[leftmargin=1.8em,itemsep=2pt,topsep=2pt]
+\item \textbf{Inputs:} Discrete domain $\Xcal=\prod_{j=1}^d\{x_{L,j},\ldots,x_{U,j}\}$, total optimization budget $N$, initial fraction $\pi_1=0.19$, core replication count $r_0=3$, Stage-3 fraction $\pi_3=0.12$, domain structure type $\tau_{\mathrm{dom}}\in\{\text{box},\text{profile},\text{graph}\}$.
+\item \textbf{Construct public structural dictionaries:}
+  \begin{enumerate}[label=(\alph*),leftmargin=1.5em,itemsep=1pt]
+  \item Precompute discrete Gram--Schmidt orthonormal polynomials $\{P_{j,1},P_{j,2},P_{j,3}\}$ on each integer coordinate $\{x_{L,j},\ldots,x_{U,j}\}$.
+  \item Assemble zero-mean variance basis $\psi_v(x)\in\R^{p_v}$ (degrees $1$--$2$ for box; DCT-II plus linear coordinate terms for profile; graph-Laplacian eigenmodes plus linear terms for graph) and mean basis $\psi_\mu(x)\in\R^{p_\mu}$.
+  \end{enumerate}
+\item \textbf{Split-plot budget partition:} Set $N_1=\min(\max(24,\mathrm{round}(\pi_1 N)),\lfloor 0.35N\rfloor)$, $N_3=\mathrm{round}(\pi_3 N)$, and $N_2=N-N_1-N_3$. Set pure-error core size $m_{\mathrm{pe}}=\max(7,\mathrm{round}(0.76 N_1/r_0))$ (capped so $m_{\mathrm{pe}}r_0\le N_1$) and spatial scout count $m_{\mathrm{sc}}=N_1-m_{\mathrm{pe}}r_0$.
+\item \textbf{Greedy ridge-leverage design:} Draw candidate pool $\mathcal{P}_0\subset\Xcal$ ($|\mathcal{P}_0|=1{,}600$) via stratified integer Latin hypercube sampling. Sequentially select $m_0=m_{\mathrm{pe}}+m_{\mathrm{sc}}$ distinct designs $x^{(1)},\ldots,x^{(m_0)}$ maximizing $\ell_t(x)=\psi_v(x)^\top(H_{v,t}^\top H_{v,t}+\lambda_0 I)^{-1}\psi_v(x)$.
+\item \textbf{Initial simulation and sufficient-statistic aggregation:} Simulate $r_0$ independent replications at each core anchor $x^{(1)},\ldots,x^{(m_{\mathrm{pe}})}$ and $1$ evaluation at each scout $x^{(m_{\mathrm{pe}}+1)},\ldots,x^{(m_0)}$ (consuming exactly $N_1$ calls). For every visited design $x_i$, maintain exact count $n_i$, vector sample mean $\bar{Y}_i\in\R^3$, within-design sum of squared deviations $\mathrm{SSE}_i\in\R_+^3$, and constraint realizations $\{Y_{3,i,\ell}\}_{\ell=1}^{n_i}$.
+\end{enumerate}}
+\noindent\rule{\textwidth}{0.8pt}
+\medskip
+
+\medskip
+\noindent\rule{\textwidth}{0.8pt}\par\nopagebreak
+\noindent\textbf{Algorithm EC.2:} Clamping-Aware Log-Variance Regression and Total-SSE Moment Calibration\par\vspace{-4pt}\nopagebreak
+\noindent\rule{\textwidth}{0.4pt}\par\nopagebreak
+{\small\singlespacing
+\begin{enumerate}[leftmargin=1.8em,itemsep=2pt,topsep=2pt]
+\item \textbf{Inputs:} Observed unique designs $\{x_i\}_{i=1}^m$, sufficient statistics $\{(n_i,\bar{Y}_i,\mathrm{SSE}_i)\}_{i=1}^m$, replicated set $\mathcal{R}=\{i:n_i\ge 2\}$, singleton set $\mathcal{S}=\{i:n_i=1\}$, previous mean models $\{\mathcal{M}_{\mu,k}\}_{k=1}^3$.
+\item \textbf{Clamping-aware pure-error targets on $\mathcal{R}$:} For each output $k\in\{1,2,3\}$ and $i\in\mathcal{R}$, let $\nu_i=n_i-1$, $S_{k,i}^2=\mathrm{SSE}_{k,i}/\nu_i$, and $\hat{\sigma}_{\mathrm{pool},k}^2=\max(\sum_{j\in\mathcal{R}}\mathrm{SSE}_{k,j}/\sum_{j\in\mathcal{R}}\nu_j,10^{-7})$. Identify point-mass clamped anchors $\mathcal{C}_k=\{i\in\mathcal{R}:S_{k,i}^2\le\max(10^{-10}\hat{\sigma}_{\mathrm{pool},k}^2,10^{-11})\}$. On unclamped anchors, compute quiet prior scale $s_{0,k}^2=Q_{0.15}(\{S_{k,i}^2:i\in\mathcal{R}\setminus\mathcal{C}_k\})$ and geometric scale $s_{\mathrm{geom},k}^2$. With $\nu_0=0.08$ and $\tilde{\nu}_i=\nu_i+\nu_0$, form moderated log-variance targets and weights
+\[
+w_{k,i}=\log\!\left(\frac{\mathrm{SSE}_{k,i}+\nu_0 s_{0,k}^2}{\tilde{\nu}_i}\right)-\psi(\tilde{\nu}_i/2)+\log(\tilde{\nu}_i/2),\qquad \omega_{k,i}=\psi_1(\tilde{\nu}_i/2)^{-1},
+\]
+imputing $w_{k,i}=\log(0.28 s_{\mathrm{geom},k}^2)$ with downweighted precision $0.35\omega_{k,i}$ for $i\in\mathcal{C}_k$.
+\item \textbf{Audited singleton augmentation on $\mathcal{S}$:} When $|\mathcal{S}|\ge 35$, $|\mathcal{R}|\ge 12$, and $\mathcal{M}_{\mu,k}$ is fitted on all $m$ designs, compute full-UK LOO residuals $(e_{-i,k},s_{-i,k})$. Compute anchor audit factor $\lambda_{\mathrm{audit},k}=\exp\{-1.6\max(\mathrm{median}_{i\in\mathcal{R}}(e_{-i,k}^2/s_{-i,k}^2)/0.4549-1.30,0)\}$. Admit singletons $\mathcal{S}_k^\star=\{i\in\mathcal{S}:v_{\mathrm{epi},k}(x_i)\le\tau_{\mathrm{epi}}\max(\hat{\sigma}_{\mathrm{pool},k}^2,\hat{\sigma}_{k,\mathrm{prev}}^2(x_i))\}$ with geometric-scale moderated targets and downweighted precision.
+\item \textbf{Sparse EBIC selection and Bayesian ridge fit:} Select active variance features $\widehat{S}_{v,k}\subseteq\{1,\ldots,p_v\}$ via weighted forward-backward EBIC with cross-output correlation tie-breaking, and compute posterior mean $\hat{\gamma}_k$ and covariance $\Sigma_{\gamma,k}$.
+\item \textbf{Sample-split pure-error confirmation and shrinkage:} Compute weighted LOO MSE and multiplicity-adjusted $F$-statistic. Whenever singleton targets are included ($|\mathcal{S}_k^\star|>0$), fit $\hat{\gamma}_{\mathcal{S},k}$ strictly on $\mathcal{S}_k^\star$, project $\hat{z}_i=\psi_{v,\widehat{S}_{v,k}}(x_i)^\top\hat{\gamma}_{\mathcal{S},k,1:}$ onto disjoint pure-error anchors $i\in\mathcal{R}$, and test the 1-df out-of-sample directional $F$-statistic $F_{\mathrm{pe,oos}}$. Set shrinkage $\rho_k\in[0,1]$ ($\rho_k=0$ if null gates do not reject).
+\item \textbf{Exact Total-SSE moment calibration:} If $\rho_k>0$ and $|\mathcal{R}|\ge 4$, shift $\hat{\gamma}_{k,0}\leftarrow\hat{\gamma}_{k,0}+\log\mathrm{clip}(\tau_{\mathrm{cal},k},0.45,2.50)$ where $\tau_{\mathrm{cal},k}=(\sum_{i\in\mathcal{R}}\mathrm{SSE}_{k,i})/(\sum_{i\in\mathcal{R}}\nu_i\exp(\hat{\eta}_{\mathrm{het},k}(x_i)))$, and return predictive $(\hat{\eta}_k(x),v_{\eta,k}(x))$.
+\end{enumerate}}
+\noindent\rule{\textwidth}{0.8pt}
+\medskip
+
+\medskip
+\noindent\rule{\textwidth}{0.8pt}\par\nopagebreak
+\noindent\textbf{Algorithm EC.3:} Full Universal-Kriging Belief Update and Explore-versus-Replicate Policy\par\vspace{-4pt}\nopagebreak
+\noindent\rule{\textwidth}{0.4pt}\par\nopagebreak
+{\small\singlespacing
+\begin{enumerate}[leftmargin=1.8em,itemsep=2pt,topsep=2pt]
+\item \textbf{Full universal-kriging fit:} Screen active coordinate/spectral subspace $\mathcal{A}$ ($|\mathcal{A}|\le 8$) and sparse trend matrix $H_k$ using inverse-variance weights $n_i/\hat{\sigma}_k^2(x_i)$. Fit Mat\'ern-5/2 kernel parameters $(\tau_k^2,\ell_k)$ by marginal likelihood on $K_k=K_{f,k}+D_k$ with $D_k=\mathrm{diag}(\hat{\sigma}_k^2(x_i)/n_i+\delta_{\mathrm{num}})$, compute GLS trend $\hat{\beta}_k$ with ridge prior $\Lambda_k$, and cache full-model precision $Q_k=K_k^{-1}-K_k^{-1}H_k(H_k^\top K_k^{-1}H_k+\Lambda_k)^{-1}H_k^\top K_k^{-1}$. Synchronize variance and GLS weights via a second pass on rescreening steps.
+\item \textbf{Standardized tail quantile adjustment:} On eligible singletons ($n_i=1$, $v_{\mathrm{epi},3}\le\hat{\sigma}_3^2$), center and standardize $z_i=e_{-i,3}/s_{-i,3}$ to zero mean and unit variance. If $|\mathcal{G}|\ge 25$, skewness $>0.35$, tail asymmetry $>0.25$, Bowley upper/lower spread ratio $>1.75$, and upper empirical quantile $q_{\mathrm{emp}}>z_{1-\alpha}$, shrink $\hat{q}_{1-\alpha}=(1-w)z_{1-\alpha}+w q_{\mathrm{emp}}$ with $w=|\mathcal{G}|/(|\mathcal{G}|+25)$ clipped to $[z_{1-\alpha},z_{1-\alpha}+0.38]$; else $\hat{q}_{1-\alpha}=z_{1-\alpha}$.
+\item \textbf{Multi-branch trust-region candidate generation:} Update $R=4$ discrete trust regions: assign regions $1$--$3$ to extreme and knee nondominated feasible leaders, and region $4$ to the feasible leader maximizing minimum $L_1$ decision-space distance from regions $1$--$3$ (preserving disconnected Pareto branches). Sample candidate pool $\mathcal{C}_t\subset\Xcal\setminus\{x_1,\ldots,x_m\}$ via active-subspace perturbations, Pareto crossover, and global stratified draws.
+\item \textbf{Unified explore-versus-replicate decision:}
+  \begin{enumerate}[label=(\alph*),leftmargin=1.5em,itemsep=1pt]
+  \item Score each new candidate $x\in\mathcal{C}_t$ by $\alpha_{\mathrm{new}}(x)=\EHVI_{2\mathrm{D}}(x;\widehat{\mathcal{P}}_t,r_{\mathrm{ref}})\cdot P_{\mathrm{feas}}(x)$, where $P_{\mathrm{feas}}(x)$ is evaluated by 7-point Gauss--Hermite quadrature over $\eta_3\sim\mathcal{N}(\hat{\eta}_3(x),v_{\eta,3}(x))$.
+  \item Score boundary archive designs $x_i$ ($P_i\in[0.08,0.94]$ passing empirical exceedance check) by $\alpha_{\mathrm{rep}}(x_i)=\max(\Delta\HV_i,\EHVI_i)H_2(P_i)(0.65\Delta V_{ii}/V_{ii}+0.35\delta_\eta(n_i))$, where $V=D_3-D_3Q_3D_3$ and $\Delta V_{ii}=-\delta_i(1-d_i Q_{3,ii})^2/(1+\delta_i Q_{3,ii})$ is the exact rank-one replication variance reduction.
+  \item Simulate $x_{t+1}=\arg\max_{x\in\mathcal{C}_t\cup\{x_1,\ldots,x_m\}}\alpha(x)$ and update sufficient statistics.
+  \end{enumerate}
+\end{enumerate}}
+\noindent\rule{\textwidth}{0.8pt}
+\medskip
+
+\medskip
+\noindent\rule{\textwidth}{0.8pt}\par\nopagebreak
+\noindent\textbf{Algorithm EC.4:} Stage-3 Binomial-Veto Confirmation and Hybrid Terminal Certification\par\vspace{-4pt}\nopagebreak
+\noindent\rule{\textwidth}{0.4pt}\par\nopagebreak
+{\small\singlespacing
+\begin{enumerate}[leftmargin=1.8em,itemsep=2pt,topsep=2pt]
+\item \textbf{Hybrid empirical-surrogate certification quantities:} For each archive design $x_i$, compute observed physical exceedances $K_i=\sum_{\ell=1}^{n_i}\mathbb{I}(Y_{3,i,\ell}>\tau)$ and one-sided binomial survival $p_{\mathrm{bin},i}=\Prob(\mathrm{Bin}(n_i,\alpha)\ge K_i)$ ($1$ if $K_i=0$). Define the empirical exceedance gate
+\[
+G_{\mathrm{emp}}(x_i)=\begin{cases}
+\mathbb{I}(K_i=0), & n_i=1,\\
+\mathbb{I}\!\left(p_{\mathrm{bin},i}\ge 0.30\ \wedge\ (n_i<8\ \vee\ K_i/n_i\le\alpha+0.025)\right), & n_i\ge 2.
+\end{cases}
+\]
+For $n_i\ge 3$, form shrinkage weight $\omega_i=n_i/(n_i+4)$ blending $(\hat{\mu}_3(x_i),\hat{\sigma}_3^2(x_i))$ smoothly toward $(\bar{Y}_{3,i},\tilde{S}_{3,i}^2)$ to obtain hybrid feasibility probability $\widetilde{P}_{\mathrm{feas}}(x_i)$ and shrunk objective vector $\tilde{\mu}_{1:2}(x_i)$.
+\item \textbf{Sequential Stage-3 OCBA confirmation ($N_3$ steps):} Initialize veto set $\mathcal{V}=\emptyset$ and up to $M_{\mathrm{fin}}=12$ diverse nondominated finalists passing $G_{\mathrm{emp}}$. At each step $s=1,\ldots,N_3$:
+  \begin{enumerate}[label=(\alph*),leftmargin=1.5em,itemsep=1pt]
+  \item Evaluate chance-margin standard error $\mathrm{SE}(\hat{c}_i)=\sqrt{v_{\mu,3}(x_i)+\frac{1}{4}\hat{q}_{1-\alpha}^2\hat{\sigma}_3^2(x_i)v_{\eta,3}(x_i)}$ and select finalist $i^\star$ maximizing boundary signal-to-noise priority $\frac{\mathrm{SE}(\hat{c}_i)}{(|\hat{c}_i|+\epsilon_0)\sqrt{n_i}}$ weighted toward under-replicated finalists ($n_i<4$).
+  \item Simulate one additional replication at $x_{i^\star}$ and update $K_{i^\star},n_{i^\star}$. If $n_{i^\star}\ge 2$ and $\Prob(\mathrm{Bin}(n_{i^\star},\alpha)\ge K_{i^\star})<0.30$, add $i^\star$ to $\mathcal{V}$, remove it immediately, and replenish finalists from the remaining empirically clean archive.
+  \end{enumerate}
+\item \textbf{Terminal Pareto return set:} Perform final full surrogate refit. Admit replicated designs $\mathcal{D}_{\mathrm{rep}}=\{i:n_i\ge 2,\ G_{\mathrm{emp}}(x_i)=1,\ \widetilde{P}_{\mathrm{feas}}(x_i)\ge\gamma_{\mathrm{term}}\}$ ($\gamma_{\mathrm{term}}=0.72$) and singletons satisfying $G_{\mathrm{emp}}(x_i)=1$ and $\widetilde{P}_{\mathrm{feas}}(x_i)\ge\min(\gamma_{\mathrm{term}}+0.03,0.78)$ (falling back conservatively to highest certified feasibility if empty). Return the $\tilde{\mu}_{1:2}$-nondominated subset $A\subseteq\Xcal$.
+\end{enumerate}}
+\noindent\rule{\textwidth}{0.8pt}
+
+\clearpage
+
+% =============================================================================
+% APPENDIX B: MATHEMATICAL PROOFS AND ANALYTICAL DERIVATIONS
+% =============================================================================
+\section{Mathematical Proofs and Analytical Derivations}
+\label{ec:sec:proofs}
+
+Let $\Xcal\subset\mathbb{Z}^d$ be a finite discrete decision domain. A simulation call at $x\in\Xcal$ generates $Y(x)=(Y_1(x),Y_2(x),Y_3(x))$ with unknown means $\mu_k(x)=\E[Y_k(x)]$ and variances $\sigma_k^2(x)=\mathrm{Var}(Y_k(x))>0$, written in location-scale form as
+\[
+Y_k(x)=\mu_k(x)+\sigma_k(x)\varepsilon_k(x),\qquad \E[\varepsilon_k(x)]=0,\quad \mathrm{Var}(\varepsilon_k(x))=1.
+\]
+Simulation calls across iterations use independent random inputs; outputs within a single simulation run may be correlated. Let $p(x)=\Prob(Y_3(x)>\tau)$ denote the true physical violation probability and $\Fcal^*=\{x\in\Xcal:p(x)\le\alpha\}$ the true chance-feasible set. Under a continuous standardized error law with $(1-\alpha)$-quantile $q(x)$, $p(x)\le\alpha$ is equivalent to $c(x)=\mu_3(x)+q(x)\sigma_3(x)-\tau\le 0$ (including when $Y_3$ is defined via a strictly increasing transformation of a physical delay metric, since strictly increasing transformations preserve exceedance events $\{W>\tau_W\}=\{g(W)>g(\tau_W)\}$ identically).
+
+\subsection{Pure-Error Variance Targets, Replication Efficiency, and Residual Bias}
+
 \begin{lemma}[Fixed-count Gaussian pure-error log variance]
 \label{ec:lem:1}
-At a design chosen independently of its responses, collect a prespecified number $r\ge2$ of independent Gaussian responses. Put $\nu=r-1$, $\eta=\log\sigma^2$, and
+At a design $x$ chosen independently of its responses, collect a prespecified number $r\ge 2$ of independent Gaussian replications. Put $\nu=r-1$, $\eta=\log\sigma^2(x)$, and
 \[
-S^2=\frac1\nu\sum_{\ell=1}^r(Y_\ell-\bar Y)^2,
-\quad c_r=\psi(\nu/2)-\log(\nu/2),\quad w=\log S^2-c_r.
+S^2=\frac{1}{\nu}\sum_{\ell=1}^r(Y_\ell-\bar{Y})^2,\qquad c_r=\psi(\nu/2)-\log(\nu/2),\qquad w=\log S^2-c_r.
 \]
-Then $\xi=w-\eta$ is independent of $\bar Y$, with
+Then $\xi=w-\eta$ is statistically independent of $\bar{Y}$, satisfies $\E[\xi]=0$ and $\mathrm{Var}(\xi)=\psi_1(\nu/2)$, and for $|\lambda|\le\nu/4$ obeys the cumulant bound
 \[
-\E\xi=0,\qquad\mathrm{Var}(\xi)=\psi_1(\nu/2).
+\log\E\big[e^{\lambda\xi}\big]\le\frac{\lambda^2}{2}\psi_1(\nu/4).
 \]
-For $|\lambda|\le\nu/4$,
-\[
-\log\E e^{\lambda\xi}\le\frac{\lambda^2}{2}\psi_1(\nu/4).
-\]
-Thus $(\tau_\nu^2,b_\nu)=(2\psi_1(\nu/4),4/\nu)$ is also a valid, slightly looser sub-exponential parameter pair.
+Hence $(\tau_\nu^2,b_\nu)=(2\psi_1(\nu/4),4/\nu)$ is a valid sub-exponential parameter pair independent of $\mu(x)$.
 \end{lemma}
 \begin{proof}
-Cochran's theorem gives $\nu S^2/\sigma^2\sim\chi^2_\nu$ independently of $\bar Y$. The centered log-Gamma cumulant generating function is
-\[
-K_\xi(\lambda)=\log\Gamma(\nu/2+\lambda)-\log\Gamma(\nu/2)-\lambda\psi(\nu/2).
-\]
-Its first two derivatives at zero give the mean and variance. Taylor's theorem bounds its second derivative on $[-\nu/4,\nu/4]$ by $\psi_1(\nu/4)$, because trigamma is decreasing. This proves the displayed bound. In particular the distribution of $w-\eta$ has no mean-model term.
+By Cochran's theorem, $\nu S^2/\sigma^2(x)\sim\chi^2_\nu$ independently of $\bar{Y}$. Writing $\nu S^2/\sigma^2(x)=2G$ with $G\sim\mathrm{Gamma}(\nu/2,1)$, the centered log-Gamma error $\xi=\log G-\psi(\nu/2)$ has cumulant generating function $K_\xi(\lambda)=\log\Gamma(\nu/2+\lambda)-\log\Gamma(\nu/2)-\lambda\psi(\nu/2)$ for $\lambda>-\nu/2$. Differentiating at $\lambda=0$ yields $K_\xi'(0)=0$ and $K_\xi''(0)=\psi_1(\nu/2)$. Since $\psi_1$ is strictly decreasing on $(0,\infty)$, $K_\xi''(u)=\psi_1(\nu/2+u)\le\psi_1(\nu/4)$ for all $u\in[-\nu/4,\nu/4]$, and Taylor's theorem gives $K_\xi(\lambda)\le\frac{1}{2}\lambda^2\psi_1(\nu/4)$.
 \end{proof}
 
-\begin{proposition}[A scalar replication-efficiency comparison]
+\begin{proposition}[Scalar replication-efficiency comparison]
 \label{ec:prop:r0}
-For $m$ anchors with $r$ fixed Gaussian replications and budget $N_1=mr$, the noise variance of an average of corrected log-variance targets is $\phi(r)/N_1$, where
+For $m$ anchors each receiving $r\ge 2$ fixed Gaussian replications under budget $N_1=mr$, the variance of the sample average of bias-corrected log-variance targets equals $\phi(r)/N_1$, where $\phi(r)=r\psi_1((r-1)/2)$ decreases strictly for real $r>1$ and satisfies
 \[
-\phi(r)=r\psi_1((r-1)/2).
+\phi(2)=\pi^2\approx 9.870,\qquad \phi(3)=\frac{\pi^2}{2}\approx 4.935,\qquad \phi(4)=2\pi^2-16\approx 3.739,\qquad \lim_{r\to\infty}\phi(r)=2.
 \]
-This function decreases strictly for real $r>1$ and converges to $2$. In particular,
-\[
-\phi(2)=\pi^2,\quad\phi(3)=\pi^2/2,\quad
-\phi(4)=2\pi^2-16,\quad\phi(5)=5\pi^2/6-5.
-\]
-Consequently three replications halve this scalar noise factor relative to two. For the proxy objective $\phi(r)/N_1$ with integer $r\ge2$ and a prespecified coverage requirement $\lfloor N_1/r\rfloor\ge m_{\min}$, the optimal feasible $r$ is $\lfloor N_1/m_{\min}\rfloor$, provided this is at least two. It equals three when $3m_{\min}\le N_1<4m_{\min}$.
+Thus moving from $r=2$ to $r=3$ halves the per-evaluation log-variance target noise factor, and under a minimum spatial anchor requirement $\lfloor N_1/r\rfloor\ge m_{\min}$ with $3m_{\min}\le N_1<4m_{\min}$, $r^\star=3$ uniquely minimizes $\phi(r)/N_1$.
 \end{proposition}
 \begin{proof}
-Let $z=(r-1)/2$ and $g(t)=t/(1-e^{-t})$. The integral representation of trigamma and integration by parts give
-\[
-(2z+1)\psi_1(z)=2+\int_0^\infty e^{-zt}\{2g'(t)+g(t)\}\,dt.
-\]
-Here $g(t)>0$ and
-$g'(t)=[1-(1+t)e^{-t}]/(1-e^{-t})^2>0$ for $t>0$. The integral therefore decreases strictly in $z$ and tends to zero. The four values follow from $\psi_1(1/2)=\pi^2/2$, $\psi_1(1)=\pi^2/6$, and the recurrence $\psi_1(z+1)=\psi_1(z)-z^{-2}$. The proxy optimum follows from monotonicity and its feasible range.
+Let $z=(r-1)/2>0$ and $g(t)=t/(1-e^{-t})$. Integration by parts on the integral representation $\psi_1(z)=\int_0^\infty t e^{-zt}(1-e^{-t})^{-1}\,dt$ yields $(2z+1)\psi_1(z)=2+\int_0^\infty e^{-zt}\{2g'(t)+g(t)\}\,dt$. Because $g(t)>0$ and $g'(t)=[1-(1+t)e^{-t}]/(1-e^{-t})^2>0$ for all $t>0$, the integral decreases strictly in $z$ and vanishes as $z\to\infty$. Evaluating at $z=\frac{1}{2},1,\frac{3}{2},2$ via $\psi_1(1/2)=\pi^2/2$, $\psi_1(1)=\pi^2/6$, and $\psi_1(z+1)=\psi_1(z)-z^{-2}$ gives the closed-form values and constrained integer optimum.
 \end{proof}
-This scalar comparison motivates a small replication count. Spatial conditioning, integer unused budget, and differing variance surfaces affect actual regression efficiency. The study uses $r=3$ as a compromise and compares $r=2,4$ empirically; it does not infer a universal optimal anchor count or a verified restricted-eigenvalue condition from this proposition. Inverse trigamma is inverse target variance, not Fisher information for the full response likelihood.
 
-\begin{lemma}[Contamination of a single-response residual target]
+\begin{lemma}[Mean-misspecification contamination of single-response residual targets]
 \label{ec:lem:2}
-Condition on a mean predictor $\hat\mu$ specified independently of a new Gaussian response at $x$. Set $\theta=(\mu(x)-\hat\mu(x))^2/\sigma^2(x)$ and $e=Y(x)-\hat\mu(x)$. Then $e^2/\sigma^2(x)\sim\chi^2_1(\theta)$. With $c_{\mathrm{res}}=\psi(1/2)+\log2$, the bias of $\log e^2-c_{\mathrm{res}}$ as an estimate of $\eta(x)$ is
+Fix a mean predictor $\hat{\mu}$ determined independently of a new Gaussian observation $Y(x)\sim\mathcal{N}(\mu(x),\sigma^2(x))$. Let $e=Y(x)-\hat{\mu}(x)$ and $\theta=(\mu(x)-\hat{\mu}(x))^2/\sigma^2(x)$. Then $e^2/\sigma^2(x)\sim\chi^2_1(\theta)$, and with $c_{\mathrm{res}}=\psi(1/2)+\log 2$,
 \[
-b(\theta)=\sum_{j=1}^\infty e^{-\theta/2}\frac{(\theta/2)^j}{j!}
-\sum_{m=0}^{j-1}\frac{2}{2m+1},
+\E[\log e^2-c_{\mathrm{res}}]-\log\sigma^2(x)=b(\theta)=\sum_{j=1}^\infty e^{-\theta/2}\frac{(\theta/2)^j}{j!}\sum_{m=0}^{j-1}\frac{2}{2m+1}>0\qquad (\forall\,\theta>0),
 \]
-which is positive for $\theta>0$ and is $\theta+O(\theta^2)$ near zero.
+with $b(\theta)=\theta+O(\theta^2)$ as $\theta\downarrow 0$.
 \end{lemma}
 \begin{proof}
-The noncentral chi-square distribution is the mixture $\chi^2_{1+2J}$ with $J\sim\mathrm{Poisson}(\theta/2)$. Its conditional log expectation is $\psi(1/2+J)+\log2$. Apply the digamma recurrence and average over $J$. Every summand is positive, and the $j=1$ contribution is $\theta+O(\theta^2)$.
+Represent $\chi^2_1(\theta)$ as the Poisson mixture $\chi^2_{1+2J}$ with $J\sim\mathrm{Poisson}(\theta/2)$. Conditional on $J=j$, $\E[\log(\chi^2_{1+2j})]=\psi(1/2+j)+\log 2=\psi(1/2)+\log 2+\sum_{m=0}^{j-1}\frac{2}{2m+1}$ by the digamma recurrence $\psi(z+1)=\psi(z)+z^{-1}$. Taking expectations over $J$ yields $b(\theta)$.
 \end{proof}
-This statement isolates a source of bias in residual-based learning. A zero-replication method can nevertheless improve its mean estimate by cross-design learning and can perform well under an adequate representation. The implemented R1 method is therefore included as an implementable comparator.
 
-\section{Conditional sparse estimation and Gaussian-model identities}
-\label{ec:sec:theorems}
-\begin{theorem}[Auxiliary fixed-anchor sparse estimator]
+\subsection{Distribution-Free Total-SSE Moment Calibration and Sample-Split Null Invariance}
+
+Under non-Gaussian right-skewed noise (e.g., $\varepsilon_3\sim\mathrm{Exp}(1)-1$) or operational point-mass clamping (e.g., feeder droop clamping where $Y_3(x)$ takes a boundary value with positive probability), Gaussian digamma corrections no longer match $\log\sigma^2(x)$ because Jensen's gap $\E[\log S^2]-\log\E[S^2]$ depends on higher moments and point masses. The next result establishes the exact distribution-free conservation and homoscedastic-null properties of Algorithm~EC.2.
+
+\begin{proposition}[Distribution-free Total-SSE conservation and sample-split pure-error null invariance]
+\label{ec:prop:moment_split}
+Consider a fixed set of replicated designs $\mathcal{R}$ with prespecified counts $\{n_i\}_{i\in\mathcal{R}}$ ($n_i\ge 2$, $\nu_i=n_i-1$) and a disjoint set of singleton designs $\mathcal{S}$ ($n_j=1$), all simulated with independent random streams.
+\begin{enumerate}[label=(\roman*),leftmargin=1.8em]
+\item \textbf{Exact first-moment conservation under arbitrary noise:} Suppose responses at each $i\in\mathcal{R}$ are i.i.d.\ with finite variance $\sigma^2(x_i)>0$ (allowing skewness or point-mass clamping). For any fitted relative log-variance predictor $\hat{\eta}_{\mathrm{het}}(x)$ with $\sum_{i\in\mathcal{R}}\nu_i\exp(\hat{\eta}_{\mathrm{het}}(x_i))>0$, define the intercept shift
+\[
+\hat{\delta}_0=\log\!\left(\frac{\sum_{i\in\mathcal{R}}\mathrm{SSE}_i}{\sum_{i\in\mathcal{R}}\nu_i\exp(\hat{\eta}_{\mathrm{het}}(x_i))}\right),\qquad \tilde{\sigma}^2(x)=\exp\big(\hat{\eta}_{\mathrm{het}}(x)+\hat{\delta}_0\big).
+\]
+Then prior to clipping, $\sum_{i\in\mathcal{R}}\nu_i\tilde{\sigma}^2(x_i)=\sum_{i\in\mathcal{R}}\mathrm{SSE}_i$, whose right-hand side is strictly unbiased for $\sum_{i\in\mathcal{R}}\nu_i\sigma^2(x_i)$ without distributional shape assumptions:
+\[
+\E\!\left[\sum_{i\in\mathcal{R}}\mathrm{SSE}_i\right]=\sum_{i\in\mathcal{R}}\nu_i\sigma^2(x_i).
+\]
+Moreover, if $\hat{\eta}_{\mathrm{het}}(x)\equiv c$ is constant (or $\rho\to 0$ in the pooled mixture), $\tilde{\sigma}^2(x)\equiv\hat{\sigma}_{\mathrm{pool}}^2=(\sum_{i\in\mathcal{R}}\mathrm{SSE}_i)/(\sum_{i\in\mathcal{R}}\nu_i)$, which is an unbiased estimator of the df-weighted average variance $\bar{\sigma}_{\mathcal{R}}^2$ and equals $\sigma_0^2$ in expectation under homoscedasticity.
+\item \textbf{Sample-split pure-error null invariance:} Suppose responses on $\mathcal{R}$ are homoscedastic Gaussian with $\sigma^2(x_i)\equiv\sigma_0^2$ and arbitrary (possibly misspecified nonlinear) mean $\mu(x_i)$. Let $(\widehat{S}_v,\hat{\gamma}_{\mathcal{S}})$ be any feature set and coefficient vector measurable solely with respect to singleton observations $\{Y(x_j)\}_{j\in\mathcal{S}}$ and design locations, and define the out-of-sample projection $z_i=\psi_{v,\widehat{S}_v}(x_i)^\top\hat{\gamma}_{\mathcal{S}}$ on $i\in\mathcal{R}$. Conditional on $\{Y(x_j)\}_{j\in\mathcal{S}}$ on the event $\sum_{i\in\mathcal{R}}\omega_i(z_i-\bar{z}_\omega)^2>0$, the pure-error targets $\{w_i\}_{i\in\mathcal{R}}$ are mutually independent with $\E[w_i\mid\{Y(x_j)\}_{j\in\mathcal{S}}]=\log\sigma_0^2$ (for exact unmoderated $w_i$), so the weighted regression slope of $w_i$ on $z_i$ has conditional expectation zero regardless of mean-model misspecification on $\mathcal{S}$.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+For part~(i), substituting $\hat{\delta}_0$ gives $\sum_{i\in\mathcal{R}}\nu_i\exp(\hat{\eta}_{\mathrm{het}}(x_i)+\hat{\delta}_0)=\sum_{i\in\mathcal{R}}\mathrm{SSE}_i$ algebraically. For any distribution with mean $\mu(x_i)$ and variance $\sigma^2(x_i)$, $\E[\mathrm{SSE}_i]=\E[\sum_{\ell=1}^{n_i}(Y_{i,\ell}-\bar{Y}_i)^2]=(n_i-1)\sigma^2(x_i)=\nu_i\sigma^2(x_i)$ by linearity of expectation, independent of skewness or point masses. When $\hat{\eta}_{\mathrm{het}}(x_i)\equiv c$, $\exp(c)$ cancels from numerator and denominator, yielding $\tilde{\sigma}^2(x)\equiv(\sum_{i\in\mathcal{R}}\mathrm{SSE}_i)/(\sum_{i\in\mathcal{R}}\nu_i)$.
+
+For part~(ii), because simulation streams on $\mathcal{R}$ and $\mathcal{S}$ are independent, $\{Y_{i,\ell}:i\in\mathcal{R},1\le\ell\le n_i\}$ is independent of $\{Y(x_j)\}_{j\in\mathcal{S}}$, hence independent of $(\widehat{S}_v,\hat{\gamma}_{\mathcal{S}},\{z_i\}_{i\in\mathcal{R}})$. By Lemma~\ref{ec:lem:1}, under homoscedastic Gaussian noise $\sigma^2(x_i)\equiv\sigma_0^2$, $\{w_i\}_{i\in\mathcal{R}}$ are independent with constant mean $\log\sigma_0^2$ free of $\mu(x_i)$. Conditioning on $\{Y(x_j)\}_{j\in\mathcal{S}}$, the centered weights $\omega_i(z_i-\bar{z}_\omega)$ are deterministic and sum to zero, so $\E[\hat{b}_{\mathrm{pe}}\mid\{Y(x_j)\}_{j\in\mathcal{S}}]=\frac{\sum_{i\in\mathcal{R}}\omega_i(z_i-\bar{z}_\omega)\log\sigma_0^2}{\sum_{i\in\mathcal{R}}\omega_i(z_i-\bar{z}_\omega)^2}=0$.
+\end{proof}
+\begin{remark}
+In the adaptive implementation, $\widehat{S}_v$ is screened on the combined dataset before refitting $\hat{\gamma}_{\mathcal{S}}$ on $\mathcal{S}$, moderated targets include the small prior $\nu_0=0.08$, and replication counts after Stage~1 adapt to observations; Proposition~\ref{ec:prop:moment_split} characterizes the exact fixed-design mechanism motivating these two steps.
+\end{remark}
+
+\subsection{Conditional Sparse Estimation, Full-UK Identities, and Binomial Veto Certification}
+
+\begin{theorem}[Auxiliary fixed-anchor sparse log-variance bound]
 \label{ec:thm:1}
-Suppose $w=H\gamma+\xi$ uses $m$ independently simulated, fixed-count Gaussian anchors as in Lemma~\ref{ec:lem:1}, a fixed $m\times p$ design matrix with $|H_{ij}|\le B$, and an exactly $s$-sparse coefficient vector $\gamma$ with support $S$. Assume
+Suppose $w=H\gamma+\xi$ uses $m$ independently simulated, fixed-count Gaussian anchors as in Lemma~\ref{ec:lem:1}, a fixed $m\times p$ design matrix with $|H_{ij}|\le B$, and an $s$-sparse vector $\gamma$ supported on $S$. Assume the restricted-eigenvalue condition $\|H\Delta\|_2^2/m\ge\kappa^2\|\Delta\|_2^2$ whenever $\|\Delta_{S^c}\|_1\le 3\|\Delta_S\|_1$. For $t_\delta=\log(2p/\delta)$, set $u_\delta=B(\tau_\nu\sqrt{2t_\delta/m}+2b_\nu t_\delta/m)$ and $\lambda=2u_\delta$. Then with probability at least $1-\delta$, the Lasso estimator minimizing $\frac{1}{2m}\|w-Hg\|_2^2+\lambda\|g\|_1$ satisfies
 \[
-\|H\Delta\|_2^2/m\ge\kappa^2\|\Delta\|_2^2
-\quad\text{whenever }\|\Delta_{S^c}\|_1\le3\|\Delta_S\|_1.
+\|\hat{\gamma}-\gamma\|_2\le\frac{3\lambda\sqrt{s}}{\kappa^2},\qquad \|\hat{\gamma}-\gamma\|_1\le\frac{12\lambda s}{\kappa^2},\qquad \sup_{x\in\Xcal}|h(x)^\top(\hat{\gamma}-\gamma)|\le\frac{12B\lambda s}{\kappa^2}.
 \]
-For $t_\delta=\log(2p/\delta)$ set
-\[
-u_\delta=B\left(\tau_\nu\sqrt{2t_\delta/m}+2b_\nu t_\delta/m\right),
-\qquad\lambda=2u_\delta.
-\]
-The auxiliary Lasso estimator minimizing $\|w-Hg\|_2^2/(2m)+\lambda\|g\|_1$ satisfies, with probability at least $1-\delta$,
-\[
-\|\hat\gamma-\gamma\|_2\le\frac{3\lambda\sqrt{s}}{\kappa^2},
-\qquad
-\|\hat\gamma-\gamma\|_1\le\frac{12\lambda s}{\kappa^2}.
-\]
-If the same dictionary is bounded by $B$ over $\mathcal X$, then
-$\sup_x|h(x)^\top(\hat\gamma-\gamma)|\le12B\lambda s/\kappa^2$.
 \end{theorem}
 \begin{proof}
-For each column, the independent sub-exponential moment bounds imply
-$\Prob(|H_j^\top\xi/m|>u_\delta)\le2e^{-t_\delta}$.
-A union bound gives $\|H^\top\xi/m\|_\infty\le\lambda/2$.
-For $\Delta=\hat\gamma-\gamma$, the penalized least-squares basic inequality then yields
-\[
-\frac{\|H\Delta\|_2^2}{2m}+\frac\lambda2\|\Delta_{S^c}\|_1
-\le\frac{3\lambda}{2}\|\Delta_S\|_1.
-\]
-Thus $\Delta$ is in the assumed cone and
-$\kappa^2\|\Delta\|_2^2\le3\lambda\sqrt{s}\|\Delta\|_2$.
-The coefficient bounds follow, using $\|\Delta\|_1\le4\sqrt{s}\|\Delta\|_2$; the uniform prediction bound is H\"older's inequality.
+Sub-exponential Bernstein concentration from Lemma~\ref{ec:lem:1} and a union bound over $p$ columns give $\Prob(\|H^\top\xi/m\|_\infty>\lambda/2)\le\delta$. On the complementary event, the basic inequality yields $\frac{1}{2m}\|H\Delta\|_2^2+\frac{\lambda}{2}\|\Delta_{S^c}\|_1\le\frac{3\lambda}{2}\|\Delta_S\|_1$ for $\Delta=\hat{\gamma}-\gamma$, placing $\Delta$ in the restricted-eigenvalue cone and giving $\kappa^2\|\Delta\|_2^2\le 3\lambda\sqrt{s}\|\Delta\|_2$. Applying $\|\Delta\|_1\le 4\sqrt{s}\|\Delta\|_2$ and H\"older's inequality completes the proof.
 \end{proof}
-The restricted-eigenvalue condition is an assumption on this auxiliary design. Random weighted least-squares sampling results do not supply it for the implemented greedy leverage design, particularly for redundant combined profile or graph dictionaries. Forward EBIC followed by ridge refitting is not the Lasso estimator in this theorem.
 
-\begin{proposition}[Full universal-kriging leave-one-design-out identities]
-\label{ec:prop:loo}
-Freeze the selected trend features, residual kernel, positive trend precision $\Lambda$, and diagonal observation-noise matrix $D$. Let $K=K_f+D$ and
+\begin{proposition}[Full universal-kriging LOO and rank-one replication identities]
+\label{ec:prop:uk}
+Fix trend matrix $H$, residual covariance $K_f$, positive-definite trend prior precision $\Lambda$, and diagonal noise matrix $D=\mathrm{diag}(d_1,\ldots,d_m)$. Let $K=K_f+D$ and
 \[
 Q=K^{-1}-K^{-1}H(H^\top K^{-1}H+\Lambda)^{-1}H^\top K^{-1}.
 \]
-For the Gaussian model $y=H\beta+f+e$ with independent $\beta\sim N(0,\Lambda^{-1})$, $f\sim N(0,K_f)$, and $e\sim N(0,D)$, the leave-one-design-out residual and observation predictive variance are
+Under $y=H\beta+f+e$ with independent $\beta\sim\mathcal{N}(0,\Lambda^{-1})$, $f\sim\mathcal{N}(0,K_f)$, and $e\sim\mathcal{N}(0,D)$:
+\begin{enumerate}[label=(\roman*),leftmargin=1.8em]
+\item The leave-one-design-out predictive residual and observation predictive variance are $e_{-i}=(Qy)_i/Q_{ii}$ and $s_{-i}^2=1/Q_{ii}$, and the posterior covariance of the full latent vector $H\beta+f$ at observed designs is $V=D-DQD$.
+\item Perturbing $d_i\mapsto d_i+\delta_i$ while preserving positive definiteness changes the $i$th full latent posterior variance by
 \[
-e_{-i}=\frac{(Qy)_i}{Q_{ii}},\qquad s_{-i}^2=\frac1{Q_{ii}}.
+V_{ii}-V_{ii}^{\mathrm{new}}=\frac{-\delta_i(1-d_i Q_{ii})^2}{1+\delta_i Q_{ii}}\ge 0\qquad (\forall\,\delta_i\le 0).
 \]
-The full latent posterior covariance at the observed designs is $V=D-DQD$.
+\end{enumerate}
 \end{proposition}
 \begin{proof}
-Marginalizing $\beta$ gives covariance $C=K+H\Lambda^{-1}H^\top$, and Woodbury gives $Q=C^{-1}$. The Gaussian precision conditional formula proves the leave-one-out identities. Put $B_f=K_f+H\Lambda^{-1}H^\top=C-D$. Then
-$V=B_f-B_fC^{-1}B_f=D-DQD$.
+Marginalizing $\beta$ yields $y\sim\mathcal{N}(0,C)$ with $C=K+H\Lambda^{-1}H^\top$, and the Woodbury identity gives $C^{-1}=Q$. Standard Gaussian precision conditioning gives $e_{-i}=(C^{-1}y)_i/C^{-1}_{ii}$ and $s_{-i}^2=1/C^{-1}_{ii}$. Writing $B_f=K_f+H\Lambda^{-1}H^\top=C-D$ yields $V=B_f-B_f C^{-1}B_f=(C-D)-(C-D)Q(C-D)=D-DQD$. For a rank-one diagonal change $C^{\mathrm{new}}=C+\delta_i e_i e_i^\top$, Sherman--Morrison gives $Q^{\mathrm{new}}_{ii}=Q_{ii}/(1+\delta_i Q_{ii})$; substituting $d_i+\delta_i$ and $Q^{\mathrm{new}}_{ii}$ into $V_{ii}^{\mathrm{new}}=(d_i+\delta_i)-(d_i+\delta_i)^2 Q^{\mathrm{new}}_{ii}$ and simplifying gives part~(ii).
 \end{proof}
 
-\begin{proposition}[Full-model replication variance reduction]
-\label{ec:prop:4}
-Under the fixed model of Proposition~\ref{ec:prop:loo}, change the $i$th noise diagonal from $d_i$ to $d_i+\delta_i$, retaining a positive-definite updated covariance. The reduction in full latent variance at $x_i$ is
+\begin{proposition}[Margin error and binomial veto discrimination]
+\label{ec:prop:veto}
+\begin{enumerate}[label=(\roman*),leftmargin=1.8em]
+\item Given $\hat{c}(x)=\hat{\mu}_3(x)+\hat{q}\exp(\hat{\eta}_3(x)/2)-\tau$ and true margin $c(x)=\mu_3(x)+q\sigma_3(x)-\tau$,
 \[
-V_{ii}-V_{ii}^{\mathrm{new}}=
-\frac{-\delta_i(1-d_iQ_{ii})^2}{1+\delta_i Q_{ii}}.
+|\hat{c}(x)-c(x)|\le|\hat{\mu}_3(x)-\mu_3(x)|+|\hat{q}|\sigma_3(x)\!\left(e^{|\hat{\eta}_3(x)-\eta_3(x)|/2}-1\right)+\sigma_3(x)|\hat{q}-q|,
 \]
-It is nonnegative when $\delta_i\le0$. For the ideal aggregation $d_i=\sigma_i^2/n_i$ with fixed $\sigma_i^2$ and no fixed aggregate numerical nugget, one extra independent replication gives the equivalent reduction $V_{ii}^2/(\sigma_i^2+V_{ii})$.
+and centering/standardizing a nonconstant residual vector $z\mapsto(z-\bar{z})/\mathrm{sd}(z)$ is invariant to any positive affine transformation $z\mapsto az+b\mathbf{1}$ ($a>0$).
+\item Fix a design $x$ with true exceedance probability $p(x)=\Prob(Y_3(x)>\tau)$ and $n$ i.i.d.\ evaluations generating $K=\sum_{\ell=1}^n\mathbb{I}(Y_{3,\ell}(x)>\tau)\sim\mathrm{Bin}(n,p(x))$. Consider the one-sided binomial veto rule $G_{\mathrm{bin}}(K;n)=\mathbb{I}(\Prob(\mathrm{Bin}(n,\alpha)\ge K)\ge\gamma_{\mathrm{bin}})$ with $\gamma_{\mathrm{bin}}\in(0,1)$ (and $G_{\mathrm{bin}}(0;n)=1$). If $x\in\Fcal^*$ ($p(x)\le\alpha$), then $\Prob(G_{\mathrm{bin}}(K;n)=1)\ge 1-\gamma_{\mathrm{bin}}$. Conversely, if $p(x)\ge p_1>\alpha$ and $k^\star(n)=\max\{k:\Prob(\mathrm{Bin}(n,\alpha)\ge k)\ge\gamma_{\mathrm{bin}}\}$ satisfies $k^\star(n)/n<p_1$, then by Chernoff's relative-entropy bound,
+\[
+\Prob\big(G_{\mathrm{bin}}(K;n)=1\big)=\Prob\big(\mathrm{Bin}(n,p(x))\le k^\star(n)\big)\le\exp\!\left(-n\,D_{\mathrm{KL}}\!\left(\frac{k^\star(n)}{n}\,\Big\|\,p_1\right)\right),
+\]
+where $D_{\mathrm{KL}}(u\|v)=u\log(u/v)+(1-u)\log((1-u)/(1-v))>0$.
+\end{enumerate}
 \end{proposition}
 \begin{proof}
-Sherman--Morrison yields $Q^{\mathrm{new}}_{ii}=Q_{ii}/(1+\delta_iQ_{ii})$. Substitute this expression and $d_i+\delta_i$ into $D-DQD$ and simplify. The denominator is positive by positive definiteness. In the ideal aggregation case, conditioning on one additional noisy observation of the same latent variable gives the final expression directly.
+Part~(i) follows from writing $\hat{q}\hat{\sigma}_3-q\sigma_3=\hat{q}(\hat{\sigma}_3-\sigma_3)+(\hat{q}-q)\sigma_3$, using $|e^u-1|\le e^{|u|}-1$, and checking scale/shift cancellation in $(az+b\mathbf{1}-\overline{az+b})/(a\,\mathrm{sd}(z))$. For part~(ii), let $S_\alpha(k)=\Prob(\mathrm{Bin}(n,\alpha)\ge k)$. By definition of $k^\star(n)$, $S_\alpha(k^\star(n)+1)<\gamma_{\mathrm{bin}}$, so under $p(x)=\alpha$, $\Prob(G_{\mathrm{bin}}(K;n)=0)=\Prob(\mathrm{Bin}(n,\alpha)\ge k^\star(n)+1)<\gamma_{\mathrm{bin}}$; stochastic monotonicity of $\mathrm{Bin}(n,p)$ in $p$ extends $\Prob(G_{\mathrm{bin}}(K;n)=1)\ge 1-\gamma_{\mathrm{bin}}$ to all $p(x)\le\alpha$. For $p(x)\ge p_1>k^\star(n)/n$, stochastic monotonicity gives $\Prob(\mathrm{Bin}(n,p(x))\le k^\star(n))\le\Prob(\mathrm{Bin}(n,p_1)\le k^\star(n))\le\exp(-n D_{\mathrm{KL}}(k^\star(n)/n\|p_1))$ by the standard binomial Chernoff--Hoeffding bound.
 \end{proof}
-The implementation uses the general diagonal-change expression with its actual noise floor and fixed numerical nugget. The identities hold before refitting features, noise scales, and kernel hyperparameters in response to the newly observed value.
+\begin{remark}
+Proposition~\ref{ec:prop:veto}(ii) applies at a fixed replication count $n$; under adaptive sequential stopping in Stage~3, optional stopping affects exact Type-I calibration, so the binomial gate functions as a high-power operational safety filter evaluated empirically via independent 1,000-scenario out-of-sample tests.
+\end{remark}
 
-\section{Chance margins, shape adjustment, and feasible hypervolume}
-\begin{proposition}[Chance-margin error propagation and affine shape invariance]
-\label{ec:thm:2}
-For $\eta=\log\sigma^2$, $\hat\sigma=e^{\hat\eta/2}$, and
-$\hat c=\hat\mu+\hat q\hat\sigma-\tau$,
-\[
-|\hat c-c|\le|\hat\mu-\mu|+
-|\hat q|\sigma\left(e^{|\hat\eta-\eta|/2}-1\right)+\sigma|\hat q-q|.
-\]
-For a nonconstant vector $z$, the centered standardized vector $(z-\bar z)/\mathrm{sd}(z)$ is unchanged by $z\mapsto az+b\mathbf1$ for $a>0$.
-\end{proposition}
-\begin{proof}
-Add and subtract $\hat q\sigma$, apply the triangle inequality, and use
-$|e^u-1|\le e^{|u|}-1$. The affine invariance follows because the transformed mean is $a\bar z+b$ and standard deviation is $a\mathrm{sd}(z)$.
-\end{proof}
-
-\begin{lemma}[Reference bound for an independent empirical quantile]
+\begin{lemma}[DKW reference bound for empirical tail quantile]
 \label{ec:lem:quantile}
-Let $\varepsilon_1,\ldots,\varepsilon_n$ be i.i.d. with continuous CDF $F$, and let $q=F^{-1}(p)$, $0<p<1$. Suppose the density is at least $f_{\min}>0$ near $q$. Let residual values $z_i$ satisfy $\max_i|z_i-\varepsilon_i|\le\Delta$ on an event $E$, and let $q_z$ be their empirical inverse-CDF quantile. Put $a_\delta=\sqrt{\log(2/\delta)/(2n)}$. When $[q-a_\delta/f_{\min},q+a_\delta/f_{\min}]$ lies in that density neighborhood and $a_\delta<\min(p,1-p)$, with probability at least $1-\delta-\Prob(E^c)$,
-\[
-|q_z-q|\le\Delta+a_\delta/f_{\min}.
-\]
-For $\tilde q=(1-w)q_0+wq_z$, $0\le w\le1$, the corresponding bound is
-\[
-|\tilde q-q|\le(1-w)|q_0-q|+w(\Delta+a_\delta/f_{\min}).
-\]
+Let $\varepsilon_1,\ldots,\varepsilon_n$ be i.i.d.\ with continuous CDF $F$, quantile $q=F^{-1}(1-\alpha)$, and density bounded below by $f_{\min}>0$ near $q$. If perturbed residuals satisfy $\max_i|z_i-\varepsilon_i|\le\Delta$ on event $E$, then with $a_\delta=\sqrt{\log(2/\delta)/(2n)}$ inside the density neighborhood, $\tilde{q}=(1-w)q_0+w q_z$ satisfies $|\tilde{q}-q|\le(1-w)|q_0-q|+w(\Delta+a_\delta/f_{\min})$ with probability at least $1-\delta-\Prob(E^c)$.
 \end{lemma}
 \begin{proof}
-The Dvoretzky--Kiefer--Wolfowitz inequality gives $\sup_z|F_n(z)-F(z)|\le a_\delta$ with probability at least $1-\delta$. The density lower bound converts this to an inverse-CDF error at most $a_\delta/f_{\min}$. Moving every sample by at most $\Delta$ moves each order statistic by at most $\Delta$. Intersect with $E$ and apply the triangle inequality to the convex combination.
+Apply the Dvoretzky--Kiefer--Wolfowitz inequality $\Prob(\sup_t|F_n(t)-F(t)|>a_\delta)\le\delta$, convert vertical CDF error $a_\delta$ to horizontal quantile error $a_\delta/f_{\min}$, add uniform perturbation $\Delta$ of order statistics on $E$, and take the convex combination with $q_0$.
 \end{proof}
-This is a reference result for an independent unfiltered calibration sample. The actual shape adjustment uses selected dependent LOO residuals, a finite-sample quantile level, a skewness/asymmetry condition, and clipping. The method's empirical calibration is evaluated in the experiments.
 
 \begin{theorem}[Conditional feasible-hypervolume loss decomposition]
 \label{ec:thm:3}
-Let $V\subset\mathcal X$ be the visited set, and assume $|\hat c-c|\le\epsilon_c$ on $V$. Fix $a\ge\epsilon_c$, define
+Let $V\subset\Xcal$ be the visited design set, and suppose $|\hat{c}(x)-c(x)|\le\epsilon_c$ and $|\hat{\mu}_k(x)-\mu_k(x)|\le\epsilon_k$ ($k=1,2$) uniformly on $V$. For $a\ge\epsilon_c$, define $I=\{x\in\Xcal:c(x)\le-(a+\epsilon_c)\}$ and $B=I\cap V$. Suppose an admitted set $D$ satisfies $B\subseteq D\subseteq\{x\in V:\hat{c}(x)\le -a\}$ and the returned set $A\subseteq D$ has selection gap $\delta_{\mathrm{sel}}=\widehat{\HV}(D)-\widehat{\HV}(A)\ge 0$, with $\HV$ measured inside bounded box $[L_1,R_1]\times[L_2,R_2]$. Then $A\subseteq\Fcal^*$ and
 \[
-I=\{x\in\mathcal X:c(x)\le-(a+\epsilon_c)\},\quad B=I\cap V,
+\HV(\Fcal^*)-\HV(A)\le\underbrace{[\HV(\Fcal^*)-\HV(I)]}_{\text{boundary buffer gap}}+\underbrace{[\HV(I)-\HV(B)]}_{\text{interior discovery gap}}+\delta_{\mathrm{sel}}+2\big\{(R_2-L_2)\epsilon_1+(R_1-L_1)\epsilon_2\big\}.
 \]
-and suppose an admissible set $D$ satisfies
-\[
-B\subseteq D\subseteq\{x\in V:\hat c(x)\le-a\}.
-\]
-Let $A\subseteq D$ be returned, and put $\delta_{\mathrm{sel}}=\widehat{\HV}(D)-\widehat{\HV}(A)\ge0$. Evaluate true and predicted HV in the same bounded rectangle $[L_1,R_1]\times[L_2,R_2]$, clipping coordinates to this rectangle. Suppose $|\hat\mu_k-\mu_k|\le\epsilon_k$ on $V$, $k=1,2$. Then $A\subseteq\mathcal F^*=\{c\le0\}$ and
-\begin{align}
-\HV(\mathcal F^*)-\HV(A)
-&\le\underbrace{\HV(\mathcal F^*)-\HV(I)}_{\text{boundary gap}}
- +\underbrace{\HV(I)-\HV(B)}_{\text{discovery gap}}+\delta_{\mathrm{sel}}\nonumber\\
-&\quad+2\{(R_2-L_2)\epsilon_1+(R_1-L_1)\epsilon_2\}.
-\label{ec:eq:hv}
-\end{align}
 \end{theorem}
 \begin{proof}
-For $x\in D$, $c(x)\le\hat c(x)+\epsilon_c\le-a+\epsilon_c\le0$. In a bounded rectangle, moving all points by at most $(\epsilon_1,\epsilon_2)$ changes the area of the dominated monotone set by at most
-$L=(R_2-L_2)\epsilon_1+(R_1-L_1)\epsilon_2$.
-To see this, move each coordinate separately. A horizontal shift changes each horizontal section, which is an interval, by at most $\epsilon_1$; integrate over height $R_2-L_2$. The vertical argument is analogous, and clipping cannot increase either change. Since $B\subseteq D$,
-\[
-\HV(B)\le\widehat{\HV}(B)+L\le\widehat{\HV}(D)+L
-=\widehat{\HV}(A)+\delta_{\mathrm{sel}}+L
-\le\HV(A)+\delta_{\mathrm{sel}}+2L.
-\]
-Add $\HV(\mathcal F^*)-\HV(I)$ and $\HV(I)-\HV(B)$ to obtain the claim.
+Every $x\in D$ satisfies $c(x)\le\hat{c}(x)+\epsilon_c\le -a+\epsilon_c\le 0$, so $A\subseteq D\subseteq\Fcal^*$. Shifting objective coordinates by at most $(\epsilon_1,\epsilon_2)$ inside $[L_1,R_1]\times[L_2,R_2]$ alters dominated area by at most $L=(R_2-L_2)\epsilon_1+(R_1-L_1)\epsilon_2$. Since $B\subseteq D$, $\HV(B)\le\widehat{\HV}(B)+L\le\widehat{\HV}(D)+L=\widehat{\HV}(A)+\delta_{\mathrm{sel}}+L\le\HV(A)+\delta_{\mathrm{sel}}+2L$. Adding $\HV(\Fcal^*)-\HV(B)=[\HV(\Fcal^*)-\HV(I)]+[\HV(I)-\HV(B)]$ yields the bound.
 \end{proof}
-The discovery term concerns the entire tightened feasible set. Coverage of the unrestricted Pareto front alone cannot replace it. Also, a strictly positive buffer can exclude boundary Pareto points on a finite domain even as estimation error tends to zero. The implemented posterior-probability recommendation rule and its fallback do not enforce the theorem's deterministic margin premise.
 
-\section{Interpretation and limitations of the theoretical results}
-The initial Gaussian pure-error lemma is exact for a prespecified replication count. Continuing to use its correction after response-dependent replication or with non-Gaussian noise is a working approximation. A finite fourth moment alone does not recover a chi-square sample-variance law. The initial anchor choice seeks informative feature coverage but does not establish a restricted-eigenvalue theorem for a redundant combined dictionary.
+\clearpage
 
-The anchor-residual reliability factor uses dependent fitted LOO residuals. Its median statistic can downweight an unreliable residual fit empirically, but neither an independent Hoeffding argument nor a uniform local-misspecification immunity claim follows. Similarly, a weighted design Gram matrix is not the Fisher information of a hybrid likelihood, and the selected ridge-model F diagnostic is not a prespecified-model null test. Shrinkage toward the pooled model is a regularization mechanism whose behavior is measured on the constant-variance control.
+% =============================================================================
+% APPENDIX C: BENCHMARK SPECIFICATIONS AND COMPLETE 20-SEED PORTRAIT TABLES
+% =============================================================================
+\section{Experimental Specifications and Complete Multi-Budget Results}
+\label{ec:sec:specs_and_tables}
 
-Adaptive-input RKHS concentration can be used for an auxiliary model whose support, kernel, and noise scales are known or fitted on an independent sample and then frozen. Conditioning on such an initial fit, the standardized sequential errors must still be conditionally centered and have a stated sub-Gaussian bound. Retrospectively recomputing all noise weights from the same responses being fitted does not meet that premise. The repeatedly screened and refitted practical model is not assigned this auxiliary confidence guarantee.
-
-Finally, common affine residual invariance does not remove design-dependent mean misspecification. Gated and clipped pooled residual quantiles are not distribution-free conformal prediction. The mathematical results justify components and identify missing conditions; empirical comparisons establish the finite-budget quality, risk, and cost tradeoffs of the complete method.
-
-\section{Historical low-dimensional reconstruction}
+\subsection{Historical Low-Dimensional POSLS-KG Reconstruction}
 \label{ec:sec:phase0}
-The Tan GPR-KG + VEPM implementation provides a historical point of comparison. The reconstruction distinguishes parametric prediction from sampled-set correction, uses estimated variance in feasibility calculations, and examines inconsistent RZDT5 definitions in the original draft. The first objective endpoint in Figure~1(c) is consistent with a second-objective value near one, whereas the appendix-literal expression gives four. A figure-consistent reconstruction and an appendix-literal diagnostic are therefore retained separately. The available MATLAB example implements RZDT2 and does not uniquely determine the historical RZDT5 setting. The additional constraint-threshold variant is a sensitivity case. Changes to the bias prior and candidate search also mean that the reconstructed procedure is not solely a transcription correction.
+
+Table~\ref{ec:tab:phase0} summarizes the errata-corrected low-dimensional ($d=5$, $N=111$) reconstruction of the original POSLS-KG + VEPM framework, verifying the importance of estimated constraint variance over fixed homoscedastic plug-in values ($\sigma^2=0.01$) and documenting the figure-consistent versus appendix-literal \texttt{RZDT5} formulations.
 
 \begin{table}[htbp]
-\centering
-\caption{Historical low-dimensional reconstruction of Tan GPR-KG + VEPM (10 macroreplications, 111 optimization evaluations). Different RZDT5 definitions are separate test problems.}
+\centering\footnotesize\singlespacing
+\setlength{\tabcolsep}{4pt}
+\caption{Historical low-dimensional reconstruction of POSLS-KG + VEPM ($d=5$, $N=111$, 10 macroreplications).}
 \label{ec:tab:phase0}
-\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}p{3.8cm}rrrrrr@{}}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-Configuration & Draft IGD & Feasible IGD & HV ratio & Exact hits & CVR & $\hat\sigma_3^2$ \\
+Configuration & Draft IGD & Feasible IGD & HV Ratio & Exact Hits & CVR & $\hat{\sigma}_3^2$ \\
 \midrule
 RZDT1, VEPM & 0.055 & $0.0305\pm0.0335$ & 93.81\% & 21.0/32 & 0.205 & 0.00409 \\
 RZDT1, fixed $\sigma^2=0.01$ & 0.055 & $0.0948\pm0.0546$ & 78.22\% & 6.2/32 & 0.000 & 0.01000 \\
 RZDT2, VEPM & 0.103 & $0.0146\pm0.0176$ & 98.43\% & 24.9/32 & 0.086 & 0.00367 \\
 RZDT2, fixed $\sigma^2=0.01$ & 0.103 & $0.0997\pm0.1211$ & 84.89\% & 8.3/32 & 0.003 & 0.01000 \\
-RZDT5, figure-consistent, $\tau=0$ & 0.005 & $0.0023\pm0.0027$ & 98.89\% & 12.3/13 & 0.014 & 0.00385 \\
-RZDT5, figure-consistent, $\tau=-0.04$ & 0.005 & $0.0003\pm0.0010$ & 99.83\% & 11.9/12 & 0.014 & 0.00390 \\
+RZDT5, figure-consistent ($\tau=0$) & 0.005 & $0.0023\pm0.0027$ & 98.89\% & 12.3/13 & 0.014 & 0.00385 \\
+RZDT5, figure-consistent ($\tau=-0.04$) & 0.005 & $0.0003\pm0.0010$ & 99.83\% & 11.9/12 & 0.014 & 0.00390 \\
 RZDT5, appendix-literal & --- & $0.1563\pm0.0477$ & 96.58\% & 0.6/13 & 0.019 & 0.00388 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\section{Synthetic benchmark specifications}
+\subsection{Synthetic Benchmark Suite and Operational Simulator Specifications}
 \label{ec:sec:benchmarks}
-The ten problems span $d=5$ to $50$, misaligned mean and variance supports, nonlinear mean structure, ordered spectral structure, a coordinate-permuted control, shifted-exponential noise, and a constant-variance control. Variance ratios in the table are descriptive ratios of the 98th and 2nd percentiles on the benchmark's probe sample. Spectral HV ratios use a fixed approximate reference front; they are relative-to-reference measures and may exceed one.
+
+Table~\ref{ec:tab:bench} details all ten synthetic test problems (P1--P10). Operational case studies comprise:
+\begin{enumerate}[leftmargin=1.8em,itemsep=2pt]
+\item \textbf{24-Hour Emergency Department Staffing (\texttt{ED-Staff-24}):} Nonstationary $M_t/G/s_t$ discrete-event queue over $x\in\{4,\ldots,14\}^{24}$ ($|\Xcal|=11^{24}$) with diurnal arrival rates $6$--$29$~patients/hr multiplied by daily lognormal surge $\xi_d$ ($\sigma_\xi=0.16$), lognormal service times (mean $21.6$~min, $\mathrm{CV}=0.65$), 4-hour cyclic warm-up, and monotone non-rewinding shift-change service mechanics. Objectives minimize normalized staffing cost $f_1(x)$ and expected patient waiting time $f_2(x)$ subject to $\Prob(W_{90}(x)\le 0.75\text{ hr})\ge 0.95$ (modeled via the strictly increasing event-preserving transform $Y_3=\log(W_{90}+0.05)\le\log(0.80)$, and audited out-of-sample directly on raw $W_{90}>0.75$~hr across $1{,}000$ independent days).
+\item \textbf{24-Hour Campus Microgrid BESS Dispatch (\texttt{Microgrid-BESS-24}):} Real 2024 CAISO hourly load, solar, SP15 price, and emissions series ($8{,}784$ hours; $183$ training days and $183$ disjoint holdout days) over $x\in\{0,\ldots,10\}^{24}$ ($|\Xcal|=11^{24}$), $1.50$~MW / $4.5$~MWh BESS with peak-shaving droop control, minimizing expected net import cost and grid-related emissions/cycling cost subject to $\Prob(\max_h P_{\mathrm{grid},h}\le 3.65\text{ MW})\ge 0.95$.
+\end{enumerate}
 
 \begin{table}[htbp]
-\centering
-\caption{Ten-problem synthetic suite. The variance ratio is the constraint-variance 98th/2nd-percentile ratio on a probe sample.}
+\centering\footnotesize\singlespacing
+\setlength{\tabcolsep}{2.8pt}
+\caption{Specifications of the ten-problem synthetic benchmark suite ($\alpha=0.05$).}
 \label{ec:tab:bench}
-\small
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.15cm}r >{\raggedright\arraybackslash}p{1.65cm}>{\raggedright\arraybackslash}p{1.45cm}r >{\raggedright\arraybackslash}p{4.5cm}@{}}
+\begin{tabular}{@{}llrlrl@{}}
 \toprule
-Problem / structure & $d$ & Size & Noise & Ratio & Main feature \\
+ID & Benchmark & $d$ & $|\Xcal|$ & Var.\ Ratio & Structural \& Statistical Regime \\
 \midrule
-\texttt{Het-RZDT1} / box & 5 & $101^5$ & Gaussian & 36.5 & Convex front, variable variance \\
-\texttt{Het-RZDT2} / box & 5 & $101^5$ & Gaussian & 68.7 & Disconnected two-branch front \\
-\texttt{Het-RZDT5-Smooth} / box & 5 & 40,176 & Gaussian & 95.6 & Smooth front, narrow feasible band \\
-\texttt{HD-Sparse-20} / box & 20 & $11^{20}$ & Gaussian & 188.7 & Different mean/variance supports; interactions \\
-\texttt{HD-Sparse-50} / box & 50 & $11^{50}$ & Gaussian & 162.6 & Sparse leading terms, dense tail \\
-\texttt{HD-Nonlin-20} / box & 20 & $11^{20}$ & Gaussian & 198.4 & Congestion kink and oscillation \\
-\texttt{HD-Spectral-30} / profile & 30 & $11^{30}$ & Gaussian & 136.1 & Nonconstant spectral modes \\
-\texttt{HD-Spectral-30-}\newline\texttt{Permuted} / profile & 30 & $11^{30}$ & Gaussian & 120.1 & Coordinate-permuted control \\
-\texttt{HD-Skewed-20} / box & 20 & $11^{20}$ & Shifted exponential & 160.8 & Right tail, $q_{0.95}=1.996$ \\
-\texttt{Homo-Null-20} / box & 20 & $11^{20}$ & Gaussian & 1.0 & Constant-variance control \\
+P1 & \texttt{Het-RZDT1} & 5 & $101^5$ & 36.5 & Convex front, multiplicative heteroscedasticity \\
+P2 & \texttt{Het-RZDT2} & 5 & $101^5$ & 68.7 & Disconnected two-branch front, boundary variance gradient \\
+P3 & \texttt{Het-RZDT5-Smooth} & 5 & $40{,}176$ & 95.6 & Narrow feasible band, integer lattice \\
+P4 & \texttt{HD-Sparse-20} & 20 & $11^{20}$ & 188.7 & Misaligned mean $\{0..4\}$ vs.\ variance $\{0,1,5,6\}$ supports \\
+P5 & \texttt{HD-Sparse-50} & 50 & $11^{50}$ & 162.6 & High-dimensional misaligned variance $\{0,2,6,7\}$, dense tail \\
+P6 & \texttt{HD-Nonlin-20} & 20 & $11^{20}$ & 198.4 & Congestion kink \& sinusoidal mean (stresses $r=1$ residuals) \\
+P7 & \texttt{HD-Spectral-30} & 30 & $11^{30}$ & 136.1 & Ordered temporal profile (DCT modes $\{1,2,3,5,6\}$) \\
+P8 & \texttt{HD-Spectral-30-Permuted} & 30 & $11^{30}$ & 120.1 & Adversarial coordinate-permuted control (breaks DCT prior) \\
+P9 & \texttt{HD-Skewed-20} & 20 & $11^{20}$ & 160.8 & Right-skewed $\mathrm{Exp}(1)-1$ constraint noise ($q_{0.95}=1.996$) \\
+P10 & \texttt{Homo-Null-20} & 20 & $11^{20}$ & 1.0 & Homoscedastic null-control ($\sigma_3(x)\equiv 0.08$) \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\section{Comparison methods and independent evaluation}
-\label{ec:sec:protocol}
-The synthetic comparison uses eight implementable methods. The BoTorch adapter uses radial-basis-function GPs and mixes analytic constrained EHVI with qLogNEHVI ranking of a short list: qLogNEHVI is invoked every fifth step when at most 45 feasible observations are available, on at most 24 candidates. Posterior objective samples are negated for the maximization convention used by qLogNEHVI. The four-region comparator is MORBO-inspired and uses local discrete Gaussian models. Both adapters retain the output standardization from the last hyperparameter fit between fits and express newly incorporated observations in those coordinates. The heteroscedastic ParEGO adapter fits sample-variance and mean GPs and uses scalarized improvement; it is not the original jointly fitted hetGP/IMSPE policy. The Tan adapter retains KG and VEPM but extends candidate generation and terminal selection. The pooled and R1 variants are included in method comparisons; R1 changes initialization, residual variance learning, and terminal allocation, so it is a whole-policy comparison rather than an isolated replication intervention.
+\subsection{Complete Synthetic, Statistical, Ablation, and Operational Tables}
+\label{ec:sec:all_tables}
 
-The SAAS adapter uses BoTorch's fully Bayesian sparse axis-aligned prior and Pyro NUTS (64 warmup steps, 32 retained-chain steps before thinning by eight, maximum tree depth five), refitting every 80 steps on at most 160 observations selected from recent and uniformly sampled earlier observations. Between refits, retained parameter draws are conditioned on all observed designs in the last NUTS fit's output-standardization coordinates, with fixed equal mixture weights. This updates the conditional GP predictions without recomputing the full-data hyperparameter posterior. Its acquisition evaluates a moment-matched Gaussian approximation to the predictive mixture, not the exact mixture EHVI. Failed NUTS or marginal-likelihood fits are recorded as failed runs; other acquisition fallbacks are reported with the run summaries.
+All tables below are formatted natively in portrait orientation over all $20$ paired macroreplications per configuration, with optimization budgets $N\in\{300,500,800\}$ and $1{,}000|A|$ independent operational evaluation calls reported explicitly.
 
-All methods receive the same optimization budget $N\in\{300,500,800\}$, but their modeling, candidate, and terminal policies differ. In particular the default S-HetMOO terminal threshold is 0.72 with a stricter singleton rule, the BoTorch/MORBO-inspired/SAAS adapters use 0.60, and the heteroscedastic ParEGO adapter uses 0.65. Comparisons therefore concern complete policies. A joint removal of sequential replication and terminal allocation measures their combined intervention.
-
-For synthetic problems, analytical feasibility and objectives are used only for evaluation. Feasible hypervolume excludes truly infeasible recommendations, while CVR records their proportion in the full returned set. The maximum positive physical chance-margin violation is reported by run. The number of returned designs, optimization evaluations, and timing accompany quality metrics. Macroreplications use paired random seeds; shared seeds alone do not make action paths identical.
-
-Engineering evaluation uses 1,000 independent post-optimization scenarios per returned design, with common random numbers across designs. The primary empirical-feasibility threshold is 0.05; 0.065 is retained as a tolerance sensitivity. If $\hat p_x$ is the scenario violation frequency, the reported risk summaries include the fraction of returned designs with $\hat p_x>0.05$, the mean $\hat p_x$ across returned designs, and the maximum $\hat p_x$ within each run. Averages of run maxima are labeled as such. These are empirical performance measures, not simultaneous binomial safety certificates. OOS cost is $1{,}000|A|$ additional scenarios per run and is separate from the optimization budget and optimization time.
-
-\section{Operational models and data provenance}
-The emergency-department model is a first-come-first-served $M_t/G/s_t$ queue with hourly capacity changes, a four-hour cyclic warm-up, and a fixed 24-hour arrival cohort. Arrival, completion, and shift-change events advance one nondecreasing simulation clock. At a capacity decrease, patients already in service finish, and a queued patient starts only when the number in service is below the current capacity. Waiting patients remain in arrival order. Arrivals range from 6 to 29 patients per hour before a daily lognormal multiplier; lognormal service durations have mean 21.6 minutes and coefficient of variation 0.65. These are literature-informed synthetic inputs, not patient records.
-
-The microgrid model uses the archived 2024 CAISO hourly demand, solar, day-ahead SP15 price, and emissions-estimate series (8,784 hours, 366 days). Alternating calendar days form disjoint pools of 183 optimization days and 183 held-out evaluation days. Missing-hour interpolation is documented in the data preparation record. Grid carbon intensity is derived from reported emissions divided by demand and clipped to $[0.02,1.00]$ tonnes/MWh. CAISO describes its operational emissions series as approximate estimates. The resulting objective is modeled grid-related operational emissions, not a complete measured facility carbon account.
-
-Facility load and solar scaling use only the optimization pool. Battery power and energy capacities (1.50 MW and 4.5 MWh), charging efficiencies, EV-demand perturbations, retail tariff additions, cycle-wear cost, and feeder limit are simulation assumptions. The 1,000 evaluation scenarios resample the 183 held-out days with replacement and add independent EV perturbations. They are not 1,000 distinct historical days and do not establish future-year generalization.
-
-\section{Complete synthetic results}
-\label{ec:sec:syntheticresults}
-Tables~\ref{ec:tab:synthetic300}--\ref{ec:tab:synthetic800} report all ten problems, eight methods, and three optimization budgets, with 20 macroreplications per configuration. Hypervolume is evaluated on the truly feasible subset of the returned set and divided by the problem's reference hypervolume. It is displayed as a percentage. The spectral problems use approximate reference fronts, so a ratio above 100\% is possible and does not signify a value above the true optimum. The returned and feasible columns count designs, not necessarily distinct objective vectors or exact Pareto-optimal designs. There is no common eight-design cap in these comparisons.
-
-For a returned set $A$, CVR is the fraction of its designs that violate the physical chance constraint. Thus CVR is a recommendation error rate; it is different from the violation probability of one design. The margin column averages the runwise maximum of $\max\{c(x),0\}$ over returned designs. Constraint log-variance RMSE is measured on a fixed prediction panel, separately from terminal evaluation. It is not objective extrapolation error or error in validation sample means. Unless a smaller denominator is displayed, summary statistics use all 20 macroreplications, with one equally weighted contribution per run.
-
-IGD is the average distance from the reference-front points to the truly feasible returned objective set. It is undefined when that set is empty. Its reported mean is conditional on a nonempty feasible set, and the contributing run count is shown whenever it is below 20. In particular, MORBO-inspired on P2 at $N=800$ has 19 contributing IGD values. The empty-feasible-set run remains included with zero feasible hypervolume and zero feasible-set size. Conditional IGD should therefore be interpreted together with feasible hypervolume, feasible cardinality, and CVR.
-
-At $N=800$, S-HetMOO has mean feasible-HV ratios of 96.2\%, 87.2\%, and 100.0\% on P1--P3, respectively, with mean truly feasible returned-set sizes of 24.4, 30.8, and 22.7. P2 remains variable across runs, with a 19.0-percentage-point standard deviation in HV. P3's rounded reference-HV recovery and IGD do not by themselves establish exact recovery of every Pareto design. On the higher-dimensional nonlinear and ordered spectral problems, P6 and P7, the corresponding mean ratios are 96.3\% and 100.3\%, with CVRs of 3.7\% and 0.4\%. These results support the use of shared structure on the tested problems, while the complete tables retain the cases where that structure is unhelpful.
-
-\begin{landscape}
 \input{tables/ec_synthetic.tex}
-\end{landscape}
-
-\section{Paired comparisons and heterogeneous performance}
-\label{ec:sec:pairedresults}
-Tables~\ref{ec:tab:paired300}--\ref{ec:tab:paired800} give the mean paired feasible-HV difference between S-HetMOO and each comparator, together with a two-sided paired Wilcoxon test. Holm adjustment is applied to the seven comparisons within each problem and budget. Synthetic differences are percentage points of reference-HV recovery. Tables~\ref{ec:tab:paired_ed24} and~\ref{ec:tab:paired_microgrid24} use engineering feasible HV in its reported scale, under the primary 5\% empirical-feasibility criterion. These are separate comparison families; the tables do not constitute one multiplicity-adjusted test over all problems and budgets. A nonsignificant comparison does not establish equivalence.
-
-The positive and negative comparisons have substantive implications. At $N=800$, S-HetMOO exceeds the pooled policy in mean HV on P1 and P3--P9, with Holm-adjusted $p<0.05$ in each of those comparisons. The benefits on P6 and P7 accompany lower log-variance prediction error. On P8, however, S-HetMOO is below R1, BoTorch, and SAAS at every budget with adjusted $p<0.05$. At $N=800$ its differences from those methods are $-2.14$, $-3.65$, and $-2.24$ percentage points. The coordinate-permuted spectral case therefore limits the usefulness of the ordering assumption.
-
-The other adverse results also matter. R1 has higher feasible HV on P2 and P5 at $N=300$ and on the skewed P9 at $N=300$ and $500$, with adjusted $p<0.05$. SAAS exceeds S-HetMOO on the constant-variance P10 at all three budgets and on P5 at $N=300$, also with adjusted $p<0.05$. At $N=800$, S-HetMOO and the pooled model have similar mean HV on P10, but the pooled model has lower log-variance RMSE (0.066 versus 0.094). These findings do not support a uniformly superior policy or a general benefit from adding heteroscedastic structure. In particular, the R1 comparisons cannot identify an isolated advantage of replication allocation because several policy components change together.
-
 \input{tables/ec_pairwise.tex}
-
-\section{Engineering quality, risk, and threshold sensitivity}
-\label{ec:sec:engineeringresults}
-Tables~\ref{ec:tab:ed24} and~\ref{ec:tab:microgrid24} report every engineering comparison. A design contributes to primary feasible HV only if its independent scenario violation frequency is at most 5\%. CVR$_{5\%}$ is the proportion of returned designs exceeding this criterion; it is not a target risk level of 5\% for CVR itself. ``All feasible'' is the percentage of runs in which every recommended design satisfies that empirical criterion. ``Mean max.'' averages the largest designwise violation frequency in each run, while ``Worst max.'' is the largest of those maxima over the 20 runs. The corresponding 6.5\% columns describe sensitivity to a relaxed empirical criterion; they do not replace the primary evaluation.
-
-The ED case exposes a substantial risk limitation. At $N=500$, S-HetMOO has strict feasible HV $0.0443\pm0.0839$, CVR 83.1\%, and only 10\% all-feasible runs. At $N=800$, strict feasible HV increases to $0.1083\pm0.1503$, but CVR remains 71.6\% and the all-feasible proportion remains 10\%. The mean and worst run maxima at that budget are 8.19\% and 19.70\%. None of the ED strict-HV comparisons rejects after the stated Holm adjustment. The tolerance criterion produces larger HV values, but it does not establish satisfactory physical chance-constraint performance.
-
-In the microgrid case, S-HetMOO's strict mean HV increases from 0.00473 at $N=300$ to 0.01214 at $N=800$, and its CVR decreases from 72.6\% to 48.0\%. At $N=800$, it exceeds SAAS, variance-GP ParEGO, the Tan adapter, and MORBO-inspired in the paired strict-HV comparisons with adjusted $p<0.05$. The pooled policy nevertheless has higher mean strict HV (0.01934), lower CVR (22.0\%), and a larger all-feasible-run proportion (70\% versus 40\%). The S-HetMOO-minus-pooled HV difference has adjusted $p=0.093$, so the difference in means is not a significant paired result at the 5\% level. Returned-set size and independent evaluation cost differ considerably between these policies, as reported below.
-
-\begin{landscape}
 \input{tables/ec_engineering.tex}
-\end{landscape}
-
-The ED threshold sensitivity in Table~\ref{ec:tab:threshold} holds the optimization budget at $N=500$ and varies the posterior recommendation threshold. The default remains 0.72. Increasing it to 0.82 raises mean strict HV from 0.0443 to 0.0641 and lowers CVR from 83.1\% to 72.7\%, but only 20\% of runs then return entirely empirically feasible sets, and the worst designwise violation frequency is still 44.7\%. A higher posterior threshold is therefore insufficient to resolve this operational risk discrepancy. The sensitivity results describe this tradeoff without retrospectively selecting a new default.
-
 \input{tables/ec_threshold.tex}
-
-\section{Component comparisons and observed budget allocation}
-\label{ec:sec:components}
-Tables~\ref{ec:tab:sensitivity} and~\ref{ec:tab:ablation} report the prescribed component comparisons at $N=500$. Initial replication counts of two and four, two alternative budget splits, and recommendation thresholds of 0.65 and 0.80 are compared with the default on P5 and P6. None is uniformly best across feasible HV, CVR, and log-variance RMSE. For example, four initial replications reduce mean RMSE relative to the default on both problems, but mean feasible HV decreases from 92.24\% to 91.76\% on P5 and from 95.64\% to 94.71\% on P6. This is a finite-budget tradeoff rather than evidence that more precise variance estimation always improves the final frontier.
-
-The component contrasts provide more specific support. On P6, the full policy has mean feasible HV 95.64\% and CVR 0.98\%, compared with 90.43\% and 9.37\% for pooled variance and 94.41\% and 17.95\% after jointly removing sequential replication and terminal allocation. On P7, the ordered spectral policy attains 98.32\% mean feasible HV, compared with 81.52\% for the box representation. On skewed P9, the shape-adjusted policy has mean feasible HV 91.43\% and CVR 7.39\%, compared with 92.17\% and 12.78\% when a Gaussian quantile is used. The tail adjustment improves this empirical recommendation-risk measure while giving up some HV. These are comparisons of the specified interventions, not separate causal estimates for every component. Default and pooled configurations shared with the main comparison use the same macroreplications and are not independent additional samples.
-
 \input{tables/ec_components.tex}
-
-Table~\ref{ec:tab:allocation} describes the allocation actually used by S-HetMOO. Sequential new-design evaluations, sequential repeated evaluations, and terminal evaluations are reported separately; initial evaluations are excluded from these three columns. Under the default initial replication count and rounded budget split, initial evaluations number 57, 96, and 153 and terminal evaluations number 36, 60, and 96 for $N=300,500,800$, respectively. The sum of all four components is the prescribed optimization budget. The sequential-repeat column records adaptive repeat evaluations after initialization, rather than the initial replicated observations or the terminal allocation.
-
-Replication frequency varies with the problem. At $N=800$, mean sequential repeat counts are 52.2 on P1, 75.0 on P2, 8.1 on P3, and 21.1 on P5. They are 16.5 for ED and 3.0 for the microgrid. These counts establish that the implemented policy uses both exploration and repeated evaluations; they do not by themselves establish that its allocation is superior to a matched fixed-replication policy.
-
 \input{tables/ec_allocation.tex}
-
-\section{Evaluation costs and computational expenditure}
-\label{ec:sec:costs}
-Table~\ref{ec:tab:cost} separates optimization evaluations from independent engineering evaluation scenarios. Each returned design receives 1,000 scenarios, so a run with returned set $A$ uses $N+1{,}000|A|$ physical evaluations in total. Counts in the table are calculated from the run records before rounding displayed set sizes. Synthetic analytical quality evaluation does not consume additional stochastic simulation responses. Repeated presentation of a shared configuration in a component comparison does not add physical evaluations.
-
-The comparison fixes optimization budgets, not total physical evaluation cost. For example, at $N=800$ in the microgrid, the pooled policy returns an average of 74.25 designs and uses 74,250 OOS scenarios, whereas S-HetMOO returns 5.7 designs and uses 5,700 OOS scenarios. Their mean total physical evaluation costs are therefore 75,050 and 6,500, respectively. At the same optimization budget in ED, S-HetMOO uses an average of 3,850 independent scenarios, for 4,650 total evaluations. These differences are relevant when interpreting both quality and the practical cost of validating the returned sets.
-
-Optimization and OOS runtimes are reported separately where recorded. Missing timing measurements remain unavailable rather than being imputed. Some baseline timings were obtained in earlier executions, and shared cluster workloads differ, so wall-clock measurements describe the observed computational expenditure rather than a controlled hardware-speed ranking. The principal controlled comparisons concern optimization budget, feasible approximation quality, recommendation risk, and the explicitly reported independent evaluation cost.
-
-\begin{landscape}
 \input{tables/ec_costs.tex}
-\end{landscape}
+
 \end{document}

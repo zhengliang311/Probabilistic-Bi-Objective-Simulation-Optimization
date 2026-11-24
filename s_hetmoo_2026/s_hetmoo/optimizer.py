@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+from scipy.stats import binom
 
 from benchmarks.synthetic_suite import HetDiscreteMOOProblem
 from phase0_tan_errata.problems import compute_hv_2d, pareto_nondominated_mask
@@ -37,7 +38,7 @@ class SHetMOOConfig:
     stage3_frac: float = 0.12          # ~60 evals for finalist OCBA at N=500
     n_trust_regions: int = 4
     rescreen_every: int = 15           # re-screen sparse active support + GP MLL every 15 steps
-    max_finalists: int = 8
+    max_finalists: int = 12
     terminal_pfeas_thresh: float = 0.72  # conservative terminal admission threshold
     use_heteroscedastic: bool = True
     use_tail_calibration: bool = True
@@ -111,73 +112,140 @@ class SHetMOOOptimizer:
             n_regions=self.cfg.n_trust_regions,
         )
 
-    def _select_finalists(self, tau_e: float, ref_point: Tuple[float, float]) -> List[int]:
-        """Select up to max_finalists diverse predicted-Pareto designs for Stage-3 OCBA."""
-        X_obs = self.surrogate._X_arr
+    def _certified_feasibility(
+        self, tau_e: float
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Compute hybrid empirical-surrogate log P_feas, P_feas, empirical exceedance gate,
+        and bias-shrunk objective/constraint means across all observed designs.
+
+        As replication count n_i grows, constraint mean and variance smoothly shrink from
+        the global compressed surrogate toward the zero-approximation-bias within-design
+        sample mean and EB-moderated sample variance, paired with a one-sided binomial
+        exceedance veto against H0: p(x) <= alpha.
+        """
+        X_obs, n_obs, Y_obs, SSE_obs = self.surrogate._sync_arrays()
         mu_obs, var_mu_obs, eta_obs, var_eta_obs = self.surrogate.predict_all(X_obs)
-        log_p_feas = self.surrogate.predict_log_chance_feasibility(
-            mu_obs[:, 2], var_mu_obs[:, 2], eta_obs[:, 2], var_eta_obs[:, 2], tau_e=tau_e
+        sig2_surr = np.exp(eta_obs[:, 2])
+
+        # Smooth within-design shrinkage weight w_i = n_i / (n_i + 4) for n_i >= 3
+        w_emp = np.where(n_obs >= 3, n_obs / (n_obs + 4.0), 0.0)
+        df_i = np.maximum(n_obs - 1, 1).astype(float)
+        s2_within_mod = np.where(
+            n_obs >= 2,
+            (SSE_obs[:, 2] + 2.5 * sig2_surr) / (df_i + 2.5),
+            sig2_surr,
         )
-        p_feas = np.clip(np.exp(np.clip(log_p_feas, -60.0, 0.0)), 1e-12, 1.0 - 1e-12)
-        # Candidate finalists: reasonably feasible (P_feas >= 0.40) and non-dominated (or near front)
-        cand_mask = p_feas >= 0.40
+        mu3_hyb = (1.0 - w_emp) * mu_obs[:, 2] + w_emp * Y_obs[:, 2]
+        sig2_hyb = np.maximum((1.0 - w_emp) * sig2_surr + w_emp * s2_within_mod, 1e-8)
+        eta3_hyb = np.log(sig2_hyb)
+        var_mu3_hyb = np.maximum(
+            ((1.0 - w_emp) ** 2) * var_mu_obs[:, 2] + (w_emp ** 2) * (s2_within_mod / np.maximum(n_obs, 1)),
+            1e-10,
+        )
+        var_eta3_hyb = np.where(
+            n_obs >= 3,
+            np.minimum(var_eta_obs[:, 2], 2.0 / np.maximum(df_i + 2.0, 1.0)),
+            var_eta_obs[:, 2],
+        )
+
+        log_p_hyb = self.surrogate.predict_log_chance_feasibility(
+            mu3_hyb, var_mu3_hyb, eta3_hyb, var_eta3_hyb, tau_e=tau_e
+        )
+        p_hyb = np.clip(np.exp(np.clip(log_p_hyb, -60.0, 0.0)), 1e-12, 1.0 - 1e-12)
+
+        # Direct physical exceedance veto:
+        #   - n_i == 1: never recommend an unverified singleton whose sole observation violated tau_e
+        #   - n_i >= 2: one-sided binomial survival Pr(Bin(n_i, alpha) >= k_i) >= 0.30
+        #               (vetoes >=1 exceedance in <=7 runs or >=2 exceedances in <=21 runs!)
+        k_exc = self.surrogate.exceedance_counts(tau_e)
+        alpha = self.problem.alpha
+        p_binom = np.where(k_exc == 0, 1.0, binom.sf(k_exc - 1, n_obs, alpha))
+        emp_gate = np.where(
+            n_obs == 1,
+            k_exc == 0,
+            (p_binom >= 0.30) & ((n_obs < 8) | ((k_exc / np.maximum(n_obs, 1)) <= alpha + 0.025)),
+        )
+
+        # Also shrink predicted objectives f1, f2 toward sample means on well-replicated designs
+        w_obj = np.where(n_obs >= 4, n_obs / (n_obs + 6.0), 0.0)[:, None]
+        mu_obj_hyb = (1.0 - w_obj) * mu_obs[:, :2] + w_obj * Y_obs[:, :2]
+        return log_p_hyb, p_hyb, emp_gate, mu_obj_hyb
+
+    def _select_finalists(
+        self, tau_e: float, ref_point: Tuple[float, float], excluded: Optional[ set ] = None
+    ) -> List[int]:
+        """Select up to max_finalists diverse predicted-Pareto designs for Stage-3 confirmation."""
+        X_obs = self.surrogate._X_arr
+        log_p_feas, p_feas, emp_gate, mu_obj = self._certified_feasibility(tau_e)
+        excl_mask = np.zeros(len(X_obs), dtype=bool)
+        if excluded:
+            for idx in excluded:
+                if 0 <= idx < len(X_obs):
+                    excl_mask[idx] = True
+
+        # Candidate finalists: pass empirical gate and reasonably feasible (P_feas >= 0.35)
+        cand_mask = (~excl_mask) & emp_gate & (p_feas >= 0.35)
         if not np.any(cand_mask):
-            # Underflow-free fallback: top-q highest log P_feas designs
-            order = np.argsort(-log_p_feas)
+            cand_mask = (~excl_mask) & (p_feas >= 0.25)
+        if not np.any(cand_mask):
+            valid_idx = np.where(~excl_mask)[0]
+            if len(valid_idx) == 0:
+                valid_idx = np.arange(len(X_obs))
+            order = valid_idx[np.argsort(-log_p_feas[valid_idx])]
             return [int(i) for i in order[: self.cfg.max_finalists]]
 
         cand_idx = np.where(cand_mask)[0]
-        F_cand = mu_obs[cand_idx, :2]
+        F_cand = mu_obj[cand_idx]
         nd_mask = pareto_nondominated_mask(F_cand)
         nd_idx = cand_idx[nd_mask]
 
-        # If more than max_finalists, pick evenly spaced along f1 (endpoints + interior spread)
         if len(nd_idx) > self.cfg.max_finalists:
-            order = np.argsort(mu_obs[nd_idx, 0])
+            order = np.argsort(mu_obj[nd_idx, 0])
             nd_sorted = nd_idx[order]
             picks = np.unique(np.rint(np.linspace(0, len(nd_sorted) - 1, self.cfg.max_finalists)).astype(int))
             return [int(nd_sorted[p]) for p in picks]
 
-        # If fewer than max_finalists, pad with second-layer non-dominated high-P_feas points
         selected = [int(i) for i in nd_idx]
         if len(selected) < self.cfg.max_finalists:
             rem = [int(i) for i in cand_idx if int(i) not in set(selected)]
             if rem:
-                F_rem = mu_obs[rem, :2]
+                F_rem = mu_obj[rem]
                 nd2 = pareto_nondominated_mask(F_rem)
                 extra = [rem[j] for j in np.where(nd2)[0]]
-                # Sort extras by highest P_feas
                 extra.sort(key=lambda idx: -p_feas[idx])
                 selected.extend(extra[: (self.cfg.max_finalists - len(selected))])
         return selected
 
     def _recommend_final_front(self, tau_e: float) -> np.ndarray:
-        """Extract final non-dominated Pareto set passing terminal probability confidence."""
+        """Extract final non-dominated Pareto set passing hybrid empirical-surrogate certification."""
         X_obs = self.surrogate._X_arr
         n_obs = self.surrogate._n_arr
-        mu_obs, var_mu_obs, eta_obs, var_eta_obs = self.surrogate.predict_all(X_obs)
-        log_p_feas = self.surrogate.predict_log_chance_feasibility(
-            mu_obs[:, 2], var_mu_obs[:, 2], eta_obs[:, 2], var_eta_obs[:, 2], tau_e=tau_e
-        )
-        p_feas = np.clip(np.exp(np.clip(log_p_feas, -60.0, 0.0)), 1e-12, 1.0 - 1e-12)
-        # Prefer designs passing terminal confidence threshold; require stricter certainty for
-        # unverified singletons (n_obs == 1) whenever Stage-3 OCBA verified candidates exist!
-        if self.cfg.use_stage3_ocba and np.any((n_obs >= 2) & (p_feas >= self.cfg.terminal_pfeas_thresh)):
-            singleton_thresh = max(self.cfg.terminal_pfeas_thresh + 0.12, 0.86)
-            admit = ((n_obs >= 2) & (p_feas >= self.cfg.terminal_pfeas_thresh)) | (
-                (n_obs == 1) & (p_feas >= singleton_thresh)
-            )
+        log_p_feas, p_feas, emp_gate, mu_obj = self._certified_feasibility(tau_e)
+
+        # Singletons already incur wider posterior variance var_mu3 (n_i=1) and must satisfy k_exc==0;
+        # a mild +0.03 margin preserves discovered Pareto coverage while favoring verified finalists.
+        rep_cert = (n_obs >= 2) & emp_gate & (p_feas >= self.cfg.terminal_pfeas_thresh)
+        if self.cfg.use_stage3_ocba and np.any(rep_cert):
+            singleton_thresh = min(self.cfg.terminal_pfeas_thresh + 0.03, 0.78)
+            admit = rep_cert | ((n_obs == 1) & emp_gate & (p_feas >= singleton_thresh))
         else:
-            admit = p_feas >= self.cfg.terminal_pfeas_thresh
+            admit = emp_gate & (p_feas >= self.cfg.terminal_pfeas_thresh)
+
         if not np.any(admit):
-            admit = p_feas >= 0.50
+            admit = emp_gate & (p_feas >= 0.50)
         if not np.any(admit):
-            # Underflow-free conservative fallback: single safest observed point
-            best_safe = int(np.argmax(log_p_feas + 1e-3 * np.minimum(n_obs, 5)))
+            # Conservative fallback: safest empirically clean (or highest certified log P_feas) point
+            clean_ids = np.where(emp_gate)[0]
+            if len(clean_ids) > 0:
+                best_safe = int(clean_ids[int(np.argmax(log_p_feas[clean_ids] + 0.02 * np.minimum(n_obs[clean_ids], 8)))])
+            else:
+                k_exc = self.surrogate.exceedance_counts(tau_e)
+                emp_rate = k_exc / np.maximum(n_obs, 1)
+                best_safe = int(np.argmin(emp_rate - 1e-3 * log_p_feas))
             return X_obs[best_safe : best_safe + 1].copy()
 
         X_adm = X_obs[admit]
-        F_adm = mu_obs[admit, :2]
+        F_adm = mu_obj[admit]
         nd = pareto_nondominated_mask(F_adm)
         X_pf = X_adm[nd]
         F_pf = F_adm[nd]
@@ -189,33 +257,48 @@ class SHetMOOOptimizer:
         rng = np.random.default_rng(seed)
         N_tot = int(self.cfg.total_budget)
 
-        # Compute exact stage budgets summing strictly to N_tot
+        # Compute exact stage budgets summing strictly to N_tot:
+        # Split-Plot Stage-1 Design: combine a Christoffel Pure-Error Core (m_pe x r0 reps)
+        # for unbiased variance/misspecification auditing with Space-Filling Leverage Scouts
+        # (m_scout x 1 rep) to double initial spatial coverage under tight budgets.
+        n_stage1 = min(max(24, int(round(N_tot * self.cfg.stage1_frac))), int(0.35 * N_tot))
         if self.cfg.stage1_reps >= 2:
-            m_anchors = max(12, int(round((N_tot * self.cfg.stage1_frac) / self.cfg.stage1_reps)))
-            n_stage1 = min(m_anchors * self.cfg.stage1_reps, int(0.35 * N_tot))
-            m_anchors = n_stage1 // self.cfg.stage1_reps
-            n_stage1 = m_anchors * self.cfg.stage1_reps
+            r0 = int(self.cfg.stage1_reps)
+            m_pe = max(7, int(round((0.76 * n_stage1) / r0)))
+            if m_pe * r0 > n_stage1:
+                m_pe = max(4, n_stage1 // r0)
+            m_scout = max(0, n_stage1 - m_pe * r0)
+            rep_schedule = [r0] * m_pe + [1] * m_scout
+            m_anchors_tot = len(rep_schedule)
         else:
-            # r0 = 1 ablation (for Gate G1 direct comparison against zero-replication!)
-            m_anchors = max(20, int(round(N_tot * self.cfg.stage1_frac)))
-            n_stage1 = m_anchors
+            r0 = 1
+            m_pe = 0
+            m_scout = n_stage1
+            rep_schedule = [1] * n_stage1
+            m_anchors_tot = n_stage1
 
         n_stage3 = int(round(N_tot * self.cfg.stage3_frac)) if self.cfg.use_stage3_ocba else 0
         n_stage2 = max(0, N_tot - n_stage1 - n_stage3)
 
         # =====================================================================
-        # STAGE 1: Christoffel / D-Optimal Leverage Micro-Replication Anchors
+        # STAGE 1: Split-Plot Christoffel Pure-Error Core + Spatial Scouts
         # =====================================================================
-        anchors = self.skeleton.select_christoffel_anchors(m_anchors=m_anchors, rng=rng)
+        anchors = self.skeleton.select_christoffel_anchors(m_anchors=m_anchors_tot, rng=rng)
         if initial_designs is not None and len(initial_designs) > 0:
             init_arr = np.atleast_2d(np.asarray(initial_designs, dtype=int))
-            n_init = min(len(init_arr), m_anchors)
-            # Replace first n_init anchors with known incumbent(s) while preserving exact Stage-1 budget
-            anchors = np.vstack([init_arr[:n_init], anchors[: m_anchors - n_init]])
-        for x_a in anchors:
-            for _ in range(self.cfg.stage1_reps):
+            n_init = min(len(init_arr), m_anchors_tot)
+            anchors = np.vstack([init_arr[:n_init], anchors[: m_anchors_tot - n_init]])
+        evals_s1 = 0
+        for a_idx, x_a in enumerate(anchors):
+            reps_here = rep_schedule[a_idx]
+            for _ in range(reps_here):
+                if evals_s1 >= n_stage1:
+                    break
                 y = self.problem.simulate(x_a, rng)
                 self.surrogate.add_observation(x_a, y)
+                evals_s1 += 1
+        n_stage1 = evals_s1
+        n_stage2 = max(0, N_tot - n_stage1 - n_stage3)
 
         self.surrogate.fit(rescreen=True)
         prev_hv = 0.0
@@ -284,17 +367,22 @@ class SHetMOOOptimizer:
             self.surrogate.fit(rescreen=do_rescreen)
 
         # =====================================================================
-        # STAGE 3: Finalist Heteroscedastic OCBA-Feasibility Confirmation
+        # STAGE 3: Sequential Binomial-Veto & Heteroscedastic OCBA Confirmation
         # =====================================================================
         n_s3_used = 0
         if n_stage3 > 0:
-            finalists = self._select_finalists(self.problem.tau_e, self.problem.hv_ref)
+            vetoed: set = set()
+            finalists = self._select_finalists(self.problem.tau_e, self.problem.hv_ref, excluded=vetoed)
             for s3_step in range(n_stage3):
                 if not finalists:
-                    break
-                # Evaluate current margin & SE on finalists
+                    finalists = self._select_finalists(self.problem.tau_e, self.problem.hv_ref, excluded=vetoed)
+                    if not finalists:
+                        break
+                # Evaluate hybrid margin & SE on active finalists
                 X_fin = self.surrogate._X_arr[finalists]
                 n_fin = self.surrogate._n_arr[finalists]
+                _, p_all, emp_all, _ = self._certified_feasibility(self.problem.tau_e)
+                p_fin = p_all[finalists]
                 mu_f, var_mu_f, eta_f, var_eta_f = self.surrogate.predict_all(X_fin)
                 sig3_f = np.exp(0.5 * eta_f[:, 2])
                 q_c = self.surrogate.calibrated_q
@@ -307,10 +395,12 @@ class SHetMOOOptimizer:
                     + (0.5 * q_c * sig3_f) ** 2 * np.maximum(var_eta_f[:, 2], 1e-10)
                 )
                 # OCBA-Feasibility priority: highest boundary uncertainty SE(c) / (|c| + eps),
-                # with bonus for finalists still having n_i == 1 (unlocking pure-error variance!)
+                # unlocking pure-error & empirical verification on under-replicated finalists
+                # while avoiding oversampling already strongly certified designs
                 snr_ratio = se_c / (np.abs(margin_f) + 0.025)
-                # Slight priority for designs with fewer reps so every finalist gets verified
-                priority = snr_ratio * np.where(n_fin == 1, 1.8, 1.0) / np.sqrt(np.maximum(n_fin, 1))
+                under_rep_bonus = np.where(n_fin == 1, 2.2, np.where(n_fin < 4, 1.35, 1.0))
+                already_cert_damp = np.where((n_fin >= 8) & (p_fin >= 0.90) & emp_all[finalists], 0.20, 1.0)
+                priority = snr_ratio * under_rep_bonus * already_cert_damp / np.sqrt(np.maximum(n_fin, 1))
                 pick_local = int(np.argmax(priority))
                 pick_global = finalists[pick_local]
 
@@ -319,20 +409,28 @@ class SHetMOOOptimizer:
                 self.surrogate.add_observation(x_pick, y)
                 n_s3_used += 1
 
-                # Refresh every 5 OCBA steps and at the very end
-                if (s3_step + 1) % 5 == 0 or (s3_step + 1) == n_stage3:
+                # Immediate physical exceedance check on the sampled finalist
+                k_now = int(self.surrogate.exceedance_counts(self.problem.tau_e)[pick_global])
+                n_now = int(self.surrogate._n_arr[pick_global])
+                p_bin_now = 1.0 if k_now == 0 else float(binom.sf(k_now - 1, n_now, self.problem.alpha))
+                if n_now >= 2 and p_bin_now < 0.30:
+                    vetoed.add(pick_global)
+                    finalists = [f for f in finalists if f not in vetoed]
+
+                # Refresh surrogate & replenish Pareto finalists every 4 OCBA steps and at end
+                if (s3_step + 1) % 4 == 0 or (s3_step + 1) == n_stage3 or len(finalists) < max(3, self.cfg.max_finalists // 3):
                     self.surrogate.fit(rescreen=False)
-                    # Prune clearly infeasible finalists (P_feas < 0.05 with n >= 4) so budget goes to viable ones
-                    if len(finalists) > 2:
-                        X_f2 = self.surrogate._X_arr[finalists]
-                        n_f2 = self.surrogate._n_arr[finalists]
-                        m2, vm2, e2, ve2 = self.surrogate.predict_all(X_f2)
-                        pf2 = self.surrogate.predict_chance_feasibility(
-                            m2[:, 2], vm2[:, 2], e2[:, 2], ve2[:, 2], tau_e=self.problem.tau_e
-                        )
-                        kept = [f for f, p, cnt in zip(finalists, pf2, n_f2) if not (p < 0.05 and cnt >= 4)]
-                        if kept:
-                            finalists = kept
+                    _, pf2_all, emp2_all, _ = self._certified_feasibility(self.problem.tau_e)
+                    n_all = self.surrogate._n_arr
+                    for f in list(finalists):
+                        if (not emp2_all[f]) or (pf2_all[f] < 0.15 and n_all[f] >= 3):
+                            vetoed.add(f)
+                    finalists = [f for f in finalists if f not in vetoed]
+                    if len(finalists) < max(4, self.cfg.max_finalists // 2) and (s3_step + 1) < n_stage3:
+                        repl = self._select_finalists(self.problem.tau_e, self.problem.hv_ref, excluded=vetoed)
+                        for r_idx in repl:
+                            if r_idx not in finalists and len(finalists) < self.cfg.max_finalists:
+                                finalists.append(r_idx)
 
             # Final full refit after Stage 3
             self.surrogate.fit(rescreen=True)

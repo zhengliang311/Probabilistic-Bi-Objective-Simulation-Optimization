@@ -148,7 +148,29 @@ class DiscreteTrustRegionBank:
 
         feas_mask = p_feas >= 0.55
         log_p = log_p_feas if log_p_feas is not None else np.log(np.maximum(p_feas, 1e-300))
-        for tr in self.regions:
+        chosen_centers: List[np.ndarray] = []
+        n_reg = len(self.regions)
+        for r_idx, tr in enumerate(self.regions):
+            # Dedicate the last region (when n_reg >= 4 and >=3 feasible candidates exist)
+            # as a multi-branch decision-space diversity scout to avoid trapping all regions
+            # on a single disconnected Pareto branch (e.g., Het-RZDT2).
+            if r_idx == n_reg - 1 and n_reg >= 4 and int(np.sum(feas_mask)) >= 3 and chosen_centers:
+                cand_ids = np.where(p_feas >= 0.45)[0]
+                U_cand = (X_unique[cand_ids] - self.x_lower) / self.span
+                U_prev = np.array([(c - self.x_lower) / self.span for c in chosen_centers], dtype=float)
+                # Normalized min Euclidean distance to already-anchored trust regions
+                dists = np.min(
+                    np.linalg.norm(U_cand[:, None, :] - U_prev[None, :, :], axis=2) / np.sqrt(float(self.dim)),
+                    axis=1,
+                )
+                obj_rank = 0.5 * f1_norm[cand_ids] + 0.5 * f2_norm[cand_ids]
+                div_score = obj_rank - 0.85 * dists
+                best_i = int(cand_ids[int(np.argmin(div_score))])
+                tr.center = X_unique[best_i].copy()
+                tr.length = max(tr.length, 0.35)
+                chosen_centers.append(tr.center)
+                continue
+
             w1 = tr.weight_f1
             w2 = 1.0 - w1
             # Augmented Tchebycheff scalarization along direction (w1, w2)
@@ -160,6 +182,7 @@ class DiscreteTrustRegionBank:
                 score = -log_p + 1e-3 * tcheb
             best_i = int(np.argmin(score))
             tr.center = X_unique[best_i].copy()
+            chosen_centers.append(tr.center)
             val_now = float(score[best_i])
 
             if hv_improved or val_now < tr.best_scalar_val - 1e-3:
@@ -419,9 +442,11 @@ def select_next_explore_or_replicate(
     best_rep_val = -1.0
     best_rep_idx = -1
     if allow_adaptive_replicate and len(cur_pf) > 0:
-        # Select observed points near/on Pareto front in the chance-boundary grey zone
-        # OR frontier points with n_i == 1 that can unlock pure-error variance info!
-        grey_mask = (p_feas_obs >= 0.12) & (p_feas_obs <= 0.96) & (n_obs < max_rep_per_design)
+        # Select observed points near/on Pareto front in the chance-boundary grey zone;
+        # stop repeating designs whose feasibility is already well-resolved or empirically violated.
+        k_exc = surrogate.exceedance_counts(tau_e)
+        emp_ok = (n_obs < 4) | ((k_exc / np.maximum(n_obs, 1)) <= surrogate.alpha * 2.2)
+        grey_mask = (p_feas_obs >= 0.16) & (p_feas_obs <= 0.90) & (n_obs < max_rep_per_design) & emp_ok
         grey_indices = np.where(grey_mask)[0]
 
         if len(grey_indices) > 0:

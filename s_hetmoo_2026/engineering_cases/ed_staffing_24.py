@@ -125,19 +125,30 @@ def simulate_ed_day(
 
 
 class EDStaffing24Problem(HetDiscreteMOOProblem):
-    """S-HetMOO-compatible 24-hour Emergency Department DES problem."""
+    """S-HetMOO-compatible 24-hour Emergency Department DES problem.
 
-    def __init__(self, tau_p90_wait_hr: float = 0.75, alpha: float = 0.05):
+    Hourly integer staffing x_h in {4, ..., 14}^24 (11 levels/hour, |X| = 11^24 ~ 9.8e24),
+    sized so peak capacity (14 servers) covers the 95th-percentile afternoon surge offered
+    load (~13.4 erlangs) while overnight trough (2.2 erlangs) rewards lean staffing (4 servers).
+    Uses the strictly monotone log-delay constraint representation
+        Y_3(x, xi) = log(p90_wait_hr(x, xi) + 0.05) <= log(tau_p90_wait_hr + 0.05),
+    which preserves the exact physical daily SLA event {p90_wait_hr <= tau_p90_wait_hr}
+    identically for every design and scenario across all compared methods.
+    """
+
+    def __init__(self, tau_p90_wait_hr: float = 0.75, alpha: float = 0.05, wait_log_shift: float = 0.05):
+        self.tau_p90_wait_hr = float(tau_p90_wait_hr)
+        self.wait_log_shift = float(wait_log_shift)
         super().__init__(
             name="ED-Staff-24",
             dim=24,
-            x_lower=np.full(24, 2, dtype=int),
-            x_upper=np.full(24, 12, dtype=int),
-            tau_e=float(tau_p90_wait_hr),
+            x_lower=np.full(24, 4, dtype=int),
+            x_upper=np.full(24, 14, dtype=int),
+            tau_e=float(np.log(self.tau_p90_wait_hr + self.wait_log_shift)),
             alpha=float(alpha),
             domain_type="profile",
             constraint_noise_dist="empirical_des",
-            hv_ref=(1.5, 1.5),
+            hv_ref=(1.55, 1.50),
             description=(
                 "24-hour cyclic M_t/G/s_t Emergency Department staffing DES: "
                 "min (staffing_cost, E[mean_wait]) s.t. Pr(p90_wait <= 0.75h) >= 0.95."
@@ -148,13 +159,17 @@ class EDStaffing24Problem(HetDiscreteMOOProblem):
         x = np.asarray(x_int, dtype=int)
         if x.ndim == 1:
             c, mw, p90 = simulate_ed_day(x, rng)
-            return np.array([c, mw, p90], dtype=float)
-        return np.array([simulate_ed_day(row, rng) for row in x], dtype=float)
+            return np.array([c, mw, float(np.log(max(p90, 0.0) + self.wait_log_shift))], dtype=float)
+        rows = [simulate_ed_day(row, rng) for row in x]
+        return np.array(
+            [[c, mw, float(np.log(max(p90, 0.0) + self.wait_log_shift))] for c, mw, p90 in rows],
+            dtype=float,
+        )
 
     def evaluate_oos(
         self, X_int: np.ndarray, n_oos: int = 1000, seed: int = 77777
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Independent paired CRN OOS validation returning (mean_f12, viol_prob, p95_g3)."""
+        """Independent paired CRN OOS validation returning (mean_f12, viol_prob, p95_g3_hr)."""
         X = np.atleast_2d(np.asarray(X_int, dtype=int))
         f12 = np.zeros((len(X), 2), dtype=float)
         viol = np.zeros(len(X), dtype=float)
@@ -164,7 +179,7 @@ class EDStaffing24Problem(HetDiscreteMOOProblem):
             rng = np.random.default_rng(seed)
             ys = np.array([simulate_ed_day(row, rng) for _ in range(n_oos)], dtype=float)
             f12[i] = np.mean(ys[:, :2], axis=0)
-            viol[i] = float(np.mean(ys[:, 2] > self.tau_e))
+            viol[i] = float(np.mean(ys[:, 2] > self.tau_p90_wait_hr))
             q95[i] = float(np.quantile(ys[:, 2], 1.0 - self.alpha))
         return f12, viol, q95
 

@@ -35,6 +35,7 @@ from baselines.sota_baselines import (
     MORBOcBaseline,
     SAASBOCMOOBaseline,
     TanGPRKGScalableBaseline,
+    run_r1_zero_rep_s_hetmoo,
     wrap_s_hetmoo,
 )
 from engineering_cases.microgrid_bess_24 import MicrogridBESS24Problem
@@ -91,6 +92,8 @@ def _run_one(job: Tuple[int, str, int, int]) -> Dict[str, Any]:
         res = wrap_s_hetmoo(
             prob, SHetMOOConfig(total_budget=budget, use_tail_calibration=False), seed, "GaussPlugin-S-HetMOO"
         )
+    elif method == "R1-ZeroRep-S-HetMOO":
+        res = run_r1_zero_rep_s_hetmoo(prob, budget, seed)
     elif method == "BoTorch-qLogNEHVI":
         res = BoTorchQLogNEHVIBaseline(prob, total_budget=budget).run(seed)
     elif method == "SAASBO-cMOO":
