@@ -1,4 +1,17 @@
-# Reproducing the S-HetMOO *Operations Research* Study (`OR-v3`, 2026-11-24)
+# Current reproduction: Stage-3 count synchronization (2026-11-24)
+
+The baseline commit `b168265` and its results remain unchanged. Follow
+[the current research plan](Research_Plan_Revision_20261124.md) and
+[the execution pipeline](Unified_Pipeline_Revision_20261124.md) for the bounded
+correction. The new manifests specify 1,920 reruns, 4,360 unchanged records and
+160 equivalent derived rows. The manuscript sources in `paper/revision_20261124/`
+await complete corrected results. Historical claims below describe the original
+package, not completion or guarantees of this correction; interpretation errors
+are corrected in [Revision_Notes_20261124.md](Revision_Notes_20261124.md).
+
+---
+
+# Historical reproduction: S-HetMOO (`OR-v3`, 2026-11-24)
 
 Historical commits `18e9e2e` and `5c23163` (together with `results_revision_20261123/` and `paper/revision_20261123/`) are preserved intact as historical archives. The current canonical study (`OR-v3`) is documented in [OR_Breakthrough_Review_and_Pipeline_20261123.md](OR_Breakthrough_Review_and_Pipeline_20261123.md) and [Revision_Explanation_5c23163_to_ORv3_20261124.md](Revision_Explanation_5c23163_to_ORv3_20261124.md).
 

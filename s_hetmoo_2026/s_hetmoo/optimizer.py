@@ -379,9 +379,10 @@ class SHetMOOOptimizer:
                     if not finalists:
                         break
                 # Evaluate hybrid margin & SE on active finalists
+                # This synchronizes the observation arrays before taking finalist slices.
+                _, p_all, emp_all, _ = self._certified_feasibility(self.problem.tau_e)
                 X_fin = self.surrogate._X_arr[finalists]
                 n_fin = self.surrogate._n_arr[finalists]
-                _, p_all, emp_all, _ = self._certified_feasibility(self.problem.tau_e)
                 p_fin = p_all[finalists]
                 mu_f, var_mu_f, eta_f, var_eta_f = self.surrogate.predict_all(X_fin)
                 sig3_f = np.exp(0.5 * eta_f[:, 2])
@@ -411,7 +412,7 @@ class SHetMOOOptimizer:
 
                 # Immediate physical exceedance check on the sampled finalist
                 k_now = int(self.surrogate.exceedance_counts(self.problem.tau_e)[pick_global])
-                n_now = int(self.surrogate._n_arr[pick_global])
+                n_now = int(self.surrogate.counts[pick_global])
                 p_bin_now = 1.0 if k_now == 0 else float(binom.sf(k_now - 1, n_now, self.problem.alpha))
                 if n_now >= 2 and p_bin_now < 0.30:
                     vetoed.add(pick_global)

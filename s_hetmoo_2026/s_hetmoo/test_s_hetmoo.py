@@ -8,6 +8,7 @@ Unit tests verifying mathematical correctness of all S-HetMOO primitives:
 """
 
 import numpy as np
+import pytest
 
 from benchmarks.synthetic_suite import build_synthetic_suite
 from s_hetmoo.acquisition import exact_ehvi_2d_batch
@@ -290,6 +291,95 @@ def test_hybrid_empirical_exceedance_veto_blocks_violating_boundary_designs():
     rec = opt._recommend_final_front(prob.tau_e)
     rec_keys = {tuple(row.tolist()) for row in rec}
     assert tuple(x_bad.tolist()) not in rec_keys
+
+
+def _trace_first_two_stage3_choices(monkeypatch, initial_reps, first_exceeds, runner_up_se):
+    """Exercise the real sequential loop with a fixed posterior and deterministic responses.
+
+    All 24 initialization responses are followed by Stage 3, so no acquisition or
+    numerical fitting is needed. Stop before a third response: the regression is
+    the two decisions between scheduled surrogate refits.
+    """
+    prob = build_synthetic_suite()["Het-RZDT1"]
+    opt = SHetMOOOptimizer(
+        prob,
+        SHetMOOConfig(
+            total_budget=72,
+            stage1_frac=1.0 / 3.0,
+            stage1_reps=initial_reps,
+            stage3_frac=2.0 / 3.0,
+            max_finalists=4,
+        ),
+    )
+    choices = []
+    fit_counts = []
+
+    class TraceComplete(Exception):
+        pass
+
+    def anchors(m_anchors, rng):
+        X = np.tile(prob.x_lower, (m_anchors, 1)).astype(int)
+        X[:, 0] += np.arange(m_anchors)
+        return X
+
+    def fixed_posterior(X):
+        design_ids = np.asarray(X, dtype=int)[:, 0] - prob.x_lower[0]
+        mu = np.full((len(X), 3), 0.5)
+        mu[:, 2] = prob.tau_e - opt.surrogate.calibrated_q
+        var_mu = np.full_like(mu, 0.01)
+        se = np.where(design_ids == 0, 1.0, np.where(design_ids == 1, runner_up_se, 0.1))
+        var_mu[:, 2] = se ** 2
+        return mu, var_mu, np.zeros_like(mu), np.zeros_like(mu)
+
+    def fit_without_inference(rescreen=True):
+        fit_counts.append(opt.surrogate.total_evals)
+        opt.surrogate._sync_arrays()
+
+    def fixed_finalists(tau_e, ref_point, excluded=None):
+        return [i for i in range(4) if i not in (excluded or set())]
+
+    def response(x, rng):
+        y3 = prob.tau_e - 1.0
+        if opt.surrogate.total_evals >= 24:
+            if len(choices) == 2:
+                raise TraceComplete
+            idx = opt.surrogate.key_to_idx[tuple(x.tolist())]
+            choices.append((idx, opt.surrogate.counts[idx]))
+            if first_exceeds and len(choices) == 1:
+                y3 = prob.tau_e + 1.0
+        return np.array([0.5, 0.5, y3])
+
+    monkeypatch.setattr(opt.skeleton, "select_christoffel_anchors", anchors)
+    monkeypatch.setattr(opt.surrogate, "fit", fit_without_inference)
+    monkeypatch.setattr(opt.surrogate, "predict_all", fixed_posterior)
+    monkeypatch.setattr(
+        opt.surrogate, "predict_log_chance_feasibility",
+        lambda mu3, *args, **kwargs: np.full(len(mu3), np.log(0.8)),
+    )
+    monkeypatch.setattr(opt, "_select_finalists", fixed_finalists)
+    monkeypatch.setattr(prob, "simulate", response)
+    with pytest.raises(TraceComplete):
+        opt.run(seed=17)
+    assert fit_counts == [24], "The two sequential decisions must occur without a GP refit."
+    return choices
+
+
+def test_stage3_first_exceedance_uses_updated_seventh_observation(monkeypatch):
+    """At alpha=.05, the first exceedance passes the .30 gate at n=7, not n=6."""
+    choices = _trace_first_two_stage3_choices(
+        monkeypatch, initial_reps=6, first_exceeds=True, runner_up_se=0.1,
+    )
+    # The seventh observation must not veto design 0: it remains the next priority.
+    assert choices == [(0, 6), (0, 7)]
+
+
+def test_stage3_priority_uses_current_replication_count_before_refit(monkeypatch):
+    """After design 0 goes from three to four responses, design 1 takes priority."""
+    choices = _trace_first_two_stage3_choices(
+        monkeypatch, initial_reps=3, first_exceeds=False, runner_up_se=0.9,
+    )
+    # With a stale n=3 slice, the under-replication bonus wrongly selects 0 again.
+    assert choices == [(0, 3), (1, 3)]
 
 
 
