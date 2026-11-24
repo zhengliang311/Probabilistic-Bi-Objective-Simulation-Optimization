@@ -1,0 +1,492 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,array,multirow,tabularx,longtable}
+\usepackage{graphicx,xcolor}
+\usepackage[authoryear,round]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype,setspace,enumitem,caption,placeins,flafter}
+\onehalfspacing
+\setlength{\emergencystretch}{1.8em}
+\numberwithin{equation}{section}
+
+\newtheorem{lemma}{Lemma}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\HV}{\mathrm{HV}}
+\newcommand{\EHVI}{\mathrm{EHVI}}
+\newcommand{\Xcal}{\mathcal{X}}
+\newcommand{\Fcal}{\mathcal{F}}
+\newcommand{\SHetMOO}{\texttt{S-HetMOO}}
+
+\title{\textbf{Structured Heteroscedastic Multi-Objective Simulation Optimization\\
+with Chance Constraints over High-Dimensional Discrete Spaces}}
+\author{Anonymous Authors}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Simulation optimization over large discrete design spaces must balance competing expected objectives, design-dependent noise, and physical chance constraints under a limited evaluation budget. We develop \SHetMOO{}, which learns mean and log-variance surfaces through public coordinate, spectral, and graph dictionaries, combining replicated pure-error anchors with single-evaluation designs. Low-noise-scale moderation and clamping-aware targets stabilize variance learning, while an anchor-based directional check regulates the use of singleton residual information. Full universal-kriging predictions support constrained expected hypervolume improvement and replication scores, followed by sequential exceedance screening and empirical--surrogate shrinkage recommendations. We provide fixed-count pure-error results, idealized scale-calibration and null-direction identities, universal-kriging update identities, and a conditional decomposition of feasible-hypervolume loss. Experiments on ten synthetic problems with up to fifty dimensions and two twenty-four-dimensional operational simulators demonstrate competitive feasible-frontier quality and favorable comparisons on structured heteroscedastic problems. Comparisons with zero-replication and pooled-variance policies identify the roles of structural compressibility, boundary noise, and the opportunity cost of replication.
+% ROOT_RESULTS_UPDATE: Refresh empirical emphasis after the bounded affected-result update; retain favorable results and adverse controls.
+\end{abstract}
+
+% =============================================================================
+% 1. INTRODUCTION
+% =============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+\subsection{Background and Motivation}
+\label{sec:motivation}
+
+Decision makers in service operations, energy dispatch, supply chains, and urban infrastructure routinely optimize multiple competing expected performance criteria subject to a probabilistic reliability requirement over a high-dimensional discrete decision domain \citep{Nelson2010,Hunter2019}. In hospital emergency-department staffing, hourly provider levels across a 24-hour horizon trade payroll cost against expected patient waiting time while requiring the daily 90th-percentile delay to remain below a clinical target on at least 95\% of operating days \citep{GreenSoares2006,GreenKolesarWhitt2007}. In commercial battery-microgrid scheduling, 24-hour charge--discharge setpoints trade net electricity tariff expenditure against modeled grid-related operational emissions while preventing daily peak feeder import from exceeding transformer limits with 95\% reliability. Formally, let $\Xcal=\prod_{j=1}^d\{x_{L,j},\ldots,x_{U,j}\}\subset\mathbb{Z}^d$ denote a finite discrete decision space at which each simulation replication returns a noisy vector $Y(x)=(Y_1(x),Y_2(x),Y_3(x))$ with unknown means $\mu_k(x)=\E[Y_k(x)]$ and design-dependent variances $\sigma_k^2(x)=\mathrm{Var}(Y_k(x))$. Given a physical threshold $\tau\in\R$ and violation tolerance $\alpha\in(0,1/2)$, we consider the chance-constrained bi-objective simulation optimization problem
+\begin{equation}
+\min_{x\in\Xcal}\big(\mu_1(x),\mu_2(x)\big)
+\qquad\text{subject to}\qquad
+\Prob\big(Y_3(x)\le\tau\big)\ge 1-\alpha,
+\label{eq:problem}
+\end{equation}
+under an optimization budget of $N\in[300,800]$ simulation evaluations; independent post-optimization evaluations are accounted for separately.
+
+Solving~\eqref{eq:problem} at realistic operational dimensions ($d\in[20,50]$, $|\Xcal|$ between $11^{24}$ and $11^{50}$) exposes three coupled methodological challenges for classical ranking-and-selection and standard Bayesian optimization methods:
+\begin{enumerate}[leftmargin=1.8em,itemsep=2pt]
+\item \textbf{Combinatorial explosion versus public structural regularity.} Exhaustive enumeration of $\Xcal$ or dense $O(|\Xcal|^2)$ candidate scoring is computationally impossible when $|\Xcal|\ge 10^{24}$. Standard isotropic Gaussian processes struggle in 20--50 dimensions under a few hundred noisy evaluations unless low-dimensional coordinate sparsity, smooth diurnal periodicity, or network topology can be exploited before responses are observed.
+\item \textbf{Decision-dependent heteroscedasticity, skewness, and physical clamping on the chance boundary.} Under a location-scale representation $Y_3(x)=\mu_3(x)+\sigma_3(x)\varepsilon_3(x)$ with $(1-\alpha)$-quantile $q(x)$, chance feasibility hinges on the upper tail margin $c(x)=\mu_3(x)+q(x)\sigma_3(x)-\tau\le 0$. Homoscedastic pooled-variance surrogates systematically underestimate $\sigma_3(x)$ in congested regimes (admitting unsafe schedules) and overestimate $\sigma_3(x)$ in quiet regimes (discarding Pareto-optimal designs). Conversely, naive log-sample-variance regressions suffer downward Jensen bias under skewed noise and severe negative-infinity singularities whenever physical droop controls or capacity clamps create point-mass ties ($\mathrm{SSE}_i=0$) in small replicate samples.
+\item \textbf{Finite-budget competition between spatial exploration and boundary replication.} Replication supplies within-design pure-error information and can reduce uncertainty near a chance boundary, while consuming evaluations that could uncover unexplored branches of the Pareto frontier. Purely unreplicated residual variance estimators preserve spatial breadth, whereas surrogate-based terminal selection near noisy operational boundaries risks high out-of-sample violation rates unless reinforced by sequential empirical confirmation.
+\end{enumerate}
+
+\subsection{Overview and Contributions}
+\label{sec:contributions}
+
+We develop \SHetMOO{} (\emph{Structured Heteroscedastic Multi-Objective Optimization}), a unified surrogate-and-allocation framework tailored to~\eqref{eq:problem} when response surfaces admit compressible structure in public coordinate, spectral, or graph dictionaries. Complete modular pseudocode (Algorithms~EC.1--EC.4), proofs, and full multi-budget tables are provided in the Electronic Companion (EC). Our main contributions are fourfold:
+\begin{enumerate}[leftmargin=1.8em,itemsep=2pt]
+\item \textbf{Structured pure-error learning with clamping-aware stabilization.} A ridge-leverage design combines $r_0=3$ replicated anchors with singleton spatial scouts over public polynomial and spectral dictionaries. Low-noise-scale moderation, geometric sub-scale imputation for nearly constant replicate groups, and anchor-based directional checks stabilize cross-design variance learning under limited replication. A bounded Total-SSE scale adjustment connects the fitted heteroscedastic component to the observed aggregate pure error.
+\item \textbf{Full universal-kriging beliefs and a finite-budget sampling policy.} Full-model precision matrices propagate trend and residual-process uncertainty into LOO diagnostics and replication variance-reduction scores. Four discrete trust regions combine objective scalarizations with a normalized Euclidean diversity preference. New designs selected by constrained EHVI compete with archive designs whose replication scores reflect prospective variance reduction and boundary uncertainty.
+\item \textbf{Terminal exceedance screening and analytical interpretation.} An OCBA-inspired terminal allocation uses observed physical exceedances and within-design shrinkage to refine the return set. Fixed-count Gaussian pure-error identities, singleton-residual bias, idealized Total-SSE calibration and independent-direction results, full universal-kriging updates, fixed-sample binomial discrimination, and a conditional feasible-hypervolume decomposition explain distinct components of the method.
+\item \textbf{Rigorous empirical evaluation across synthetic diagnostics and operational simulators.} Across ten synthetic benchmarks ($d\in[5,50]$, $N\in\{300,500,800\}$, 20 paired macroreplications) and two 24-dimensional operational studies---a time-varying $M_t/G/s_t$ emergency-department simulation and a real 2024 CAISO data-driven battery-microgrid dispatch model evaluated on 1,000 independent scenarios per recommended plan---we benchmark \SHetMOO{} against seven competitive policies, including homoscedastic pooling, an implementable zero-replication heteroscedastic policy (\texttt{R1-ZeroRep}), \texttt{BoTorch-qLogNEHVI}, \texttt{SAASBO-cMOO}, \texttt{MORBO-c}, \texttt{hetGP-cParEGO}, and an adapted knowledge-gradient baseline, transparently reporting strict 5\% physical feasibility, coordinate-permutation controls, and separate optimization versus $1{,}000|A|$ evaluation costs.
+\end{enumerate}
+
+The remainder of the paper is organized as follows. Section~\ref{sec:lit} reviews related literature. Section~\ref{sec:framework} formulates the problem, public structural representations, and full universal-kriging belief model. Section~\ref{sec:policy} develops clamping-aware variance learning, sequential explore-versus-replicate sampling, terminal exceedance screening, and supporting theoretical properties. Section~\ref{sec:experiments} presents synthetic benchmark experiments and operational case studies. Section~\ref{sec:conclusion} concludes and delineates methodological scope.
+
+% =============================================================================
+% 2. LITERATURE REVIEW
+% =============================================================================
+\section{Literature Review}
+\label{sec:lit}
+
+\subsection{Multi-Objective Simulation Optimization and Chance Constraints}
+\label{sec:lit_moso}
+
+Multi-objective simulation optimization seeks to recover the Pareto-efficient frontier from stochastic observations under finite simulation budgets \citep{Hunter2019,RojasGonzalez2020}. When the number of alternatives is small enough to enumerate and simulate repeatedly, multi-objective ranking-and-selection rules such as MO-SCORE derive asymptotically optimal static or sequential allocation laws \citep{Applegate2020}, extending single-objective optimal computing budget allocation (OCBA) \citep{Chen2000}. Over larger spaces, surrogate-assisted infill criteria balance exploration and exploitation either through random scalarizations such as ParEGO \citep{Knowles2006}, knowledge-gradient approximations \citep{Frazier2009}, or direct expected hypervolume improvement (EHVI) \citep{Emmerich2011}. Recent advances in differentiable and log-space Monte Carlo acquisition functions (\texttt{qNEHVI} and \texttt{qLogNEHVI}) substantially improve numerical conditioning under observation noise and constraints \citep{Daulton2021,Ament2023}.
+
+In probabilistically constrained bi-objective simulation optimization over small discrete sets, prior Gaussian-process knowledge-gradient and variance-extrapolation approaches share structural features across outputs while scoring candidates across the entire domain. However, full-domain candidate enumeration scales at least linearly in $|\Xcal|$, rendering direct extension intractable at $|\Xcal|=11^{24}$ to $11^{50}$. Furthermore, standard constrained BO formulations typically model constraints via homoscedastic latent means $\Prob(g(x)\le 0)$ rather than an individual-replication physical chance constraint $\Prob(Y_3(x)\le\tau)\ge 1-\alpha$, where decision-dependent noise variance $\sigma_3^2(x)$ and tail shape $q(x)$ directly govern feasibility.
+
+\subsection{Heteroscedastic Metamodeling, High-Dimensional BO, and Sequential Replication}
+\label{sec:lit_het}
+
+Stochastic kriging established the foundational separation between intrinsic simulation pure error at replicated designs and extrinsic spatial process uncertainty \citep{Ankenman2010}, motivating sequential experimental designs for surface estimation and optimization \citep{ChenZhou2017,Jalali2017}. \citet{Binois2018} introduced practical coupled latent-variance Gaussian processes (\texttt{hetGP}), and \citet{Binois2019} analyzed lookahead variance-reduction criteria to decide between replicating an existing design and exploring a new input. In moderate to high dimensions ($d\ge 20$), however, nonparametric variance GPs face severe sample-complexity bottlenecks when fewer than a hundred replicated anchors can be afforded.
+
+Empirical-Bayes variance moderation stabilizes estimates from small replicated samples by sharing scale information \citep{Smyth2004}. Our low-noise-scale targets adapt this motivation to cross-design variance regression with physical clamping. High-dimensional Bayesian optimization addresses the curse of dimensionality through local trust regions (\texttt{TuRBO} and multi-objective \texttt{MORBO}; \citealp{Eriksson2019,Daulton2022}), sparse axis-aligned half-Cauchy priors inferred via Hamiltonian Monte Carlo (\texttt{SAASBO}; \citealp{Eriksson2021}), and local discrete search (\texttt{CASMOPOLITAN}; \citealp{Wan2021}). Parallel work in high-dimensional function approximation demonstrates that orthogonal polynomial, spectral, and Christoffel-leverage sampling designs enable sample-efficient recovery of sparse or compressible surfaces \citep{CohenMigliorati2017,Adcock2022}, supported by high-dimensional sparse regression and adaptive kernel concentration theory \citep{Bickel2009,Buhlmann2011,ChowdhuryGopalan2017}. \SHetMOO{} bridges these streams: it leverages public orthogonal dictionaries to learn both mean trends and heteroscedastic log-variance surfaces across $11^{24}$--$11^{50}$ discrete spaces, couples full universal-kriging replication identities with multi-branch trust-region constrained EHVI, and combines clamping-aware scale calibration with terminal exceedance screening for operational decisions.
+
+% =============================================================================
+% 3. PROBLEM FORMULATION AND STRUCTURED SURROGATE FRAMEWORK
+% =============================================================================
+\section{Problem Formulation and Structured Surrogate Framework}
+\label{sec:framework}
+
+\subsection{Problem Statement, Chance Margin, and Evaluation Protocol}
+\label{sec:problem_def}
+
+Consider the integer lattice $\Xcal=\prod_{j=1}^d\{x_{L,j},\ldots,x_{U,j}\}$. Each simulation call at $x\in\Xcal$ draws independent stochastic inputs and returns $Y(x)=(Y_1(x),Y_2(x),Y_3(x))$ in location-scale form:
+\begin{equation}
+Y_k(x)=\mu_k(x)+\sigma_k(x)\varepsilon_k(x),\qquad
+\E[\varepsilon_k(x)]=0,\quad \mathrm{Var}(\varepsilon_k(x))=1,\quad \sigma_k(x)>0\quad (k=1,2,3).
+\label{eq:loc_scale}
+\end{equation}
+Outputs within the same simulation replication may be correlated. Let $p(x)=\Prob(Y_3(x)>\tau)$ denote the physical violation probability and $\Fcal^*=\{x\in\Xcal:p(x)\le\alpha\}$ the true chance-feasible set. When $\varepsilon_3(x)$ admits a continuous distribution with $(1-\alpha)$-quantile $q(x)$, feasibility $p(x)\le\alpha$ is equivalent to nonpositivity of the true chance margin:
+\begin{equation}
+c(x)=\mu_3(x)+q(x)\sigma_3(x)-\tau\le 0.
+\label{eq:chance_margin}
+\end{equation}
+Under Gaussian noise, $q(x)=z_{1-\alpha}=\Phi^{-1}(1-\alpha)$; under right-skewed noise with common standardized shape, $q(x)=q_{1-\alpha}>z_{1-\alpha}$. When an operational constraint is governed by a strictly positive heavily skewed delay metric $W(x)>0$ with threshold $\tau_W$ (such as daily 90th-percentile waiting time in queueing networks), applying a strictly increasing stabilizing transformation $Y_3(x)=\log(W(x)+c_0)$ with $\tau=\log(\tau_W+c_0)$ preserves every physical exceedance event identically ($\{W(x)>\tau_W\}=\{Y_3(x)>\tau\}$) while substantially improving location-scale regularity.
+
+An algorithm expends exactly $N$ simulation calls across initialization, sequential exploration/replication, and terminal confirmation, returning a predicted nondominated feasible set $A\subseteq\Xcal$. On synthetic benchmarks with known $(\mu_1,\mu_2,c)$, primary quality is the dominated feasible hypervolume $\HV(A\cap\Fcal^*;r_{\mathrm{ref}})$ normalized by $\HV(\Fcal^*;r_{\mathrm{ref}})$ (infeasible designs receive zero credit), paired with the infeasible recommendation rate $\mathrm{CVR}(A)=1-|A\cap\Fcal^*|/\max(|A|,1)$, worst positive margin $\max_{x\in A}\max(c(x),0)$, and out-of-sample $\log\sigma_3^2$ root-mean-squared error (RMSE). On operational simulators where true moments and tail probabilities lack closed forms, each returned plan $x\in A$ is audited post-optimization on $N_{\mathrm{OOS}}=1{,}000$ independent scenarios to estimate $\hat{\mu}_{1:2}(x)$ and $\hat{p}_{\mathrm{OOS}}(x)$. Primary operational quality and CVR are evaluated strictly at $\hat{p}_{\mathrm{OOS}}(x)\le\alpha=0.05$, with $\hat{p}_{\mathrm{OOS}}(x)\le 0.065$ ($\approx\alpha+2\,\mathrm{SE}_{\mathrm{bin}}$) reported as a secondary sampling-tolerance sensitivity, and the post-optimization audit cost $1{,}000|A|$ accounted separately from $N$.
+
+\subsection{Public Structural Dictionaries and Replicated-Core and Singleton Leverage Design}
+\label{sec:skeleton}
+
+Before observing simulation outputs, public domain geometry specifies an interpretable feature map without response leakage:
+\begin{itemize}[leftmargin=1.8em,itemsep=2pt]
+\item \textbf{Discrete orthogonal coordinate basis ($\tau_{\mathrm{dom}}=\text{box}$):} On each integer coordinate $\{x_{L,j},\ldots,x_{U,j}\}$, discrete Gram--Schmidt orthogonalization under the uniform counting measure yields zero-mean unit-variance polynomials $\{P_{j,1},P_{j,2},P_{j,3}\}$. The variance dictionary $\psi_v(x)\in\R^{2d}$ stacks $\{P_{j,1}(x_j),P_{j,2}(x_j)\}_{j=1}^d$; the base mean dictionary $\psi_\mu(x)$ stacks degrees $1$--$3$ and adds hierarchical bilinear interactions $P_{j,1}(x_j)P_{\ell,1}(x_\ell)$ among the top five screened coordinates.
+\item \textbf{Diurnal/temporal profile basis ($\tau_{\mathrm{dom}}=\text{profile}$):} For ordered temporal schedules ($d=24$ or $30$), orthonormal discrete cosine transform (DCT-II) modes capture smooth shift-level and harmonic diurnal patterns, combined with linear coordinate terms so localized hour-specific bottlenecks remain representable.
+\item \textbf{Network graph basis ($\tau_{\mathrm{dom}}=\text{graph}$):} When public network adjacency is given, low-frequency normalized graph-Laplacian eigenvectors augment coordinate terms.
+\end{itemize}
+
+Let $N_1=\min(\max(24,\mathrm{round}(0.19N)),\lfloor 0.35N\rfloor)$, $N_3=\mathrm{round}(0.12N)$, and $N_2=N-N_1-N_3$ denote the three stage budgets (EC Algorithm~EC.1). Pure-error replication in Stage~1 supplies model-free variance information at the cost of fewer distinct initial locations. To capture both benefits simultaneously, \SHetMOO{} employs a \emph{replicated-core and singleton leverage design}: $m_{\mathrm{pe}}=\max(7,\mathrm{round}(0.76N_1/r_0))$ core anchors each receive $r_0=3$ independent replications to anchor unbiased pure-error estimation and misspecification auditing, while the remaining $m_{\mathrm{sc}}=N_1-m_{\mathrm{pe}}r_0$ evaluations are deployed as single-evaluation spatial scouts ($n_i=1$) to broaden initial mean-surface coverage. For $N=300,500,800$, the default $(N_1,m_{\mathrm{pe}},m_{\mathrm{sc}},m_0)$ values are $(57,14,15,29)$, $(95,24,23,47)$, and $(152,38,38,76)$, respectively. All $m_0=m_{\mathrm{pe}}+m_{\mathrm{sc}}$ initial designs are selected greedily from a stratified integer Latin hypercube pool by maximizing sequential ridge leverage $\ell_t(x)=\psi_v(x)^\top(H_{v,t}^\top H_{v,t}+\lambda_0 I)^{-1}\psi_v(x)$. Across all stages, the archive maintains exact per-design sufficient statistics $(n_i,\bar{Y}_i,\mathrm{SSE}_i)$ and constraint realizations $\{Y_{3,i,\ell}\}_{\ell=1}^{n_i}$. Lemma~\ref{lem:1} and Proposition~\ref{prop:r0} formalize the exact fixed-count statistical properties motivating $r_0=3$.
+
+\begin{lemma}[Fixed-count Gaussian pure-error log-variance target]
+\label{lem:1}
+At a fixed design $x$ simulated with $r\ge 2$ prespecified independent Gaussian replications ($\nu=r-1$), let $S^2=\nu^{-1}\sum_{\ell=1}^r(Y_\ell-\bar{Y})^2$ and $w=\log S^2-\psi(\nu/2)+\log(\nu/2)$, where $\psi$ and $\psi_1$ denote the digamma and trigamma functions. Then $\xi=w-\log\sigma^2(x)$ is independent of $\bar{Y}$, satisfies $\E[\xi]=0$ and $\mathrm{Var}(\xi)=\psi_1(\nu/2)$, and obeys $\log\E[e^{\lambda\xi}]\le\frac{1}{2}\lambda^2\psi_1(\nu/4)$ for all $|\lambda|\le\nu/4$.
+\end{lemma}
+
+\begin{proposition}[Initial replication efficiency trade-off]
+\label{prop:r0}
+Under a fixed core budget $N_{\mathrm{core}}=mr$ allocated equally across $m$ Gaussian anchors, the variance of the sample average of bias-corrected log-variance targets equals $\phi(r)/N_{\mathrm{core}}$, where $\phi(r)=r\psi_1((r-1)/2)$ decreases strictly for $r>1$ with $\phi(2)=\pi^2\approx 9.870$, $\phi(3)=\pi^2/2\approx 4.935$, $\phi(4)=2\pi^2-16\approx 3.739$, and $\lim_{r\to\infty}\phi(r)=2$. Moving from $r=2$ to $r=3$ halves the per-evaluation pure-error target variance factor, and subject to a minimum spatial core requirement $\lfloor N_{\mathrm{core}}/r\rfloor\ge m_{\min}$ with $3m_{\min}\le N_{\mathrm{core}}<4m_{\min}$, $r^\star=3$ uniquely minimizes $\phi(r)/N_{\mathrm{core}}$.
+\end{proposition}
+
+\subsection{Full Universal-Kriging Subspace Belief and Chance Feasibility}
+\label{sec:uk_belief}
+
+Given variance estimates $\hat{\sigma}_k^2(x)$ from Section~\ref{sec:var_learning}, inverse-variance weighted extended-BIC (EBIC) screening selects active mean features forming trend matrix $H_k\in\R^{m\times p_k}$ and ranks at most $d_{\mathrm{sub}}=8$ active coordinate or spectral projections $z(x)\in\R^{|\mathcal{A}|}$ (incorporating active variance groups so heteroscedastic constraint directions are always retained). On the projected inputs $\{z(x_i)\}_{i=1}^m$, we place an anisotropic Mat\'ern-5/2 residual covariance $K_{f,k}$ alongside diagonal replicate-mean noise $D_k=\mathrm{diag}(d_{k,1},\ldots,d_{k,m})$ with $d_{k,i}=\max(\hat{\sigma}_k^2(x_i)/n_i,\delta_{\mathrm{num}})$ and Gaussian trend prior $\beta_k\sim\mathcal{N}(0,\Lambda_k^{-1})$. Marginalizing $\beta_k$ yields the full universal-kriging posterior mean and latent variance at any $x\in\Xcal$:
+\begin{equation}
+\hat{\mu}_k(x)=h_k(x)^\top\hat{\beta}_k+k_k(x)^\top K_k^{-1}\big(\bar{y}_k-H_k\hat{\beta}_k\big),\qquad
+\hat{\beta}_k=(H_k^\top K_k^{-1}H_k+\Lambda_k)^{-1}H_k^\top K_k^{-1}\bar{y}_k,
+\label{eq:uk_mean}
+\end{equation}
+\begin{equation}
+v_{\mu,k}(x)=\tau_k^2-k_k(x)^\top K_k^{-1}k_k(x)+u_k(x)^\top(H_k^\top K_k^{-1}H_k+\Lambda_k)^{-1}u_k(x),
+\label{eq:uk_var}
+\end{equation}
+where $K_k=K_{f,k}+D_k$ and $u_k(x)=h_k(x)-H_k^\top K_k^{-1}k_k(x)$. Crucially, define the full-model precision matrix
+\begin{equation}
+Q_k=K_k^{-1}-K_k^{-1}H_k(H_k^\top K_k^{-1}H_k+\Lambda_k)^{-1}H_k^\top K_k^{-1}.
+\label{eq:Q_precision}
+\end{equation}
+Proposition~\ref{prop:uk} shows that $Q_k$ governs both exact leave-one-design-out cross-validation and exact one-step replication variance reduction while accounting for trend-coefficient uncertainty.
+
+\begin{proposition}[Full universal-kriging LOO and rank-one replication identities]
+\label{prop:uk}
+Conditional on fixed $(H_k,K_{f,k},\Lambda_k,D_k)$, the marginal precision of $\bar{y}_k$ under $\bar{y}_k=H_k\beta_k+f_k+e_k$ is $Q_k$ in~\eqref{eq:Q_precision}. Consequently: (i) the exact leave-one-design-out residual and observation predictive variance are $e_{-i,k}=(Q_k\bar{y}_k)_i/Q_{k,ii}$ and $s_{-i,k}^2=1/Q_{k,ii}$, and the posterior covariance of the full latent vector $H_k\beta_k+f_k$ at observed designs is $V_k=D_k-D_k Q_k D_k$; and (ii) reducing the $i$th noise entry $d_{k,i}\mapsto d_{k,i}+\delta_i$ ($\delta_i<0$, $d_{k,i}+\delta_i>0$) via replication decreases the $i$th full latent variance by
+\begin{equation}
+\Delta V_{k,ii}=V_{k,ii}-V_{k,ii}^{\mathrm{new}}=\frac{-\delta_i(1-d_{k,i}Q_{k,ii})^2}{1+\delta_i Q_{k,ii}}>0.
+\label{eq:delta_V}
+\end{equation}
+\end{proposition}
+
+Propagating both epistemic mean uncertainty $s_{\mu,3}(x)=\sqrt{v_{\mu,3}(x)}$ and log-variance posterior uncertainty $\eta_3(x)\sim\mathcal{N}(\hat{\eta}_3(x),v_{\eta,3}(x))$ yields the working chance-feasibility probability
+\begin{equation}
+P_{\mathrm{feas}}(x)=\E_{\eta\sim\mathcal{N}(\hat{\eta}_3(x),v_{\eta,3}(x))}\!\left[\Phi\!\left(\frac{\tau-\hat{\mu}_3(x)-\hat{q}_{1-\alpha}e^{\eta/2}}{s_{\mu,3}(x)}\right)\right],
+\label{eq:pfeas_gh}
+\end{equation}
+evaluated numerically via 7-point Gauss--Hermite quadrature in log-probability space so extreme tail rankings remain smooth and underflow-free.
+
+% =============================================================================
+% 4. HETEROSCEDASTIC VARIANCE LEARNING AND SEQUENTIAL SAMPLING POLICY
+% =============================================================================
+\section{Heteroscedastic Variance Learning and Sequential Sampling Policy}
+\label{sec:policy}
+
+\subsection{Clamping-Aware Variance Regression, Directional Checks, and Scale Calibration}
+\label{sec:var_learning}
+
+Estimating $\eta_k(x)=\log\sigma_k^2(x)$ across high-dimensional operational simulators motivates two complementary sources of variance information (EC Algorithm~EC.2):
+\begin{enumerate}[leftmargin=1.8em,itemsep=2pt]
+\item \textbf{Quiet-scale moderation and clamping-aware sub-scale imputation.} Let $\mathcal{R}=\{i:n_i\ge 2\}$, $\nu_i=n_i-1$, $S_{k,i}^2=\mathrm{SSE}_{k,i}/\nu_i$, and $\hat{\sigma}_{\mathrm{pool},k}^2=\max(\sum_{i\in\mathcal{R}}\mathrm{SSE}_{k,i}/\sum_{i\in\mathcal{R}}\nu_i,10^{-7})$. On continuous heteroscedastic surfaces where $\sigma_k^2(x)$ spans several orders of magnitude, moderating $S_{k,i}^2$ toward the arithmetic pooled variance artificially inflates quiet regions; we therefore moderate toward the 15th-percentile unclamped scale $s_{0,k}^2$ with small prior weight $\nu_0=0.08$. Conversely, in simulators with physical droop or capacity clamps (such as microgrid feeder clamping at 3.10\,MW), designs in low-import regimes yield exact ties ($\mathrm{SSE}_{k,i}=0$) whose naive logarithm diverges to $-\infty$. Identifying clamped anchors $\mathcal{C}_k=\{i\in\mathcal{R}:S_{k,i}^2\le\max(10^{-10}\hat{\sigma}_{\mathrm{pool},k}^2,10^{-11})\}$, we impute the moderated geometric sub-scale $0.28\,s_{\mathrm{geom},k}^2$ computed over unclamped anchors with downweighted precision $0.35\psi_1((\nu_i+\nu_0)/2)^{-1}$, preventing $-\infty$ leverage singularities while preserving heteroscedastic separation between quiet and peak-stressed schedules.
+\item \textbf{Anchor-audited singleton residual fusion and directional consistency.} Unreplicated designs ($i\in\mathcal{S}=\{i:n_i=1\}$) carry spatial variance information through full-UK LOO residuals $e_{-i,k}$, whose sensitivity to mean-model misspecification is illustrated by Lemma~\ref{lem:2} for an independently fitted predictor.
+\end{enumerate}
+
+\begin{lemma}[Mean-misspecification upward bias of singleton residual targets]
+\label{lem:2}
+For $Y(x)\sim\mathcal{N}(\mu(x),\sigma^2(x))$ independent of a mean predictor $\hat{\mu}(x)$, let $e=Y(x)-\hat{\mu}(x)$ and $\theta=(\mu(x)-\hat{\mu}(x))^2/\sigma^2(x)$. Then $e^2/\sigma^2(x)\sim\chi^2_1(\theta)$ and for all $\theta>0$,
+\[
+\E[\log e^2-\psi(1/2)-\log 2]-\log\sigma^2(x)=b(\theta)=\sum_{j=1}^\infty e^{-\theta/2}\frac{(\theta/2)^j}{j!}\sum_{m=0}^{j-1}\frac{2}{2m+1}>0.
+\]
+\end{lemma}
+
+Singleton residual targets receive an anchor-based consistency weight derived from the median standardized LOO residual, and eligible singleton designs satisfy the scale-neutral bound $v_{\mathrm{epi},k}(x_i)\le\tau_{\mathrm{epi}}\max(\hat{\sigma}_{\mathrm{pool},k}^2,\hat{\sigma}_{k,\mathrm{prev}}^2(x_i))$. Features are selected using the combined replicated and eligible singleton targets. An auxiliary regression then fits those selected columns to singleton targets alone and projects its direction onto replicated anchors. The empirical directional criterion requires slope at least $0.20$ and an $F$-reference tail probability at most $0.05$; weighted LOO and a multiplicity-adjusted fit criterion also determine shrinkage toward pooled variance. On rescreening updates with at least 115 singleton designs, a second variance/mean fitting pass uses the newly updated mean model without repeating kernel hyperparameter optimization. EC Algorithm~EC.2 gives the eligibility and shrinkage rules.
+
+The variance targets use an empirical-Bayes-inspired adjustment: a small data-derived reference scale regularizes low-count sample variances before the digamma-form correction. When $\rho_k>0$ and at least four replicated designs are available, define $C(u)=\operatorname{clip}(u,-11.5,4)$ and apply the bounded Total-SSE scale adjustment
+\begin{align}
+\hat{\delta}_{0,k} &= \log\operatorname{clip}\!\left(\frac{\sum_{i\in\mathcal{R}}\mathrm{SSE}_{k,i}}{\sum_{i\in\mathcal{R}}\nu_i\exp(C(\hat{\eta}_{\mathrm{het},k}(x_i)))},\,0.45,\,2.50\right), \nonumber\\
+\hat{\eta}_k(x) &= C\!\left((1-\rho_k)\log\hat{\sigma}_{\mathrm{pool},k}^2+\rho_k\big(\hat{\eta}_{\mathrm{het},k}(x)+\hat{\delta}_{0,k}\big)\right).
+\label{eq:tot_sse_cal}
+\end{align}
+The shift is omitted when the observed or predicted total is at most $10^{-10}$. This scale adjustment is followed by log-scale pooling and prediction clipping. Proposition~\ref{prop:moment_split} characterizes its idealized unpooled counterpart and an independent-direction construction; Theorem~\ref{thm:1} gives an auxiliary sparse-estimation bound. Their relation to the implemented procedure is collected in Section~\ref{sec:scope}.
+
+\begin{proposition}[Fixed-design scale calibration and independent-direction null expectation]
+\label{prop:moment_split}
+Let $\mathcal{R}$ and $\mathcal{S}$ be fixed disjoint design sets with prespecified counts $n_i\ge2$ on $\mathcal{R}$ and one observation on $\mathcal{S}$, using independent streams. (i) For finite-variance i.i.d. responses, $\E[\sum_{i\in\mathcal{R}}\mathrm{SSE}_{k,i}]=\sum_{i\in\mathcal{R}}\nu_i\sigma_k^2(x_i)$. For any fitted relative variance $v_i=\exp(\hat{\eta}_{\mathrm{het},k}(x_i))>0$ and positive observed total, the unrestricted multiplier $a_k=\sum_i\mathrm{SSE}_{k,i}/\sum_i\nu_i v_i$ gives $\sum_i\nu_i(a_kv_i)=\sum_i\mathrm{SSE}_{k,i}$ before pooling or clipping. (ii) Under homoscedastic Gaussian responses, suppose the feature subset and projected direction are measurable solely with respect to singleton observations and fixed design locations. Weighted regression of the exact unmoderated pure-error targets on this direction, with weights determined by the fixed counts, has conditional expected slope zero whenever its centered predictor sum of squares is positive.
+\end{proposition}
+
+\begin{theorem}[Auxiliary fixed-anchor sparse log-variance bound]
+\label{thm:1}
+Under $m$ fixed-count Gaussian anchors (Lemma~\ref{lem:1}), a bounded dictionary $|H_{ij}|\le B$, an $s$-sparse parameter $\gamma\in\R^p$ on support $S$, and restricted-eigenvalue constant $\kappa>0$, the $\ell_1$-penalized estimator with sub-exponential tuning $\lambda=2B(\tau_\nu\sqrt{2\log(2p/\delta)/m}+2b_\nu\log(2p/\delta)/m)$ satisfies $\|\hat{\gamma}-\gamma\|_2\le 3\lambda\sqrt{s}/\kappa^2$ and $\sup_{x\in\Xcal}|h(x)^\top(\hat{\gamma}-\gamma)|\le 12B\lambda s/\kappa^2$ with probability at least $1-\delta$.
+\end{theorem}
+
+To accommodate right-skewed response distributions (such as shifted exponential noise where $q_{0.95}=\log(20)-1\approx 1.996>z_{0.95}=1.645$) without inflating quantiles on symmetric or left-clamped Gaussian distributions, standardized singleton LOO residuals $z_i=e_{-i,3}/s_{-i,3}$ are centered and scaled to unit variance. Only when sample skewness ($>0.35$), upper--lower tail asymmetry ($>0.25$), and Bowley upper-to-lower spread ratio ($>1.75$) simultaneously indicate right asymmetry does $\hat{q}_{1-\alpha}$ shrink smoothly from $z_{1-\alpha}$ toward the empirical upper quantile, bounded within $[z_{1-\alpha},z_{1-\alpha}+0.38]$.
+
+\subsection{Multi-Branch Discrete Trust-Region Search and Explore-versus-Replicate Policy}
+\label{sec:acq}
+
+During Stage~2 ($N_2$ steps; EC Algorithm~EC.3), \SHetMOO{} searches four discrete trust regions. Normalize the predicted objectives over the archive to $\bar f_1,\bar f_2$ and assign weights $w_r\in\{0.05,0.35,0.65,0.95\}$. The default center minimizes $T_r(x)=\max(w_r\bar f_1(x),(1-w_r)\bar f_2(x))+0.05[w_r\bar f_1(x)+(1-w_r)\bar f_2(x)]$ among archive points with $P_{\mathrm{feas}}(x)\ge0.55$; if none qualify, it minimizes $-\log P_{\mathrm{feas}}(x)+10^{-3}T_r(x)$. For the fourth region, when at least three archive points meet the $0.55$ threshold, select instead among points with $P_{\mathrm{feas}}(x)\ge0.45$ by minimizing
+\[
+\frac{\bar f_1(x)+\bar f_2(x)}{2}-0.85\min_{r\le3}\frac{\|u(x)-u(c_r)\|_2}{\sqrt d},\qquad u_j(x)=\frac{x_j-x_{L,j}}{\max(x_{U,j}-x_{L,j},1)}.
+\]
+This objective--distance trade-off encourages exploration of separated regions. Perturbations along active coordinates or modes, crossover, and global stratified draws produce a candidate pool $\mathcal{C}_t\subset\Xcal\setminus\{x_1,\ldots,x_m\}$ with at most 560 designs.
+
+Each unexplored candidate $x\in\mathcal{C}_t$ is scored by constrained expected hypervolume improvement $\alpha_{\mathrm{new}}(x)=\EHVI_{2\mathrm{D}}(x;\widehat{\mathcal{P}}_t,r_{\mathrm{ref}})\cdot P_{\mathrm{feas}}(x)$ (falling back to log feasibility before a feasible anchor is found). Observed archive designs $x_i$ near the uncertain chance boundary ($P_{\mathrm{feas}}(x_i)\in[0.16,0.90]$ passing empirical exceedance screening and below a per-design saturation cap) compete on the same hypervolume scale via
+\begin{equation}
+\alpha_{\mathrm{rep}}(x_i)=\max\big(\Delta\HV(x_i),\EHVI_{2\mathrm{D}}(x_i)\big)\,H_2\!\big(P_{\mathrm{feas}}(x_i)\big)\!\left(0.65\frac{\Delta V_{3,ii}}{V_{3,ii}}+0.35\delta_\eta(n_i)\right),
+\label{eq:rep_score}
+\end{equation}
+where $H_2(p)$ is normalized binary entropy, $\Delta V_{3,ii}$ is the exact full-UK rank-one latent variance reduction~\eqref{eq:delta_V} from adding one replication $n_i\mapsto n_i+1$, and $\delta_\eta(n_i)$ measures marginal trigamma pure-error noise reduction. At each iteration, $x_{t+1}=\arg\max_{x\in\mathcal{C}_t\cup\{x_1,\ldots,x_m\}}\alpha(x)$ is simulated and archived.
+
+\subsection{Sequential Exceedance Screening and Hybrid Terminal Recommendations}
+\label{sec:stage3}
+
+In complex queueing and energy simulators, compressed global surrogates inevitably incur nonzero local approximation error near steep congestion kinks. Relying solely on global surrogate predictions at termination can therefore recommend boundary designs whose true violation rate $p(x)$ exceeds $\alpha$. Stage~3 ($N_3$ evaluations; EC Algorithm~EC.4) addresses this source of local risk through two coupled mechanisms:
+\begin{enumerate}[leftmargin=1.8em,itemsep=2pt]
+\item \textbf{One-sided binomial exceedance screening and replenishment.} For an archive design $x_i$ with current count $n_i$ and $K_i=\sum_{\ell=1}^{n_i}\mathbb{I}(Y_{3,i,\ell}>\tau)$, define $p_{\mathrm{bin},i}=\Prob(\mathrm{Bin}(n_i,\alpha)\ge K_i)$ and $G_{\mathrm{emp}}(x_i)=\mathbb{I}(K_i=0)$ for $n_i=1$, or $\mathbb{I}(p_{\mathrm{bin},i}\ge0.30\wedge(n_i<8\vee K_i/n_i\le\alpha+0.025))$ for $n_i\ge2$. At $\alpha=0.05$, a first exceedance is sufficient for binomial rejection through $n_i=6$; at $n_i=7$ its tail probability is approximately $0.30166$. The terminal allocation maintains up to 12 finalists, prioritizes boundary uncertainty relative to current replication count, and updates both $n_i$ and $K_i$ after every new response before immediate binomial screening. Rejected finalists are removed and replacements selected from the archive using the rules in EC Algorithm~EC.4.
+\item \textbf{Within-design empirical--surrogate shrinkage recommendations.} For $n_i\ge3$, weight $\omega_i=n_i/(n_i+4)$ blends constraint predictions with within-design sample statistics to form a working feasibility score $\widetilde P_{\mathrm{feas}}(x_i)$. Objective predictions are similarly shrunk for $n_i\ge4$, with weight $n_i/(n_i+6)$. The default return rule takes the nondominated subset among empirically eligible designs whose score exceeds $\gamma_{\mathrm{term}}=0.72$. When terminal replication is enabled and a replicated design qualifies, singletons require $\min(\gamma_{\mathrm{term}}+0.03,0.78)$. If no design qualifies, the score threshold is reduced to $0.50$ while retaining empirical eligibility; if this still gives an empty set, one archive design is selected by the score-and-count or empirical-rate fallback in EC Algorithm~EC.4.
+\end{enumerate}
+
+Proposition~\ref{prop:veto} and Theorem~\ref{thm:3} formalize how chance-margin estimation accuracy, fixed-$n$ binomial veto discrimination, and interior exploration jointly govern feasible Pareto recovery.
+
+\begin{proposition}[Chance-margin error propagation and binomial veto discrimination]
+\label{prop:veto}
+(i) For $\hat{c}(x)=\hat{\mu}_3(x)+\hat{q}\exp(\hat{\eta}_3(x)/2)-\tau$, $|\hat{c}(x)-c(x)|\le|\hat{\mu}_3(x)-\mu_3(x)|+|\hat{q}|\sigma_3(x)(e^{|\hat{\eta}_3(x)-\eta_3(x)|/2}-1)+\sigma_3(x)|\hat{q}-q|$. (ii) At any fixed replication count $n$ with threshold $\gamma_{\mathrm{bin}}\in(0,1)$ and critical count $k^\star(n)=\max\{k:\Prob(\mathrm{Bin}(n,\alpha)\ge k)\ge\gamma_{\mathrm{bin}}\}$, every truly feasible design $x\in\Fcal^*$ passes the binomial gate with probability at least $1-\gamma_{\mathrm{bin}}$, whereas any infeasible design with $p(x)\ge p_1>k^\star(n)/n$ survives with probability at most $\exp(-n D_{\mathrm{KL}}(k^\star(n)/n\,\|\,p_1))$.
+\end{proposition}
+
+\begin{theorem}[Conditional feasible-hypervolume loss decomposition]
+\label{thm:3}
+Suppose $|\hat{c}(x)-c(x)|\le\epsilon_c$ and $|\hat{\mu}_k(x)-\mu_k(x)|\le\epsilon_k$ ($k=1,2$) uniformly over the visited set $V\subset\Xcal$. For margin buffer $a\ge\epsilon_c$, let $I=\{x\in\Xcal:c(x)\le-(a+\epsilon_c)\}$ and $B=I\cap V$. If the admitted set satisfies $B\subseteq D\subseteq\{x\in V:\hat{c}(x)\le -a\}$ and $A\subseteq D$ has selection gap $\delta_{\mathrm{sel}}=\widehat{\HV}(D)-\widehat{\HV}(A)$ inside bounded box $[L_1,R_1]\times[L_2,R_2]$, then $A\subseteq\Fcal^*$ and
+\begin{equation}
+\HV(\Fcal^*)-\HV(A)\le\big[\HV(\Fcal^*)-\HV(I)\big]+\big[\HV(I)-\HV(B)\big]+\delta_{\mathrm{sel}}+2\big\{(R_2-L_2)\epsilon_1+(R_1-L_1)\epsilon_2\big\}.
+\label{eq:hv_decomp}
+\end{equation}
+\end{theorem}
+
+% =============================================================================
+% 5. NUMERICAL EXPERIMENTS
+% =============================================================================
+% ROOT_RESULTS_UPDATE: Reconcile empirical claims and paired comparisons with corrected results; preserve current numbers until that update.
+\section{Numerical Experiments}
+\label{sec:experiments}
+
+We evaluate \SHetMOO{} in two complementary experimental suites following standard \emph{Operations Research} protocols: (i) a ten-problem synthetic benchmark suite ($d\in[5,50]$, optimization budgets $N\in\{300,500,800\}$) where exact objective expectations, chance margins, and out-of-sample variance surfaces are analytically available for diagnostic attribution (Section~\ref{sec:exp_synthetic}); and (ii) two 24-dimensional operational simulation studies---time-varying emergency-department staffing and real 2024 CAISO data-driven battery-microgrid dispatch---evaluated on 1,000 independent post-optimization scenarios per recommended plan under the strict $\alpha=0.05$ physical criterion (Section~\ref{sec:exp_operational}). Every problem--method--budget cell executes 20 paired macroreplications (\texttt{seeds 1001..1020}). Paired two-sided Wilcoxon signed-rank tests with Holm--Bonferroni multiplicity adjustment compare \SHetMOO{} against all competing policies within each benchmark and budget.
+
+\subsection{Synthetic Benchmark Experiments}
+\label{sec:exp_synthetic}
+
+\subsubsection{Benchmark Design and Comparison Policies}
+\label{sec:exp_syn_setup}
+
+The ten synthetic problems (specified in EC Appendix~C) span five structural regimes:
+\begin{enumerate}[leftmargin=1.8em,itemsep=1pt]
+\item \textbf{Heteroscedastic bi-objective frontier topologies ($d=5$):} \texttt{Het-RZDT1} (convex frontier), \texttt{Het-RZDT2} (nonconvex disconnected Pareto branches testing multi-branch discovery), and \texttt{Het-RZDT5-Smooth} (smooth integer reconstruction).
+\item \textbf{High-dimensional sparse boxes with mismatched mean/variance supports ($d=20,50$):} \texttt{HD-Sparse-20} ($|\Xcal|=11^{20}$) and \texttt{HD-Sparse-50} ($|\Xcal|=11^{50}$), where constraint variance depends on latent variables distinct from the dominant objective coordinates.
+\item \textbf{Nonlinear congestion kink ($d=20$):} \texttt{HD-Nonlin-20}, featuring sharp queueing-style curvature where single-observation residuals suffer severe mean-misspecification bias (Lemma~\ref{lem:2}).
+\item \textbf{Ordered spectral structure and permutation control ($d=30$):} \texttt{HD-Spectral-30} (smooth temporal profile) paired with \texttt{HD-Spectral-30-Permuted} (identical surface after fixed coordinate scrambling, testing sensitivity to misspecified DCT ordering).
+\item \textbf{Distributional and homoscedastic controls ($d=20$):} \texttt{HD-Skewed-20} (unit-variance shifted exponential constraint noise $\varepsilon_3\sim\mathrm{Exp}(1)-1$, true $q_{0.95}=\log(20)-1\approx 1.996$) and \texttt{Homo-Null-20} (constant simulation variance $\sigma_k^2(x)\equiv\sigma_{0,k}^2$, testing null shrinkage $\rho_k\to 0$).
+\end{enumerate}
+
+Eight implementable policies compete under identical evaluation budgets $N\in\{300,500,800\}$: (1) \SHetMOO{}; (2) \texttt{Pooled-S-MOO} (homoscedastic pooled-variance counterpart $\rho_k\equiv 0$); (3) \texttt{R1-ZeroRep} (an unreplicated heteroscedastic policy with $r_0=1$, no Stage-2 repeats, and no Stage-3 OCBA, isolating the spatial-coverage vs.\ replication trade-off); (4) \texttt{BoTorch-qLogNEHVI} (RBF Gaussian processes combining analytic constrained EHVI with \texttt{qLogNEHVI} shortlist reranking; \citealp{Daulton2021,Ament2023}); (5) \texttt{SAASBO-cMOO} (sparse axis-aligned Bayesian GP fitted via Pyro NUTS MCMC; \citealp{Eriksson2021}); (6) \texttt{MORBO-c} (four-region multi-objective trust-region GP; \citealp{Daulton2022}); (7) \texttt{hetGP-cParEGO} (coupled mean and log-variance GPs with scalarized constrained improvement and periodic repeats; \citealp{Knowles2006,Binois2018}); and (8) \texttt{POSLS-KG (Fixed)} (scalable adaptation of low-dimensional shared-feature GPR knowledge-gradient and variance extrapolation).
+
+% ROOT_RESULTS_UPDATE: Replace source table from corrected merged summaries.
+\input{tables/main_synthetic.tex}
+
+\subsubsection{Finite-Budget Pareto Quality and Feasibility Risk}
+\label{sec:exp_syn_results}
+
+Table~\ref{tab:main_synthetic} reports feasible hypervolume ratios and infeasible recommendation rates (CVR) across all ten benchmarks at $N=800$, while Figure~\ref{fig:scaling_syn} illustrates scaling trajectories across $N\in\{300,500,800\}$ on six diagnostic problems (complete $N=300$ and $N=500$ tables and Holm-adjusted $p$-values appear in EC Appendix~C).
+
+Across all ten synthetic benchmarks (including both structural and homoscedastic controls), \SHetMOO{} increases its equal-weighted mean feasible hypervolume monotonically from $92.54\%$ at $N=300$ (mean CVR $4.50\%$, $\log\sigma_3^2$ RMSE $0.890$) to $94.30\%$ at $N=500$ (CVR $3.81\%$, RMSE $0.686$) and $95.90\%$ at $N=800$ (CVR $2.65\%$, RMSE $0.594$, mean wall-clock $198.7$\,s). At $N=800$, \SHetMOO{} outperforms every external baseline and homoscedastic pooling on ten-benchmark average feasible hypervolume while reducing infeasible recommendation rates by $2\times$--$3.6\times$: \texttt{SAASBO-cMOO} ($94.36\%$, CVR $9.46\%$, recorded wall time $1{,}012.4$\,s), \texttt{BoTorch-qLogNEHVI} ($92.12\%$, CVR $9.48\%$, $511.1$\,s), \texttt{Pooled-S-MOO} ($90.96\%$, CVR $7.93\%$), \texttt{hetGP-cParEGO} ($89.83\%$, CVR $5.19\%$), \texttt{MORBO-c} ($84.58\%$, CVR $6.73\%$), and \texttt{POSLS-KG (Fixed)} ($77.74\%$, CVR $6.53\%$).
+
+At the individual benchmark level at $N=800$, paired Wilcoxon tests with Holm--Bonferroni adjustment confirm statistically significant gains of \SHetMOO{} over homoscedastic \texttt{Pooled-S-MOO} on all nine heteroscedastic benchmarks ($p_{\mathrm{Holm}}\le 0.0062$, including $+15.79$ percentage points on \texttt{Het-RZDT2}, $+6.63$ on \texttt{HD-Sparse-20}, $+6.52$ on \texttt{HD-Skewed-20}, $+6.37$ on \texttt{HD-Sparse-50}, and $+4.03$ on \texttt{HD-Spectral-30}), over \texttt{BoTorch-qLogNEHVI} on seven of the eight unscrambled heteroscedastic problems ($p_{\mathrm{Holm}}\le 0.0321$), and over \texttt{SAASBO-cMOO} on five problems ($p_{\mathrm{Holm}}\le 0.0242$, including $94.50\%$ with $0.0\%$ CVR vs.\ $91.49\%$ on 50-dimensional \texttt{HD-Sparse-50} and $99.77\%$ vs.\ $94.46\%$ on \texttt{HD-Spectral-30}). On the disconnected two-branch frontier \texttt{Het-RZDT2}, the combined policy, including the fourth center selected using normalized $L_2$ diversity and the rank-one replication score, exhibits increasing mean feasible hypervolume across the three budgets ($93.57\%\to 95.94\%\to 96.69\%$, CVR $1.8\%$), statistically outperforming every competing policy including \texttt{R1-ZeroRep} ($90.72\%$, $p_{\mathrm{Holm}}=0.0440$). Across the full ten-benchmark suite, \texttt{R1-ZeroRep} leads slightly at $N=300$ ($93.66\%$ vs.\ $92.54\%$) and $N=500$ ($95.25\%$ vs.\ $94.30\%$) when replication carries spatial opportunity cost, whereas by $N=800$ their ten-benchmark mean hypervolumes are close ($95.90\%$ vs.\ $95.93\%$), with no statistically significant difference detected on eight of ten benchmarks. Recorded mean wall times are $198.7$\,s and $451.9$\,s, respectively (Figure~\ref{fig:scaling_syn}).
+
+\begin{figure}[tbp]
+\centering
+% ROOT_RESULTS_UPDATE: Refresh the associated figure if its data are affected.
+\includegraphics[width=0.98\textwidth]{figures/fig1_scaling_synthetic.pdf}
+\caption{Budget scaling of feasible hypervolume ratio (\%) across $N\in\{300,500,800\}$ on six diagnostic synthetic benchmarks (mean $\pm$ SE over 20 paired macroreplications).}
+\label{fig:scaling_syn}
+\end{figure}
+
+\subsubsection{Variance Learning Diagnostics, Structural Controls, and Ablations}
+\label{sec:exp_syn_ablations}
+
+Figure~\ref{fig:diagnostics_syn} contrasts ten-benchmark average feasible hypervolume against recommendation violation rate (panel~a) and constraint $\log\sigma_3^2(x)$ RMSE against wall-clock compute time (panel~b) at $N=800$, while Table~\ref{tab:main_ablation} isolates individual algorithmic mechanisms at $N=500$ (full 24-variant sensitivity tables appear in EC Appendix~C).
+
+Three diagnostic findings stand out across Table~\ref{tab:main_ablation} and the full 24-variant sensitivity suite (EC Appendix~C):
+\begin{enumerate}[leftmargin=1.8em,itemsep=2pt]
+\item \textbf{Pure-error replication versus nonlinear mean misspecification (\texttt{HD-Nonlin-20}, $N=500$).} Full \SHetMOO{} attains $95.76\%\pm 1.76\%$ feasible hypervolume with $0.95\%$ CVR and constraint $\log\sigma_3^2$ RMSE $0.721$. Replacing heteroscedastic variance regression with homoscedastic pooling (\texttt{NoHet}) reduces feasible hypervolume to $91.91\%\pm 2.19\%$ (Holm-adjusted $p=0.0001$), nearly quadruples CVR to $3.73\%$ (worst margin violation $0.0266$ vs.\ $0.0015$), and more than doubles $\log\sigma_3^2$ RMSE to $1.484$. Removing adaptive and Stage-3 confirmation replicates (\texttt{NoRep-NoOCBA}) lowers feasible hypervolume to $92.97\%\pm 2.73\%$ and degrades $\log\sigma_3^2$ RMSE to $1.084$, supporting the use of replicated information under nonlinear mean misspecification, for which Lemma~\ref{lem:2} identifies a potential upward bias in squared residuals from unreplicated observations. Across initial core replication counts $r_0\in\{2,3,4\}$, $r_0=3$ ($95.76\%$, CVR $0.95\%$, RMSE $0.721$) dominates both $r_0=2$ ($94.63\%$, CVR $4.39\%$, RMSE $0.834$, reflecting noisier 1-df pure-error targets as predicted by Proposition~\ref{prop:r0}) and $r_0=4$ ($94.66\%$, CVR $2.73\%$, reflecting fewer distinct initial anchors).
+\item \textbf{Public spectral compressibility and adversarial coordinate-permutation control (\texttt{HD-Spectral-30}, $N=500$).} On ordered 30-dimensional temporal profiles, \SHetMOO{} reaches $97.22\%\pm 1.95\%$ feasible hypervolume (CVR $2.02\%$, RMSE $0.864$), outperforming homoscedastic pooling ($93.67\%$, CVR $7.28\%$, Holm $p=0.0001$) and exceeding a coordinate-box-only basis (\texttt{NoSpectralPrior}, $82.26\%\pm 2.43\%$, CVR $6.09\%$) by $14.96$ percentage points. Conversely, scrambling coordinate order in \texttt{HD-Spectral-30-Permuted} destroys temporal adjacency and reduces \SHetMOO{} to $89.19\%$ at $N=500$, below permutation-invariant radial-basis GPs (\texttt{BoTorch-qLogNEHVI} $94.72\%$, \texttt{SAASBO-cMOO} $93.62\%$), transparently confirming that DCT compression exploits genuine ordered diurnal structure rather than an unstructured artifact.
+\item \textbf{Gated tail-quantile adjustment and the homoscedastic control (\texttt{HD-Skewed-20} and \texttt{Homo-Null-20}, $N=500$).} Under right-skewed shifted-exponential noise ($q_{0.95}=\log(20)-1\approx 1.996$), standardized LOO residual calibration shifts $\hat{q}_{1-\alpha}$ from $z_{0.95}=1.645$ (\texttt{NoTailCal}) to $1.936$, reducing CVR from $13.20\%$ (worst margin $0.0194$) to $11.61\%$ (worst margin $0.0120$) while outperforming homoscedastic pooling by $4.73$ percentage points ($90.83\%$ vs.\ $86.10\%$, Holm $p=0.0093$). Across all Gaussian benchmarks in Table~\ref{tab:main_ablation}, the three-statistic asymmetry gate remains at $\hat{q}_{1-\alpha}=1.645$. On the constant-variance control \texttt{Homo-Null-20} ($N=500$), \SHetMOO{} records $\log\sigma_3^2$ RMSE $0.170$; its feasible hypervolume is $92.97\%$ versus $93.29\%$ for \texttt{Pooled-S-MOO}, with no statistically significant difference detected (Holm $p=0.5885$).
+\end{enumerate}
+
+\begin{figure}[tbp]
+\centering
+% ROOT_RESULTS_UPDATE: Refresh the associated figure if its data are affected.
+\includegraphics[width=0.95\textwidth]{figures/fig2_mechanism_diagnostics.pdf}
+\caption{Cross-benchmark mechanism diagnostics at $N=800$ (equal-weighted averages across all ten synthetic benchmarks, 20 macroreplications per cell): (a) feasible hypervolume ratio versus infeasible recommendation rate CVR; (b) constraint $\log\sigma_3^2(x)$ RMSE versus optimization wall-clock time.}
+\label{fig:diagnostics_syn}
+\end{figure}
+
+% ROOT_RESULTS_UPDATE: Replace source table from corrected merged summaries.
+\input{tables/main_ablation.tex}
+
+\subsection{Operational Case Studies}
+\label{sec:exp_operational}
+
+To evaluate physical reliability when parametric assumptions hold only approximately, we benchmark nine policies (adding \texttt{GaussPlugin-S-HetMOO}, which fixes $\hat{q}_{1-\alpha}=z_{0.95}$, alongside \texttt{R1-ZeroRep} and all external baselines) on two 24-dimensional discrete-event and empirical-trace simulators. Every returned plan $x\in A$ is evaluated on $N_{\mathrm{OOS}}=1{,}000$ independent scenarios using paired common random numbers across methods. Table~\ref{tab:operational_quality} reports strict 5\%-criterion feasible hypervolume and CVR at $N\in\{500,800\}$ (complete $N=300$, 6.5\% tolerance sensitivity, Holm-adjusted Wilcoxon tests, and $1{,}000|A|$ evaluation cost tables appear in EC Appendix~C).
+
+% ROOT_RESULTS_UPDATE: Replace source table from corrected merged summaries.
+\input{tables/main_engineering.tex}
+
+\subsubsection{24-Hour Emergency-Department Provider Staffing}
+\label{sec:exp_ed24}
+
+The emergency-department study (\texttt{ED-Staff-24}) optimizes 24 hourly provider levels $x_h\in\{4,\ldots,14\}$ ($|\Xcal|=11^{24}$) in a nonstationary first-come-first-served $M_t/G/s_t$ discrete-event simulation informed by empirical ED arrival profiles \citep{GreenSoares2006,GreenKolesarWhitt2007}. Hourly base arrival rates vary from 6 to 29 patients/hour, scaled each simulated day by a random surge factor $\xi_{\mathrm{day}}\sim\mathrm{LogNormal}(-0.16^2/2,0.16^2)$, with lognormal service durations (mean 21.6 minutes, CV 0.65) and a 4-hour pre-midnight warm-up. Across shift decreases, active treatments run to natural completion while new service starts strictly respect current capacity, with simulation time advancing monotonically. Competing expected objectives are normalized daily staffing cost $f_1(x)$ and mean patient wait $f_2(x)$, subject to requiring the daily 90th-percentile waiting time $W_{90}(x)$ not to exceed $\tau_W=0.75$\,hours on at least 95\% of days ($\alpha=0.05$). All methods receive the strictly increasing event-preserving constraint observation $Y_3=\log(W_{90}+0.05)$ with threshold $\tau=\log(0.80)$, while post-optimization OOS testing audits raw physical exceedances $\mathbb{I}(W_{90}>0.75)$ across 1,000 independent days.
+
+% ROOT_RESULTS_UPDATE: Refresh ED means/SDs, strict and tolerance HV, CVR, paired wins and multiplicity-adjusted p-values from corrected merged summaries; then revise ranks and comparisons.
+Across budgets on \texttt{ED-Staff-24}, \SHetMOO{} scales monotonically in strict 5\% out-of-sample feasible hypervolume from $0.4186\pm 0.1927$ at $N=300$ (rank~1 among all nine policies; $0.4661$ under the $6.5\%$ sampling-tolerance audit) to $0.4533\pm 0.2378$ at $N=500$ ($0.5394$ at $6.5\%$) and $0.6046\pm 0.1754$ at $N=800$ ($0.6207$ at $6.5\%$, highest among all nine policies). At $N=800$, \SHetMOO{} outperforms every external baseline under the strict 5\% physical criterion: \texttt{SAASBO-cMOO} ($0.5582$, 17/20 paired seed wins, raw Wilcoxon $p=0.044$), \texttt{hetGP-cParEGO} ($0.4885$, Holm-adjusted $p=0.0365$), \texttt{BoTorch-qLogNEHVI} ($0.4230$, Holm $p=0.0061$), \texttt{POSLS-KG (Fixed)} ($0.1272$, Holm $p=2\times 10^{-5}$), and \texttt{MORBO-c} ($0.0000$, Holm $p=2\times 10^{-5}$), while also edging both \texttt{Pooled-S-MOO} ($0.5877$, 13/20 paired wins) and \texttt{GaussPlugin} ($0.5859$) and achieving mean OOS violation rate $4.07\%<5\%$ (Figure~\ref{fig:ed24_op}).
+
+% ROOT_RESULTS_UPDATE: Refresh ED R1/Pooled comparisons and terminal-threshold sensitivity; no equivalence claim follows from a nonsignificant test.
+Comparing \SHetMOO{} against \texttt{R1-ZeroRep} ($0.4975$ at $N=500$; $0.6060$ at $N=800$, paired difference $-0.0014$, Holm $p=0.985$) illuminates the operational role of spatial coverage versus Stage-3 confirmation. At intermediate budget $N=500$, \texttt{R1-ZeroRep} allocates all $500$ calls to distinct schedules and attains higher mean strict hypervolume; \texttt{Pooled-S-MOO} also records a higher mean ($0.5237$, Holm $p=1.0$). At $N=800$, the strict hypervolumes of \SHetMOO{} and \texttt{R1-ZeroRep} are close ($0.6046$ vs.\ $0.6060$), while \SHetMOO{} has the highest mean among the nine policies under the $6.5\%$ sampling-tolerance criterion ($0.6207$ vs.\ $0.6103$ for \texttt{R1-ZeroRep}). Sweeping the terminal selection threshold $\gamma_{\mathrm{term}}\in\{0.45,0.55,0.65,0.72,0.82\}$ at $N=500$ (EC Appendix~C) shows decreasing empirical CVR over the tested thresholds: strict CVR declines from $60.3\%$ ($\gamma_{\mathrm{term}}=0.45$, mean violation $5.97\%$) to $46.3\%$ ($\gamma_{\mathrm{term}}=0.72$, mean violation $5.03\%$) and $43.5\%$ ($\gamma_{\mathrm{term}}=0.82$, mean violation $4.83\%$) while strict hypervolume stabilizes around $0.453$--$0.455$ for $\gamma_{\mathrm{term}}\ge 0.65$.
+
+\begin{figure}[tbp]
+\centering
+% ROOT_RESULTS_UPDATE: Refresh the associated figure if its data are affected.
+\includegraphics[width=0.96\textwidth]{figures/fig3_ed24_operational.pdf}
+\caption{Operational evaluation on 24-hour emergency-department staffing (\texttt{ED-Staff-24}, $N=800$, 1,000 independent OOS days per recommended schedule): (a) pooled non-dominated strictly feasible OOS schedules ($\hat{p}_{\mathrm{OOS}}(x)\le 0.05$); (b) empirical CDF of out-of-sample service reliability $1-\hat{p}_{\mathrm{OOS}}(x)$ across all recommended schedules relative to the 95\% target.}
+\label{fig:ed24_op}
+\end{figure}
+
+\subsubsection{24-Hour CAISO Data-Driven Battery-Microgrid Dispatch}
+\label{sec:exp_mg24}
+
+The microgrid study (\texttt{Microgrid-BESS-24}) schedules 24 hourly charge--discharge setpoints $x_h\in\{0,\ldots,10\}$ ($[-1.0,+1.0]$\,MW command range, $|\Xcal|=11^{24}$) for a 1.50\,MW / 4.5\,MWh commercial battery energy storage system driven by 8,784 real hourly 2024 California ISO (CAISO) records of system demand, solar generation, SP15 day-ahead locational marginal prices, and real-time carbon intensity. Even-indexed days (183 days) drive optimization; disjoint odd-indexed days (183 held-out days) paired with stochastic electric-vehicle charging surges generate the 1,000 out-of-sample evaluation scenarios per recommended plan. Real-time inverter droop control shaves net feeder load above 3.10\,MW whenever state-of-charge permits, creating a prominent lower point-mass clamp at 3.10\,MW alongside unshaved summer peak excursions. Expected objectives trade normalized daily energy-and-degradation cost $f_1(x)$ against grid-related operational emissions $f_2(x)$, subject to keeping daily peak feeder import below $\tau=3.65$\,MW with probability at least 0.95.
+
+% ROOT_RESULTS_UPDATE: Refresh MG means/SDs, recommendation CVR, all-feasible macroreplication fraction, paired wins/p-values, GaussPlugin comparison and mean adjusted quantile.
+On the real 2024 CAISO holdout scenarios of \texttt{Microgrid-BESS-24}, \SHetMOO{} scales from $0.0035\pm 0.0055$ at $N=300$ to $0.0086\pm 0.0092$ at $N=500$ and $0.0139\pm 0.0109$ at $N=800$, achieving mean holdout violation rate $4.22\%<5\%$ ($65\%$ of macroreplications returning 100\% strictly feasible plans; CVR $27.7\%$ at $5\%$ and $17.0\%$ at $6.5\%$). At $N=800$, \SHetMOO{} beats every external baseline under the strict 5\% criterion: it achieves statistically significant Holm-adjusted Wilcoxon improvements over \texttt{hetGP-cParEGO} ($0.0014$, CVR $94.1\%$, Holm $p=0.0129$), \texttt{POSLS-KG (Fixed)} ($0.0022$, CVR $91.5\%$, Holm $p=0.0151$), \texttt{MORBO-c} ($0.0028$, CVR $71.2\%$, Holm $p=0.0197$), and \texttt{SAASBO-cMOO} ($0.0051$, CVR $71.5\%$, Holm $p=0.0284$), and exceeds \texttt{BoTorch-qLogNEHVI} by $53\%$ ($0.0139$ vs.\ $0.0091$, CVR $27.7\%$ vs.\ $55.2\%$, 13/20 paired wins). \SHetMOO{} also records higher mean strict hypervolume and lower empirical violation than \texttt{GaussPlugin} ($0.0123$, CVR $35.7\%$, mean holdout violation $5.50\%>5\%$). The adjusted standardized tail quantile has mean $1.864$. This comparison evaluates tail adjustment within the full policy on a simulator combining droop clamping with stochastic load excursions (Figure~\ref{fig:mg24_op}).
+
+% ROOT_RESULTS_UPDATE: Refresh the MG Pooled comparison; the following physical interpretation is a hypothesis, not an archived variance-probe finding.
+\texttt{Pooled-S-MOO} attains higher mean strict holdout hypervolume on \texttt{Microgrid-BESS-24} ($0.0190$ at $N=800$, CVR $5.0\%$, mean holdout violation $2.68\%$; the paired difference from \SHetMOO{} is not statistically significant at Holm $p=0.4299$). Droop control offers a plausible physical explanation for favorable pooling performance: it can compress peak-import variation at actively controlled designs, while the archive also contains schedules with unshaved peaks. A pooled scale may therefore produce conservative recommendations in useful operating regions. This interpretation highlights the distinction between accurately representing response variation and obtaining favorable chance-constrained decisions under a limited budget.
+
+\begin{figure}[tbp]
+\centering
+% ROOT_RESULTS_UPDATE: Refresh the associated figure if its data are affected.
+\includegraphics[width=0.96\textwidth]{figures/fig4_microgrid24_operational.pdf}
+\caption{Operational evaluation on 24-hour CAISO data-driven microgrid dispatch (\texttt{Microgrid-BESS-24}, $N=800$, 1,000 independent held-out CAISO scenarios per recommended schedule): (a) non-dominated strictly feasible holdout dispatch plans ($\hat{p}_{\mathrm{OOS}}(x)\le 0.05$, classified by the prescribed held-out empirical feasibility criterion); (b) empirical CDF of run-mean holdout feeder reliability $1-\bar{p}_{\mathrm{OOS}}(A)$ across all 20 paired macroreplications relative to the 95\% target.}
+\label{fig:mg24_op}
+\end{figure}
+
+\subsubsection{Sample Allocation and Post-Optimization Evaluation Cost Accounting}
+\label{sec:exp_costs}
+
+% ROOT_RESULTS_UPDATE: Refresh allocation, times, return counts and costs; timing comparisons are descriptive.
+While every policy expends the identical optimization budget $N$ during search, operational deployment requires auditing returned schedules on independent scenarios ($1{,}000|A|$ OOS calls; complete breakdown in EC Appendix~C). At $N=800$, \SHetMOO{} partitions its optimization budget into $152$ initial evaluations ($38$ three-replicate pure-error core anchors plus $38$ spatial scouts), $552$ Stage-2 iterations ($537.3$ explorations and $14.7$ boundary replications on \texttt{ED-Staff-24}; $551.0$ explorations and $0.9$ replications on \texttt{Microgrid-BESS-24}), and $96$ Stage-3 screening evaluations. Recorded mean wall times are $251.4$\,s on \texttt{ED-Staff-24} and $171.3$\,s on \texttt{Microgrid-BESS-24}. Under this return rule, \SHetMOO{} returns $|A|=10.50$ schedules on \texttt{ED-Staff-24} ($10{,}500$ OOS calls; $11{,}300$ total physical calls) versus $|A|=18.45$ for \texttt{R1-ZeroRep} ($18{,}450$ OOS calls; about $43\%$ fewer calls for \SHetMOO{}), and $|A|=1.80$ plans on \texttt{Microgrid-BESS-24} ($1{,}800$ OOS calls; $2{,}600$ total physical calls) versus $|A|=36.45$ for \texttt{R1-ZeroRep} ($36{,}450$ OOS calls; a $20.3\times$ higher post-optimization auditing burden) and $|A|=19.70$ for \texttt{hetGP-cParEGO} ($19{,}700$ OOS calls).
+
+% =============================================================================
+% 6. CONCLUSION AND METHODOLOGICAL SCOPE
+% =============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+\SHetMOO{} combines structural mean and variance learning, replicated and singleton observations, candidate discovery, and terminal exceedance screening for chance-constrained multi-objective simulation optimization. Its principal contribution is the joint use of these mechanisms to improve the quality of independently evaluated feasible Pareto approximations under a limited optimization budget. The experiments identify useful regimes for this approach and informative alternatives when spatial coverage or conservative pooling is more effective.
+% ROOT_RESULTS_UPDATE: Refresh this conclusion and its empirical scope after corrected results, preserving adverse controls.
+
+\subsection{Methodological Scope}
+\label{sec:scope}
+
+\textbf{Statistical interpretation.} Exact log-variance unbiasedness and the pure-error efficiency analysis concern prespecified Gaussian replications. The moderated targets are regularized working responses. The independent-direction proposition requires that the entire direction, including feature selection, be independent of the replicated test responses; the implemented combined-data screening and residual construction instead provide an empirical consistency check. Zero expected slope alone also does not give an exact $F$ reference distribution. Total-SSE conservation holds for the unrestricted, unpooled auxiliary component. Clipping and log-scale pooling change the aggregate variance: if calibrated $v_i$ have df-weighted mean $M$, their pooled predictions $M^{1-\rho}v_i^\rho$ have df-weighted mean at most $M$ for $0<\rho<1$. The fixed-count unbiasedness of total SSE does not automatically extend to adaptive replication.
+
+\textbf{Decision and reliability interpretation.} Full-UK rank-one reductions are exact conditional model identities; the composite replication score is a motivated allocation rule. Likewise, the sparse-estimation and hypervolume results require their stated assumptions, including prediction accuracy, interior coverage and selection quality. The binomial result concerns only the fixed-$n$ binomial component. Sequential testing, additional empirical-rate criteria, shared-data shrinkage and fallback selection do not provide a simultaneous confidence certificate for returned designs. Physical reliability is evaluated using independent scenarios: the fixed $\hat p_{\mathrm{OOS}}\le0.05$ classification and its $0.065$ sensitivity are empirical evaluation rules. Reported mean violation rates are interpreted together with recommendation-level CVR and return-set size.
+
+\textbf{Structural and budget scope.} The method is designed for means and noise surfaces that can be represented economically by public coordinate, temporal or graph features. The permutation control and an exploratory coupled-traffic example show that nominal dimension does not imply this structure. An earlier 45-dimensional signal-timing pilot (\texttt{ingolstadt21}, $N=300$) yielded OOS hypervolume $0.1805$ for an unstructured knowledge-gradient adapter, compared with $0.1196$ for box-basis and $0.0000$ for graph-Laplacian compression. Replication has an opportunity cost relative to new-design coverage; \texttt{R1-ZeroRep} remains competitive, and \texttt{Pooled-S-MOO} can be favorable in the microgrid case. Smaller return sets reduce the prescribed $1{,}000|A|$ post-optimization evaluation cost, a benefit to assess jointly with frontier quality and risk. All methods in the emergency-department study share the $\{4,\ldots,14\}^{24}$ domain, log-delay constraint response and hypervolume reference point $(1.55,1.50)$. Relative to the earlier staffing study, the domain, constraint-response representation and hypervolume reference point changed together, while the physical waiting-time exceedance event was preserved. Cross-study differences therefore combine problem-specification and algorithmic effects. Recorded wall times describe the execution environments used, while physical evaluation counts define the primary budget comparison.
+
+\begin{thebibliography}{99}
+\small
+\setlength{\itemsep}{2pt}
+
+\bibitem[Adcock, Brugiapaglia, and Webster(2022)]{Adcock2022}
+Adcock, B., Brugiapaglia, S., \& Webster, C.~G. (2022). \textit{Sparse Polynomial Approximation of High-Dimensional Functions}. SIAM, Philadelphia.
+
+\bibitem[Ament et~al.(2023)]{Ament2023}
+Ament, S., Daulton, S., Eriksson, D., Balandat, M., \& Bakshy, E. (2023). Unexpected improvements to expected improvement for Bayesian optimization. \textit{Advances in Neural Information Processing Systems}, 36.
+
+\bibitem[Ankenman, Nelson, and Staum(2010)]{Ankenman2010}
+Ankenman, B., Nelson, B.~L., \& Staum, J. (2010). Stochastic kriging for simulation metamodeling. \textit{Operations Research}, 58(2), 371--382.
+
+\bibitem[Applegate et~al.(2020)]{Applegate2020}
+Applegate, E.~A., Feldman, G., Hunter, S.~R., \& Pasupathy, R. (2020). Multi-objective ranking and selection: Optimal sampling laws and tractable implementations via MO-SCORE. \textit{Journal of Simulation}, 14(1), 21--40.
+
+\bibitem[Bickel, Ritov, and Tsybakov(2009)]{Bickel2009}
+Bickel, P.~J., Ritov, Y., \& Tsybakov, A.~B. (2009). Simultaneous analysis of Lasso and Dantzig selector. \textit{The Annals of Statistics}, 37(4), 1705--1732.
+
+\bibitem[Binois, Gramacy, and Ludkovski(2018)]{Binois2018}
+Binois, M., Gramacy, R.~B., \& Ludkovski, M. (2018). Practical heteroscedastic Gaussian process modeling for large simulation experiments. \textit{Journal of Computational and Graphical Statistics}, 27(4), 808--821.
+
+\bibitem[Binois et~al.(2019)]{Binois2019}
+Binois, M., Huang, J., Gramacy, R.~B., \& Ludkovski, M. (2019). Replication or exploration? Sequential design for stochastic simulation experiments. \textit{Technometrics}, 61(1), 7--23.
+
+\bibitem[B\"uhlmann and van de Geer(2011)]{Buhlmann2011}
+B\"uhlmann, P., \& van de Geer, S. (2011). \textit{Statistics for High-Dimensional Data: Methods, Theory and Applications}. Springer, Berlin.
+
+\bibitem[Chen et~al.(2000)]{Chen2000}
+Chen, C.-H., Lin, J., Y\"ucesan, E., \& Chick, S.~E. (2000). Simulation budget allocation for further enhancing the efficiency of ordinal optimization. \textit{Discrete Event Dynamic Systems}, 10(3), 251--270.
+
+\bibitem[Chen and Zhou(2017)]{ChenZhou2017}
+Chen, X., \& Zhou, Q. (2017). Sequential experimental designs for stochastic kriging. \textit{Proceedings of the 2017 Winter Simulation Conference}, 1821--1832.
+
+\bibitem[Chowdhury and Gopalan(2017)]{ChowdhuryGopalan2017}
+Chowdhury, S.~R., \& Gopalan, A. (2017). On kernelized multi-armed bandits. \textit{Proceedings of the 34th International Conference on Machine Learning (ICML)}, 844--853.
+
+\bibitem[Cohen and Migliorati(2017)]{CohenMigliorati2017}
+Cohen, A., \& Migliorati, G. (2017). Optimal weighted least-squares methods. \textit{SMAI Journal of Computational Mathematics}, 3, 181--203.
+
+\bibitem[Daulton, Balandat, and Bakshy(2021)]{Daulton2021}
+Daulton, S., Balandat, M., \& Bakshy, E. (2021). Parallel Bayesian optimization of multiple noisy objectives with expected hypervolume improvement. \textit{Advances in Neural Information Processing Systems}, 34, 2187--2200.
+
+\bibitem[Daulton et~al.(2022)]{Daulton2022}
+Daulton, S., Eriksson, D., Balandat, M., \& Bakshy, E. (2022). Multi-objective Bayesian optimization over high-dimensional search spaces. \textit{Uncertainty in Artificial Intelligence (UAI)}, 507--517.
+
+\bibitem[Emmerich, Deutz, and Klinkenberg(2011)]{Emmerich2011}
+Emmerich, M.~T.~M., Deutz, A.~H., \& Klinkenberg, J.~W. (2011). Hypervolume-based expected improvement: Monotonicity properties and exact computation. \textit{IEEE Congress on Evolutionary Computation}, 2147--2154.
+
+\bibitem[Eriksson et~al.(2019)]{Eriksson2019}
+Eriksson, D., Pearce, M., Gardner, J., Turner, R.~D., \& Poloczek, M. (2019). Scalable global optimization via local Bayesian optimization. \textit{Advances in Neural Information Processing Systems}, 32, 5496--5507.
+
+\bibitem[Eriksson and Jankowiak(2021)]{Eriksson2021}
+Eriksson, D., \& Jankowiak, M. (2021). High-dimensional Bayesian optimization with sparse axis-aligned subspaces. \textit{Uncertainty in Artificial Intelligence (UAI)}, 493--503.
+
+\bibitem[Frazier, Powell, and Dayanik(2009)]{Frazier2009}
+Frazier, P., Powell, W., \& Dayanik, S. (2009). The knowledge-gradient policy for correlated normal beliefs. \textit{INFORMS Journal on Computing}, 21(4), 599--613.
+
+\bibitem[Green, Kolesar, and Whitt(2007)]{GreenKolesarWhitt2007}
+Green, L.~V., Kolesar, P.~J., \& Whitt, W. (2007). Coping with time-varying demand when setting staffing requirements for a service system. \textit{Production and Operations Management}, 16(1), 13--39.
+
+\bibitem[Green et~al.(2006)]{GreenSoares2006}
+Green, L.~V., Soares, J., Giglio, J.~F., \& Green, R.~A. (2006). Using queueing theory to increase the effectiveness of emergency department provider staffing. \textit{Academic Emergency Medicine}, 13(1), 61--68.
+
+\bibitem[Hunter et~al.(2019)]{Hunter2019}
+Hunter, S.~R., Applegate, E.~A., Arora, V., Chong, B., Cooper, K., Rinc\'on-Guevara, O., \& Vivas-Valencia, C. (2019). An introduction to multiobjective simulation optimization. \textit{ACM Transactions on Modeling and Computer Simulation}, 29(1), 1--36.
+
+\bibitem[Jalali, Van Nieuwenhuyse, and Picheny(2017)]{Jalali2017}
+Jalali, H., Van Nieuwenhuyse, I., \& Picheny, V. (2017). Comparison of kriging-based algorithms for simulation optimization with heterogeneous noise. \textit{European Journal of Operational Research}, 261(1), 279--301.
+
+\bibitem[Knowles(2006)]{Knowles2006}
+Knowles, J. (2006). ParEGO: A hybrid algorithm with on-line landscape approximation for expensive multiobjective optimization problems. \textit{IEEE Transactions on Evolutionary Computation}, 10(1), 50--66.
+
+\bibitem[Nelson(2010)]{Nelson2010}
+Nelson, B.~L. (2010). Optimization via simulation over discrete decision variables. \textit{INFORMS Tutorials in Operations Research}, 193--207.
+
+\bibitem[Rojas-Gonzalez and Van Nieuwenhuyse(2020)]{RojasGonzalez2020}
+Rojas-Gonzalez, S., \& Van Nieuwenhuyse, I. (2020). A survey on kriging-based infill algorithms for multiobjective simulation optimization. \textit{Computers \& Operations Research}, 116, 104869.
+
+\bibitem[Wan et~al.(2021)]{Wan2021}
+Wan, X., Nguyen, V., Ha, H., Ru, B., Lu, C., \& Osborne, M.~A. (2021). Think global and act local: Bayesian optimisation over high-dimensional categorical and mixed search spaces. \textit{International Conference on Machine Learning (ICML)}, 10663--10674.
+
+\bibitem[Smyth(2004)]{Smyth2004}
+Smyth, G.~K. (2004). Linear models and empirical Bayes methods for assessing differential expression in microarray experiments. \textit{Statistical Applications in Genetics and Molecular Biology}, 3(1), Article 3.
+\end{thebibliography}
+\end{document}

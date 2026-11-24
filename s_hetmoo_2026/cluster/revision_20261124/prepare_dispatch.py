@@ -35,14 +35,25 @@ def main():
         for start in range(0, len(data['items']), 8):
             end = min(start + 8, len(data['items']))
             tag = f'shard_{start:05d}_{end:05d}'
+            workers = 1 if start == 0 else 8
             cmd = (f'{PYTHON} -u -m cluster.shard_worker --manifest cluster/revision_20261124/manifests/{manifest.name}'
-                   f' --start {start} --end {end} --workers 8 --out-dir {RESULTS}/{data["wave"]} --shard-tag {tag}')
-            item = dict(task(data['wave'] + '/' + tag, cmd), allowed_nodes=NODES)
+                   f' --start {start} --end {end} --workers {workers} --out-dir {RESULTS}/{data["wave"]} --shard-tag {tag}')
+            prerequisites = [str(HERE / 'receipts' / ('initial_compute.ready' if start == 0 else 'environment.ready'))]
+            if start:
+                prerequisites.append(str(HERE / 'receipts' / 'first_shards.ready'))
+            item = dict(task(data['wave'] + '/' + tag, cmd, workers),
+                        allowed_nodes=['node001', 'node004'] if start == 0 else NODES,
+                        wait_for_files=prerequisites)
             tasks.append(item)
             (first if start == 0 else rest).append(item)
     assert len(tasks) == 240 and len(first) == 3
     for name, values in [('environment', environment), ('first', first), ('remaining', rest)]:
         (HERE / f'{name}_tasks.jsonl').write_text(''.join(json.dumps(x) + '\n' for x in values), encoding='utf-8')
+    collector = task('collect-and-analyze', 'bash cluster/revision_20261124/collect_analyze.sh', 1)
+    collector.update(cwd='/home/erzhu419/shetmoo_revision_20261124/source', require_node='gpu2', ram_mb=4096,
+                     wait_for_files=[str(HERE / 'receipts' / 'environment.ready'),
+                                     str(HERE / 'receipts' / 'all_shards.ready')])
+    (HERE / 'formal_tasks.jsonl').write_text(''.join(json.dumps(x) + '\n' for x in [*tasks, collector]), encoding='utf-8')
     # Explicit source categories exclude all historical results, caches and temporary directories.
     files = set()
     for dirname in ['s_hetmoo', 'baselines', 'benchmarks', 'engineering_cases', 'experiments', 'phase0_tan_errata']:
