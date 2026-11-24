@@ -4,10 +4,31 @@ The baseline commit `b168265` and its results remain unchanged. Follow
 [the current research plan](Research_Plan_Revision_20261124.md) and
 [the execution pipeline](Unified_Pipeline_Revision_20261124.md) for the bounded
 correction. The new manifests specify 1,920 reruns, 4,360 unchanged records and
-160 equivalent derived rows. The manuscript sources in `paper/revision_20261124/`
-await complete corrected results. Historical claims below describe the original
+160 equivalent derived rows. All 240 shards and 1,920 reruns completed; GPU2 task
+`t37452` verified and merged all 6,440 records and generated the statistics,
+publication tables and figures. Small final results are in `results_revision_20261124/`,
+with the exact scope and costs in `MERGE_SUMMARY.json`. The manuscript sources and
+their figure/table dependencies are in `paper/revision_20261124/`. Both final PDFs
+have 23 pages and incorporate the corrected results. The final interpretation is
+in `cluster/revision_20261124/FINAL_RESULT_INTERPRETATION.md`.
+Historical claims below describe the original
 package, not completion or guarantees of this correction; interpretation errors
 are corrected in [Revision_Notes_20261124.md](Revision_Notes_20261124.md).
+
+The three Stage-3 regressions, five merge/metadata tests and the 24-record first-shard
+check were completed on the servers before release of the remaining shards.
+Current task identities, node environments, bounded launch recoveries and final
+execution evidence are retained under `cluster/revision_20261124/`. The shared
+Scheduleurm installation was not modified. Raw per-run result files and server
+Python environments remain on the servers; they are not included in the local archive.
+The retained runtime bundle records the deployed computation source. The current
+table generator additionally avoids displaying positive small p-values as zero;
+this is a presentation correction, with no change to stored statistics.
+
+To rebuild the two PDFs from the locally retained sources, run `pdflatex
+-interaction=nonstopmode -halt-on-error -file-line-error` twice for each `.tex`
+file from `paper/revision_20261124/`. Formal reruns and result analysis use the
+current execution pipeline on the servers, not the historical commands below.
 
 ---
 

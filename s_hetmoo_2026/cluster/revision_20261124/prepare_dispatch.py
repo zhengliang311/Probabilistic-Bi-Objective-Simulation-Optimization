@@ -10,13 +10,14 @@ RESULTS = '/home/zhengliang01/shetmoo_revision_20261124_results'
 PYTHON = '/home/zhengliang01/shetmoo_venv/bin/python'
 PREFIX = 'OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 '
 NODES = [f'node{i:03d}' for i in range(1, 8)]
+VERIFIED_INITIAL_NODES = ['node001', 'node004']
 PROJECT = 'S-HetMOO-Stage3-20261124'
 
 
 def task(name, cmd, cores=8):
     return dict(description=name, cmd=PREFIX + cmd, cwd=REMOTE,
                 signature=PROJECT + '/' + name, project=PROJECT,
-                cpu=cores, ram_mb=2048 * cores, vram=0,
+                cpu=cores, ram_mb=2048 * cores, vram=0, priority="high",
                 skip_launch_staging=True, max_auto_retry=0,
                 reroute_on_node_down=False, env_spec='none', allow_no_ckpt=True)
 
@@ -42,7 +43,7 @@ def main():
             if start:
                 prerequisites.append(str(HERE / 'receipts' / 'first_shards.ready'))
             item = dict(task(data['wave'] + '/' + tag, cmd, workers),
-                        allowed_nodes=['node001', 'node004'] if start == 0 else NODES,
+                        allowed_nodes=VERIFIED_INITIAL_NODES,
                         wait_for_files=prerequisites)
             tasks.append(item)
             (first if start == 0 else rest).append(item)

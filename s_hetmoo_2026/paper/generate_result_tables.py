@@ -265,6 +265,8 @@ def pair_cell(row, scale=1, digits=4):
     delta = f"{scale * float(row['hv_diff_mean']):+.{digits}f}"
     p = float(row["holm_p"])
     ptext = r"<10^{-5}" if p == 0 else (f"{p:.4f}" if p < 0.001 else f"{p:.3f}")
+    if ptext == "0.0000":
+        ptext = r"<10^{-4}"
     return rf"\shortstack{{${delta}$\\${ptext}$}}"
 
 

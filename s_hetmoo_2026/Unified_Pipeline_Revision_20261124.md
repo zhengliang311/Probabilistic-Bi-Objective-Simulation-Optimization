@@ -4,32 +4,59 @@
 
 ## 当前状态
 
-两处 Stage-3 计数同步已修复，源码与冻结范围保存为 `ed9bc29`。node001 的 **3 项代码回归和 5 项合并测试均已通过**；node001/004 的依赖文件、解释器及运行环境检查通过；GPU2 已核对 **4360/4360 条复用记录及 2,324,000 次优化调用**。依据分别为 [node001 回执](cluster/revision_20261124/receipts/node001.json)、[node004 回执](cluster/revision_20261124/receipts/node004.json)、[初始计算就绪记录](cluster/revision_20261124/receipts/initial_compute.ready)及 [GPU2 复用预检回执](cluster/revision_20261124/receipts/analysis_preflight.json)。其余五个计算节点尚待环境核验回执。
+Stage-3 两处计数同步修复与冻结范围保存为 `ed9bc29`，理论及稿件表述修订为 `3ddcb99`。node001 的 3 项代码回归、5 项合并测试，以及首三片 24/24 条实际记录核验均已通过；首片实际优化调用13,700、独立评价15,000、物理调用28,700。GPU2已核对4360条复用记录及2,324,000次优化调用。对应小回执保存在 `cluster/revision_20261124/receipts/`。
 
-固定范围仍为 1920 个新运行、4360 个复用、160 个等价派生，共 6440 条记录。**全部 240 个活动仿真分片及 GPU2 最终分析任务均已提交**，身份以 [SUBMISSIONS.json](cluster/revision_20261124/SUBMISSIONS.json) 为准：
+固定范围为1920个新运行、4360个复用、160个等价派生，共6440条记录。240个活动仿真分片均已通过Scheduleurm提交，用户已授权高优先级；活动身份以 [SUBMISSIONS.json](cluster/revision_20261124/SUBMISSIONS.json) 为准，取消与替代历史保留于映射文件。
 
-| 已提交任务 | 数量与资源 | 允许节点 | 本地前序文件 |
+| 当前任务 | 数量与资源 | 允许节点 | 前序状态 |
 | --- | --- | --- | --- |
-| 三模块首片 `t37458–t37460` | 3 片，各 8 个原定运行、1 CPU / 1 worker | node001、node004 | `initial_compute.ready` |
-| 其余仿真分片 | 237 片，各 8 个运行、8 CPU / 8 worker | 通过环境核验后使用七个计算节点 | `environment.ready` + `first_shards.ready` |
-| 收取、合并与分析 `t37452` | 1 CPU | GPU2 | `environment.ready` + `all_shards.ready` |
+| 首片 `t37458–t37460` | 3片，各8个运行，1 CPU / 1 worker | node001/004 | 已完成并核验 |
+| 其余HPC活动片 | 179片，各8个运行，4 CPU / 4 worker | node001–node007；已启动任务保留启动时设置 | 七节点文件、解释器和必需包均核验通过 |
+| GPU2活动片 `t37472–t37483`、`t37710–t37733`、`t37742–t37763`（其中`t37758`由`t37800`替代） | 58片，各8个运行，1 CPU / 1 worker | GPU2隔离计算环境 | 必需版本与HPC一致；首12片已全部完成 |
+| 最终收取、合并与分析 `t37452` | 1 CPU | GPU2原分析环境 | 已完成，实际退出0 |
 
-`wait_for_files` 检查 Windows 控制器本地非空文件。`initial_compute.ready` 已根据 node001/004、代码与合并测试、GPU2 预检回执生成（本地记录时间 2026-11-24 13:47:58）。全部七节点环境核验通过后生成 `environment.ready`；三模块首片的完成记录与实际预算核对通过后生成 `first_shards.ready`；全部 240 片完成记录核对通过后生成 `all_shards.ready`。后三项仍待相应回执齐备。自动目录同步关闭，远程路径不能代替这些本地前序文件。
+2026-11-24 20:26（北京时间），1920/1920个运行、240/240片全部完成：HPC1456个运行/182片，GPU2464个运行/58片；三个模块分别720/800/400个运行。服务器完成元数据与冻结清单逐片一致，身份无重复、覆盖完整、失败记录为0。新运行实际优化评价1,012,000次、独立OOS评价2,638,000次，合计3,650,000次物理评价，见`receipts/all_shards_metadata_contract.json`。逐结果完整核验及效果分析由原GPU2任务执行；调度器终态回收延迟不改变上述完成记录。
 
-2026-11-24 14:07（北京时间）服务器读取：`t37458/t37459` 已在 node001、`t37460` 已在 node004 实际启动。三个模块的逐运行完成数分别为 2/8、8/8、1/8，失败记录均为 0；仅 N=300/500 合成首片已生成 `.done.json`。其 [小型完成回执](cluster/revision_20261124/receipts/wave2_first.done.json) 的全部 8 个配置、种子及索引与冻结清单一致，实际优化调用 3200、独立评价调用 0、物理调用 3200；日志已输出 `SHARD_COMPLETE`，调度器退出终态仍待刷新。尚未生成后三项就绪文件，未据中途效果调整方法。其余五个节点的预检仍因 CPU 配额占满排队，未停止其他项目任务。
+`environment.ready`、`first_shards.ready` 与 `all_shards.ready` 均已生成。240个原切片的完成记录核对通过后，唯一原GPU2任务`t37452`于20:29完成收取、逐结果核验、合并、统计和表图生成，实际退出0；日志及退出记录见`receipts/analysis_t37452.*`。合并6440条记录（1920新运行、4360复用、160派生），未解决、损坏、孤儿及冲突重复均为0，160组跨表记录全部一致。最终摘要、10张表和4幅图已回收，本次传输1,416,529字节；逐运行原始结果保留服务器。
 
-源码修复与冻结范围为 `ed9bc29`，理论及稿件表述修订为 `3ddcb99`。新主文与 EC 位于 `paper/revision_20261124/`，已编译；**实验数值、图表与最终结论仍待本轮完整修正结果及 GPU2 分析更新**。继续工作时先读取已有任务和完成记录；不能重提正在运行或已完成的切片。
+新稿位于 `paper/revision_20261124/`，理论与实现表述校正，以及完整修正结果对应的数值、图表与结论同步均已完成；主文与EC各23页，编译记录见该目录`BUILD_CHECK_20261124.md`。结果位于`results_revision_20261124/`，完整判读见`cluster/revision_20261124/FINAL_RESULT_INTERPRETATION.md`。本轮科学问题已有完整证据，不追加实验。下文保留逐次调度历史，不以历史任务范围代替当前活动清单。
 
 ## 调度历史（保留的操作记录）
 
 - 13:34 观察：临时延长跳板及 sudo 节点探测时限后，七个 HPC 节点均可达；当时 CPU 配额被既有任务占满（node001–006 各 95/95，node007 为 31/31），环境预检排队。预检身份为 `t37198–t37204`（七节点）及 `t37197`（GPU2）；没有停止或修改其他项目任务。
 - 13:44 资源适配：node001/004 环境及 node001 测试通过后，将三个尚未启动的 8-CPU 首片排队任务 `t37212/t37302/t37402` 取消，以相同切片提交 `t37458–t37460`，采用 1 CPU / 1 worker 并仅允许 node001/004。其余 237 片保留 8 CPU / 8 worker。此调整只改变并发方式，不改变配置、随机流、预算、结果身份或运行数；取消与替代关系保留在提交档案中。
+- 14:59 调度调整：首三片均已完成，但原先要求七节点预检全部通过的统一环境等待条件，会使 node001/004 这些已就绪节点继续等待其他节点释放 CPU 配额。现改为“当前允许节点全部核验通过”，通过原任务的 `allowed_nodes` 原生编辑逐步扩展可用节点；首片实际记录核验仍是其余 237 片放行的独立前序条件。研究范围、方法与评价规则不变。
+- 15:24 依赖释放：原 GPU2 首片记录核验任务 `t37464` 因 CPU 可用配额为零，确认未启动后取消；同一核验程序通过 Scheduleurm 改派 HPC 任务 `t37465`，已在 node001 通过 24/24 条实际记录核验。`environment.ready` 与 `first_shards.ready` 均已生成，后续 237 个原任务的依赖条件已满足。最终完整合并与统计分析仍由 GPU2 原任务 `t37452` 执行，等待全部分片完成。
+
+## GPU2计算补充安排
+
+HPC原队列被其他项目占用，已放行分片仍等待CPU。用户明确授权后，本轮243个排队任务已全部通过Scheduleurm原生priority命令改为high（见receipts/high_priority_update.json）；不停止任何运行任务，其他项目自身的任务与优先级保持不变。GPU2原环境的工作文件及导入预检 `t37466` 已通过，但NumPy/SciPy与HPC版本不同，故由 `t37470` 在独立 `compute_venv` 对齐至2.0.2/1.14.1，保留原分析环境。前次准备任务 `t37469` 因脚本传输失败，在未启动状态取消；没有发生实验调用。
+
+隔离环境 `t37470` 已通过：23项工作文件、16项工作导入可用，全部必需包版本与node001一致；小回执及 `gpu2_compute_aligned.ready` 已保存。现将三个模块各自紧接首片的4个原排队分片（索引8:40）迁至GPU2，共12片、96个原定运行。每片使用1CPU/1worker；迁移前确认原任务从未启动并通过调度器取消，再提交对应替代项，保存原新身份映射。12个原任务已由调度器确认在queued状态取消，替代任务为 `t37472–t37483`，原新ID、命令与item_key对应保存在 `gpu2_relocation_mapping.json`；替代任务均为high优先级。冻结总数仍为1920次运行、240片；其余225个HPC排队片保持原任务。GPU2计算输出为 `gpu2_shards/<wave>`，计算解释器为 `/home/erzhu419/shetmoo_revision_20261124/compute_venv/bin/python`。
+
+最终分析任务 `t37452` 保持不变：HPC结果单独接收到 `shards_hpc_received`，与GPU2本地结果在复制前核对分片文件名和实验身份互斥，再进入 `shards_received`。完整的配置、索引、推荐点独立评价和成本核验由原合并程序执行；有冲突或缺片就停止，保留两侧原始结果。完整结果前不更新效果结论。
+
+node005、node007已于16:39完成环境检查，23项输入和16个工作入口均通过，必需包版本同node001；现与node001/004一起作为HPC允许节点。当前可领取配额多为每节点4–5 CPU，8-CPU任务无法利用这些配额。仅将确认从未启动的HPC原切片以4CPU/4worker替代，仍每片执行同一8个原定运行，原新身份另存映射；运行或已完成分片不动，随机流、方法、预算、总片数和禁止自动重试的规则不变。
+
+GPU1隔离环境任务 `t37709` 已于17:17通过，23项输入、16项工作入口及必需版本均核验成功，回执为 `gpu1_compute_aligned_environment.json`。当前GPU1至GPU2的结果回收通道尚未核实，未分配正式切片；现有计算与收取仍使用HPC和GPU2两处来源。311linux缺本轮源码、Torch等依赖且Python版本不同，未加入计算节点。
+
+node002/003/006的真实预检回执已于16:59全部通过，原七个HPC节点现均准入。225个确认未启动的原HPC切片已以4worker替代为 `t37484–t37708`，映射保存在 `hpc_cpu4_mapping.json`。为继续利用GPU2释放的CPU，按每模块队列末尾8个尚未启动切片准备第二组GPU2迁移，共24片、192个原定运行；选择只依据固定索引与未启动状态，未查看效果。第二组替代任务已提交为 `t37710–t37733`，迁移原新对应保存在 `gpu2_round2_mapping.json`。全批仍240片、1920次新运行，已运行项不迁移、不重提。
+
+17:55的远端核对确认四次SSH启动确认丢失的派发 `t37487/t37490/t37508/t37510` 没有对应进程、日志、退出文件、逐项started/completed/failed或结果文件。原任务及launch token已保存；Scheduleurm非force批量取消明确为launching=4、running=0，未杀运行任务。随后以相同切片、配置、种子、预算、结果路径和4worker提交 `t37736–t37739`，映射见 `launch_ack_recovery_mapping.json`，活动切片仍240个。原生状态核对已逐批回收退出任务的资源记录；未修改调度器源码、节点配置或其他项目优先级。
+
+18:06的同类核对确认 `t37528/t37529` 亦未进入响应调用，非force取消后以相同定义提交 `t37740/t37741`。原token及远端证据、映射保存在 `launch_ack_recovery2_mapping.json` 及其引用回执；没有重评已开始、已完成或未决响应。
+
+第三组GPU2调度按每模块队列末尾最多8个未启动切片选择，实际22片（wave1六片、wave2/3各八片）、176个原运行；原任务22/22在queued状态取消且服务器无started或结果记录，替代为 `t37742–t37763`。任务身份、种子和预算不变，映射为 `gpu2_round3_mapping.json`。当前分布为GPU2 58片、HPC 182片，仍合计240片/1920次新运行，继续沿用两来源收取程序。
+
+用户明确选择不修改共享调度器，继续原方式等待。终态读取15秒上限的诊断与最小补丁仅作为未应用提案保留；调度器安装、全局配置和终态判据均未修改，后续继续使用原生status/dispatch跟进。
+
+19:22的GPU2只读核验确认`t37758`启动确认丢失后未进入响应调用：无对应进程、日志、退出文件、逐项started/completed/failed或结果文件；本地亦无尚在执行的对应启动传输。保存完整原任务和token后，原生非force取消明确launching=1、running=0，再以完全相同命令、切片、种子、预算和资源提交唯一替代`t37800`。映射见`launch_ack_recovery3_mapping.json`，正式任务仍为240片；共享调度器保持原样。
 
 ## 执行顺序
 
 1. 保留原源代码与结果；修复只涉及 Stage-3 计数时点。node001 已通过真实 6→7 超限、3→4 优先级变化及既有超限筛除集成回归，并通过 5 项合并测试；本轮不重复这些已通过的检查。
-2. 将代码、运行依赖文件、冻结清单部署到HPC独立目录和GPU2分析目录。每个获准计算节点通过Scheduleurm检查Python依赖与必要文件；缺失节点先补环境，验证成功后才能派实验。HPC共享目录不替代逐节点解释器检查。
-3. 执行已通过 Scheduleurm 提交的 240 个分片，每片 8 个独立宏重复、单线程 BLAS。首3片按上文资源适配使用1个worker，其余237片使用8个worker；三模块分别90/100/50片。先执行各模块首片（共24个正式运行，属于1920内），验证worker持久化/终止和预算合同后放行其余237片。节点只在资源允许时领取，保留其他项目的任务和CPU配置。
+2. 将代码、运行依赖文件、冻结清单部署到HPC独立目录和GPU2分析目录。每个获准计算节点通过Scheduleurm检查Python依赖与必要文件；缺失节点先补环境，验证成功后才能加入排队任务的允许节点。HPC共享目录不替代逐节点解释器检查。
+3. 执行已通过 Scheduleurm 提交的 240 个分片，每片 8 个独立宏重复、单线程 BLAS。首3片与GPU2的58片使用1个worker，其余179片使用4个worker；三模块分别90/100/50片。首片共24个正式运行（属于1920内）已于14:59完成，并由node001核验任务`t37465`通过实际记录及预算核对；其余237片已于15:24:20满足依赖条件，可在当前已核验节点上领取。节点只在资源允许时领取，保留其他项目的任务和CPU配置。
 4. 不自动重试已开始的失败任务。保留started/success/failure及已消费调用；先判断能否沿原状态接续，不能则明确记录该结果不可用及原因，不换种子或静默重复调用。
 5. 模块全部完成后，GPU2通过服务器间传输接收该模块 `.jsonl` 与 `.done.json`；collector核对每片精确索引与配置、唯一身份、host、正常完成和实际成本，再合并。完整研究必须覆盖6440条记录，新增1920、复用4360、派生160，不能以队列done替代结果核验。
 6. 在GPU2通过Scheduleurm运行既有统计、表格和绘图程序。仅拉回小型摘要、图表及分析日志；逐运行原始档案留服务器。原结果目录不覆盖。
@@ -41,13 +68,13 @@
 - HPC解释器：`/home/zhengliang01/shetmoo_venv/bin/python`
 - HPC新结果：`/home/zhengliang01/shetmoo_revision_20261124_results/<wave>`
 - GPU2：`/home/erzhu419/shetmoo_revision_20261124/{source,shards_received,merged,paper}`
-- GPU2解释器：`/home/erzhu419/shetmoo_venv/bin/python`
+- GPU2分析解释器：`/home/erzhu419/shetmoo_venv/bin/python`；隔离计算解释器：`/home/erzhu419/shetmoo_revision_20261124/compute_venv/bin/python`
 - 复用源：`/home/erzhu419/shetmoo_or_v3_20261123/merged`
 - 本地小型摘要：`results_revision_20261124/`；新稿：`paper/revision_20261124/`。
 
-worker沿用 `python -u -m cluster.shard_worker --manifest cluster/revision_20261124/manifests/<wave>.json --start i --end j --workers 8 --out-dir <remote-result>/<wave> --shard-tag shard_iiiii_jjjjj`。
+worker沿用 `python -u -m cluster.shard_worker --manifest cluster/revision_20261124/manifests/<wave>.json --start i --end j --workers <1或4，见当前任务清单> --out-dir <remote-result>/<wave> --shard-tag shard_iiiii_jjjjj`。
 
-首3片将 `--workers` 设为1，对应 `t37458–t37460`；原排队 `t37212/t37302/t37402` 已确认未启动而取消，不属于失败实验。其余237片为原 `t37212–t37451` 范围排除这3个ID，GPU2最终分析为 `t37452`。活动仿真分片仍恰为240个，全部任务禁止自动重试。GPU2→HPC的SSH和rsync收取通道也已实际确认可用。
+所有替代仅涉及已确认从未启动并由调度器取消的原任务，不属于失败实验；原新映射分别保存在 `SUBMISSIONS.json`、`gpu2_relocation_mapping.json`、`hpc_cpu4_mapping.json` 和 `gpu2_round2_mapping.json`。活动仿真分片仍恰为240个，全部任务禁止自动重试，最终分析任务保持 `t37452`。GPU2至HPC的SSH和rsync收取通道已实际确认可用。
 
 提交需显式 `max_auto_retry=0`、`reroute_on_node_down=false`、`skip_launch_staging=true`、`env_spec=none`，并引用已核验的独立部署目录。MCP未暴露这些全部字段时采用Scheduleurm `submit-jsonl` CLI，仍由同一调度器管理。
 
