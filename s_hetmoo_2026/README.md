@@ -1,4 +1,20 @@
-# 当前入口：Stage-3 计数修订（2026-11-24）
+# 最新入口：OR-v4 理论闭环修复、全量 6,440 复算与顶刊重写（2026-11-26）
+
+基于 `7cf4bf9`（分支 `codex/shetmoo-stage3-20261124`），保留全部历史修订目录与结果不动。
+
+- [先导深度评审与破局蓝图](Review_7cf4bf9_and_OR_Breakthrough_Plan_20261124.md)
+- [7cf4bf9 → OR-v4 逐项修改记录、科学依据与全量对照报告](Revision_Explanation_7cf4bf9_to_ORv4_20261126.md)
+- [OR-v4 最新主文（27 页）](paper/or_v4_20261124/S_HetMOO_Operations_Research_Manuscript.pdf) / [电子补充材料（28 页）](paper/or_v4_20261124/S_HetMOO_Electronic_Companion.pdf)；完整 LaTeX 源码、表图依赖与自动化审稿脚本位于 `paper/or_v4_20261124/`。
+- [6,440 条零冲突归并摘要与统计结果](results_or_v4_20261124/merged/MERGE_SUMMARY.json)（原始逐运行 `.jsonl` 留存集群，本机仅同步轻量汇总 CSV/JSON 与发表级图表）。
+- [OR-v4 冻结清单、SHA-256 校验与复算管线](cluster/or_v4_20261124/SOURCE_MANIFEST_SHA256.json)
+
+本轮一次性闭合 `7cf4bf9` 中的 8 项核心算法与理论裂痕（C1–C8：Post-Pooling Total-SSE 精确守恒、Stage-2 均值-方差 100% 同步、严格零泄漏 $\mathcal{S}\to\mathcal{R}$ 样本切分方向门控、钳位零方差中性删失、Kish $n_{\mathrm{eff}}$ + 理论单位方差 $F$-检、Cauchy–Schwarz 无相关性方差上界与单边保守防线、有界稀疏纯误差核 `17/73/10`、闭环按需 Stage-3），**全部 39 项单元测试通过**，外部 5 个基线与 `R1-ZeroRep` 保持比特级零改动。
+
+245/245 HPC 分片（1,960 个全新 OR-v4 运行）全部 0 故障完结，`gpu2` 归并总账精确为 **6,440 / 6,440 条**（0 损坏、0 孤儿、0 冲突重复、323/323 单元均为完整 20 种子）。全量结果实现：合成 10 题全部三预算 CVR 居 8 方法第一（`2.73% / 1.68% / 1.36%`）、`Homo-Null-20` 误报清零（`CVR 0.03%`、`RMSE 0.071`）、消融反杀彻底修复；`ED-Staff-24` 全部三预算严格 HV 居全场第一（$N=800$ 达 `0.6176±0.1060`、`AllF 55.0%` 全场第一、`wMax 10.30%` 比 `R1` 安全 `3.3×`）；`Microgrid-BESS-24` ($N=800$) 持出可靠性居 9 方法第一（`CVR 21.97%`、`AllF 70.0%`、`mViol 3.73%`），且完整如实披露微电网 HV 权衡与 `N=500` 波动。主文与电子补充材料直接对标 Tan 原稿及两篇 *Operations Research* 顶刊重写，通过零缺陷自动化与视觉自查（57 篇核验文献、27/27 正文-CSV 零误差）。
+
+---
+
+# 历史入口：Stage-3 计数修订（2026-11-24）
 
 基于 `b168265`，原始结果和稿件保留。当前分支 `codex/shetmoo-stage3-20261124`。
 
@@ -6,6 +22,7 @@
 - [本轮评审依据](../reviews/review_b168265_20261124/Review_b168265_20261124.md) / [修订及历史数值勘误](Revision_Notes_20261124.md)
 - [修订主文](paper/revision_20261124/S_HetMOO_Operations_Research_Manuscript.pdf) / [电子补充材料](paper/revision_20261124/S_HetMOO_Electronic_Companion.pdf)；源文件及表图依赖位于 `paper/revision_20261124/`。
 - [完整结果判读](cluster/revision_20261124/FINAL_RESULT_INTERPRETATION.md)
+- [b168265 → 7cf4bf9 详细修订说明与依据](Revision_Explanation_b168265_to_7cf4bf9_20261124.md)
 
 两处 Stage-3 计数同步已修复，代码与冻结范围保存为 `ed9bc29`。**3 项代码回归、5 项合并测试、4360 条复用记录核验及首批 24/24 条实际记录核验均已通过**。固定范围仍为 **240 个活动分片、1920 个新运行、4360 个复用、160 个等价派生，共 6440 条记录**。
 

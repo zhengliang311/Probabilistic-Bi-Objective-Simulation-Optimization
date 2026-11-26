@@ -33,9 +33,9 @@ from .surrogate import StructuredHetSurrogate
 @dataclass
 class SHetMOOConfig:
     total_budget: int = 500
-    stage1_frac: float = 0.19          # ~96 evals (32 x 3) at N=500
-    stage1_reps: int = 3               # r0 = 3 micro-replications per anchor
-    stage3_frac: float = 0.12          # ~60 evals for finalist OCBA at N=500
+    stage1_frac: float = 0.17          # bounded sparse core + spatial scouts (~51/85/110 at N=300/500/800)
+    stage1_reps: int = 3               # r0 = 3 micro-replications per pure-error anchor
+    stage3_frac: float = 0.10          # demand-driven finalist confirmation cap (~30/50/80 at N=300/500/800)
     n_trust_regions: int = 4
     rescreen_every: int = 15           # re-screen sparse active support + GP MLL every 15 steps
     max_finalists: int = 12
@@ -127,19 +127,28 @@ class SHetMOOOptimizer:
         mu_obs, var_mu_obs, eta_obs, var_eta_obs = self.surrogate.predict_all(X_obs)
         sig2_surr = np.exp(eta_obs[:, 2])
 
-        # Smooth within-design shrinkage weight w_i = n_i / (n_i + 4) for n_i >= 3
+        # One-sided conservative empirical safeguard atop Universal Kriging posterior:
+        # Universal Kriging mu_obs ALREADY conditions on Y_obs with exact noise variance
+        # sigma^2(x_i)/n_i. Allowing lucky low draws (winner's curse / calm queueing days)
+        # to pull mu3_hyb BELOW mu_obs or sig2_hyb BELOW sig2_surr double-counts optimistic
+        # draws and causes false acceptances; moving ONLY UPWARD catches local surrogate
+        # underestimation (mean misspecification or local variance spikes) cleanly!
         w_emp = np.where(n_obs >= 3, n_obs / (n_obs + 4.0), 0.0)
         df_i = np.maximum(n_obs - 1, 1).astype(float)
         s2_within_mod = np.where(
             n_obs >= 2,
-            (SSE_obs[:, 2] + 2.5 * sig2_surr) / (df_i + 2.5),
+            (SSE_obs[:, 2] + 4.0 * sig2_surr) / (df_i + 4.0),
             sig2_surr,
         )
-        mu3_hyb = (1.0 - w_emp) * mu_obs[:, 2] + w_emp * Y_obs[:, 2]
-        sig2_hyb = np.maximum((1.0 - w_emp) * sig2_surr + w_emp * s2_within_mod, 1e-8)
+        mu3_emp_blend = (1.0 - w_emp) * mu_obs[:, 2] + w_emp * Y_obs[:, 2]
+        mu3_hyb = np.maximum(mu_obs[:, 2], mu3_emp_blend)
+        sig2_emp_blend = (1.0 - w_emp) * sig2_surr + w_emp * s2_within_mod
+        sig2_hyb = np.maximum(np.maximum(sig2_surr, sig2_emp_blend), 1e-8)
         eta3_hyb = np.log(sig2_hyb)
+        # Valid Cauchy-Schwarz convex variance upper bound for positively correlated (mu_obs, Y_obs):
+        # Var((1-w) A + w B) <= (1-w) Var(A) + w Var(B) for any correlation in [-1, 1]!
         var_mu3_hyb = np.maximum(
-            ((1.0 - w_emp) ** 2) * var_mu_obs[:, 2] + (w_emp ** 2) * (s2_within_mod / np.maximum(n_obs, 1)),
+            (1.0 - w_emp) * var_mu_obs[:, 2] + w_emp * (s2_within_mod / np.maximum(n_obs, 1)),
             1e-10,
         )
         var_eta3_hyb = np.where(
@@ -223,10 +232,11 @@ class SHetMOOOptimizer:
         log_p_feas, p_feas, emp_gate, mu_obj = self._certified_feasibility(tau_e)
 
         # Singletons already incur wider posterior variance var_mu3 (n_i=1) and must satisfy k_exc==0;
-        # a mild +0.03 margin preserves discovered Pareto coverage while favoring verified finalists.
+        # when Stage 3 is enabled and verified finalists exist, require a strict safety margin
+        # (+0.13, capped at 0.85) so unconfirmed boundary singletons do not leak onto the final front.
         rep_cert = (n_obs >= 2) & emp_gate & (p_feas >= self.cfg.terminal_pfeas_thresh)
         if self.cfg.use_stage3_ocba and np.any(rep_cert):
-            singleton_thresh = min(self.cfg.terminal_pfeas_thresh + 0.03, 0.78)
+            singleton_thresh = min(self.cfg.terminal_pfeas_thresh + 0.13, 0.85)
             admit = rep_cert | ((n_obs == 1) & emp_gate & (p_feas >= singleton_thresh))
         else:
             admit = emp_gate & (p_feas >= self.cfg.terminal_pfeas_thresh)
@@ -258,19 +268,20 @@ class SHetMOOOptimizer:
         N_tot = int(self.cfg.total_budget)
 
         # Compute exact stage budgets summing strictly to N_tot:
-        # Split-Plot Stage-1 Design: combine a Christoffel Pure-Error Core (m_pe x r0 reps)
-        # for unbiased variance/misspecification auditing with Space-Filling Leverage Scouts
-        # (m_scout x 1 rep) to double initial spatial coverage under tight budgets.
-        n_stage1 = min(max(24, int(round(N_tot * self.cfg.stage1_frac))), int(0.35 * N_tot))
+        # Split-Plot Stage-1 Design: combine a bounded Christoffel Pure-Error Core (m_pe x r0 reps)
+        # sized to sparse variance complexity with Space-Filling Leverage Scouts (m_scout x 1 rep).
         if self.cfg.stage1_reps >= 2:
             r0 = int(self.cfg.stage1_reps)
-            m_pe = max(7, int(round((0.76 * n_stage1) / r0)))
+            s1_cap = 110 if self.cfg.stage1_frac <= 0.18 else int(0.35 * N_tot)
+            n_stage1 = min(max(24, int(round(N_tot * self.cfg.stage1_frac))), s1_cap)
+            m_pe = min(max(14, int(round(0.036 * N_tot))), 22)
             if m_pe * r0 > n_stage1:
                 m_pe = max(4, n_stage1 // r0)
             m_scout = max(0, n_stage1 - m_pe * r0)
             rep_schedule = [r0] * m_pe + [1] * m_scout
             m_anchors_tot = len(rep_schedule)
         else:
+            n_stage1 = min(max(24, int(round(N_tot * self.cfg.stage1_frac))), int(0.35 * N_tot))
             r0 = 1
             m_pe = 0
             m_scout = n_stage1
@@ -367,12 +378,13 @@ class SHetMOOOptimizer:
             self.surrogate.fit(rescreen=do_rescreen)
 
         # =====================================================================
-        # STAGE 3: Sequential Binomial-Veto & Heteroscedastic OCBA Confirmation
+        # STAGE 3: Closed-Loop Demand-Driven Binomial-Veto & OCBA Confirmation
         # =====================================================================
         n_s3_used = 0
         if n_stage3 > 0:
             vetoed: set = set()
             finalists = self._select_finalists(self.problem.tau_e, self.problem.hv_ref, excluded=vetoed)
+            mid_rescreen_step = n_stage3 // 2 if n_stage3 >= 16 else -1
             for s3_step in range(n_stage3):
                 if not finalists:
                     finalists = self._select_finalists(self.problem.tau_e, self.problem.hv_ref, excluded=vetoed)
@@ -381,6 +393,65 @@ class SHetMOOOptimizer:
                 # Evaluate hybrid margin & SE on active finalists
                 # This synchronizes the observation arrays before taking finalist slices.
                 _, p_all, emp_all, _ = self._certified_feasibility(self.problem.tau_e)
+                n_all_cur = self.surrogate._n_arr
+                k_all_cur = self.surrogate.exceedance_counts(self.problem.tau_e)
+
+                # Demand-driven early return to Stage-2 exploration:
+                # If all active finalists are already strongly verified (and Stage 2 was active),
+                # first check for any unverified frontier candidates; if none remain, spend this
+                # step exploring a new Pareto candidate rather than over-replicating certain designs!
+                if n_stage2 > 0:
+                    def _is_confirmed(idx_f: int) -> bool:
+                        nf = int(n_all_cur[idx_f])
+                        kf = int(k_all_cur[idx_f])
+                        pf = float(p_all[idx_f])
+                        return (
+                            (nf >= 2 and kf == 0 and pf >= 0.99)
+                            or (nf >= 4 and kf == 0 and pf >= 0.92)
+                            or (nf >= 10 and bool(emp_all[idx_f]) and pf >= 0.85)
+                        )
+
+                    if all(_is_confirmed(f) for f in finalists):
+                        fresh_fin = self._select_finalists(
+                            self.problem.tau_e, self.problem.hv_ref, excluded=vetoed
+                        )
+                        unconf_new = [f for f in fresh_fin if f not in finalists and not _is_confirmed(f)]
+                        if unconf_new:
+                            finalists = fresh_fin
+                        else:
+                            # Return spare confirmation step to Stage-2 frontier exploration!
+                            X_obs = self.surrogate._X_arr
+                            mu_obs, var_mu_obs, eta_obs, var_eta_obs = self.surrogate.predict_all(X_obs)
+                            log_p_obs = self.surrogate.predict_log_chance_feasibility(
+                                mu_obs[:, 2], var_mu_obs[:, 2], eta_obs[:, 2], var_eta_obs[:, 2],
+                                tau_e=self.problem.tau_e,
+                            )
+                            p_obs = np.clip(np.exp(np.clip(log_p_obs, -60.0, 0.0)), 1e-12, 1.0 - 1e-12)
+                            self.tr_bank.update_centers_and_radii(
+                                X_unique=X_obs, mu_m=mu_obs, p_feas=p_obs,
+                                hv_improved=False, log_p_feas=log_p_obs,
+                            )
+                            x_next, is_rep, _ = select_next_explore_or_replicate(
+                                surrogate=self.surrogate,
+                                tr_bank=self.tr_bank,
+                                tau_e=self.problem.tau_e,
+                                ref_point=self.problem.hv_ref,
+                                rng=rng,
+                                allow_adaptive_replicate=self.cfg.allow_adaptive_replicate,
+                                replicate_boost=self.cfg.replicate_boost,
+                            )
+                            y_exp = self.problem.simulate(x_next, rng)
+                            self.surrogate.add_observation(x_next, y_exp)
+                            if is_rep:
+                                n_s2_rep += 1
+                            else:
+                                n_s2_new += 1
+                            self.surrogate.fit(rescreen=False)
+                            finalists = self._select_finalists(
+                                self.problem.tau_e, self.problem.hv_ref, excluded=vetoed
+                            )
+                            continue
+
                 X_fin = self.surrogate._X_arr[finalists]
                 n_fin = self.surrogate._n_arr[finalists]
                 p_fin = p_all[finalists]
@@ -418,23 +489,28 @@ class SHetMOOOptimizer:
                     vetoed.add(pick_global)
                     finalists = [f for f in finalists if f not in vetoed]
 
-                # Refresh surrogate & replenish Pareto finalists every 4 OCBA steps and at end
+                # Refresh surrogate & dynamically sync Pareto finalists every 4 steps:
+                # Only allow full rescreen at midpoint (never after the final step), so the
+                # verified feature support stays frozen and no unverified singletons jump in!
                 if (s3_step + 1) % 4 == 0 or (s3_step + 1) == n_stage3 or len(finalists) < max(3, self.cfg.max_finalists // 3):
-                    self.surrogate.fit(rescreen=False)
+                    do_mid_rescreen = (s3_step + 1 == mid_rescreen_step)
+                    self.surrogate.fit(rescreen=do_mid_rescreen)
                     _, pf2_all, emp2_all, _ = self._certified_feasibility(self.problem.tau_e)
                     n_all = self.surrogate._n_arr
                     for f in list(finalists):
                         if (not emp2_all[f]) or (pf2_all[f] < 0.15 and n_all[f] >= 3):
                             vetoed.add(f)
-                    finalists = [f for f in finalists if f not in vetoed]
-                    if len(finalists) < max(4, self.cfg.max_finalists // 2) and (s3_step + 1) < n_stage3:
-                        repl = self._select_finalists(self.problem.tau_e, self.problem.hv_ref, excluded=vetoed)
-                        for r_idx in repl:
-                            if r_idx not in finalists and len(finalists) < self.cfg.max_finalists:
-                                finalists.append(r_idx)
+                    if (s3_step + 1) < n_stage3:
+                        # Dynamically refresh active Pareto finalists to capture any newly
+                        # promoted n=1 frontier singletons before Stage 3 ends!
+                        finalists = self._select_finalists(
+                            self.problem.tau_e, self.problem.hv_ref, excluded=vetoed
+                        )
+                    else:
+                        finalists = [f for f in finalists if f not in vetoed]
 
-            # Final full refit after Stage 3
-            self.surrogate.fit(rescreen=True)
+            # Final fixed-support GLS & variance update after Stage 3 (no feature-support jump!)
+            self.surrogate.fit(rescreen=False)
 
         rec_x = self._recommend_final_front(self.problem.tau_e)
         wall_sec = time.perf_counter() - t_wall0

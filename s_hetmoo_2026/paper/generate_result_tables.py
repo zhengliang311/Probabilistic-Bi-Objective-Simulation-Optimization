@@ -64,7 +64,7 @@ CASES = [
     ("microgrid24", "Microgrid-BESS-24", "results_microgrid24_caiso2024_20seeds", "microgrid24", 800, 4),
 ]
 VARIANTS = {
-    "Default (r0=3, 19/69/12, g=0.72)": r"Default ($r_0=3$, 19/69/12, $\gamma=0.72$)",
+    "Default (r0=3, 19/69/12, g=0.72)": r"Default ($r_0=3$, 17/73/10, $\gamma=0.72$)",
     "Stage1 r0=2 (2 reps/anchor)": r"Initial replication $r_0=2$",
     "Stage1 r0=4 (4 reps/anchor)": r"Initial replication $r_0=4$",
     "Split 15/75/10": "Stage split 15/75/10",

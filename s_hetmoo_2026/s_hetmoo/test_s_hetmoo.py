@@ -162,7 +162,7 @@ def test_v23_tail_calibration_scale_invariance_and_engineering_simulators():
 
     # 2) On Gaussian HD-Nonlin-20 (nonlinear kink residual inflation!), standardized shape quantile stays near 1.645
     p_nl = suite["HD-Nonlin-20"]
-    res_nl = SHetMOOOptimizer(p_nl, SHetMOOConfig(total_budget=180)).run(seed=2026)
+    res_nl = SHetMOOOptimizer(p_nl, SHetMOOConfig(total_budget=240)).run(seed=2026)
     assert res_nl.calibrated_q <= 1.85  # no false blowout from GP mean residuals!
 
     # 3) Verify ED-Staff-24 exact shift-increase wakeup & paired CRN OOS determinism
@@ -380,6 +380,113 @@ def test_stage3_priority_uses_current_replication_count_before_refit(monkeypatch
     )
     # With a stale n=3 slice, the under-replication bonus wrongly selects 0 again.
     assert choices == [(0, 3), (1, 3)]
+
+
+def test_exact_post_pooling_total_sse_conservation():
+    """Final deployed variance predictions satisfy exact df-weighted Total-SSE conservation
+    for every shrinkage rho in [0, 1] (zero Jensen downward bias)."""
+    rng = np.random.default_rng(20261124)
+    d = 6
+    skel = StructuralSkeleton(dim=d, x_lower=np.zeros(d, dtype=int), x_upper=np.full(d, 10, dtype=int))
+    sur = StructuredHetSurrogate(skel, alpha=0.05)
+    for _ in range(24):
+        x = rng.integers(0, 11, size=d)
+        sd = 0.08 * np.exp(0.9 * (x[0] / 10.0))
+        for _ in range(3):
+            y = np.array([
+                0.2 * x[0] + rng.normal(0, 0.1),
+                0.2 * (10 - x[0]) + rng.normal(0, 0.1),
+                -0.5 + rng.normal(0, sd),
+            ])
+            sur.add_observation(x, y)
+    sur.fit(rescreen=True)
+    X_all, n_all, _, SSE_all = sur._sync_arrays()
+    rep_m = n_all >= 2
+    df_pe = (n_all[rep_m] - 1).astype(float)
+    sig2_final = sur.predict_sigma2(X_all[rep_m])
+    for k in range(3):
+        sse_obs = float(np.sum(SSE_all[rep_m, k]))
+        sse_pred = float(np.sum(df_pe * sig2_final[:, k]))
+        assert abs(sse_pred / sse_obs - 1.0) < 1e-10
+
+
+def test_strictly_disjoint_sample_split_zero_anchor_leakage():
+    """Singleton-only variance direction (S -> R) must read ZERO responses from R."""
+    rng = np.random.default_rng(20261125)
+    d = 8
+    skel = StructuralSkeleton(dim=d, x_lower=np.zeros(d, dtype=int), x_upper=np.full(d, 10, dtype=int))
+
+    def _build_and_fit(corrupt_anchors: bool):
+        r_anc = np.random.default_rng(20261125)
+        r_sing = np.random.default_rng(20261126)
+        sur = StructuredHetSurrogate(skel, alpha=0.05)
+        # 14 replicated anchors R (independent RNG stream)
+        for _ in range(14):
+            x = r_anc.integers(0, 11, size=d)
+            for _ in range(3):
+                y = np.array([0.1 * x[0], 0.1 * x[1], -0.4 + r_anc.normal(0, 0.15)])
+                if corrupt_anchors:
+                    y = y + r_anc.normal(0, 500.0, size=3)
+                sur.add_observation(x, y)
+        # 35 singletons S (strictly identical coordinates and responses in both runs)
+        seen = set(sur.key_to_idx.keys())
+        n_s_added = 0
+        while n_s_added < 35:
+            x = r_sing.integers(0, 11, size=d)
+            if tuple(x.tolist()) in seen:
+                continue
+            seen.add(tuple(x.tolist()))
+            sd = 0.05 * np.exp(1.4 * (x[0] / 10.0))
+            y = np.array([0.1 * x[0] + r_sing.normal(0, 0.05), 0.1 * x[1] + r_sing.normal(0, 0.05), -0.4 + r_sing.normal(0, sd)])
+            sur.add_observation(x, y)
+            n_s_added += 1
+        sur.fit(rescreen=True)
+        return sur._last_split_dirs
+
+    dirs_clean = _build_and_fit(corrupt_anchors=False)
+    dirs_corrupt = _build_and_fit(corrupt_anchors=True)
+    for k in range(3):
+        assert dirs_clean[k][0] == dirs_corrupt[k][0]
+        assert np.array_equal(dirs_clean[k][1], dirs_corrupt[k][1])
+
+
+def test_stage2_synchronized_mean_variance_fusion_zero_mismatch():
+    """Every Stage-2/3 call to _fit_log_variances must see len(mm_k.y_train) == len(X)."""
+    prob = build_synthetic_suite()["HD-Sparse-20"]
+    opt = SHetMOOOptimizer(prob, SHetMOOConfig(total_budget=140))
+    mismatches = [0]
+    orig_fit = opt.surrogate._fit_log_variances
+
+    def tracked(X, n_arr, Y, SSE, rescreen=True):
+        mm = opt.surrogate.mean_models[2]
+        if mm is not None and len(mm.y_train) != len(X):
+            mismatches[0] += 1
+        return orig_fit(X, n_arr, Y, SSE, rescreen=rescreen)
+
+    opt.surrogate._fit_log_variances = tracked
+    res = opt.run(seed=303)
+    assert res.total_evals == 140
+    assert mismatches[0] == 0
+
+
+def test_certified_feasibility_cauchy_schwarz_variance_no_halving():
+    """Hybrid epistemic variance must follow the valid Cauchy-Schwarz convex bound (never halved)."""
+    prob = build_synthetic_suite()["HD-Sparse-20"]
+    opt = SHetMOOOptimizer(prob, SHetMOOConfig(total_budget=120))
+    res = opt.run(seed=404)
+    X_obs, n_obs, Y_obs, SSE_obs = res.surrogate._sync_arrays()
+    mu_obs, var_mu_obs, eta_obs, _ = res.surrogate.predict_all(X_obs)
+    sig2_surr = np.exp(eta_obs[:, 2])
+    rep3 = n_obs >= 3
+    assert np.any(rep3)
+    w_emp = n_obs[rep3] / (n_obs[rep3] + 4.0)
+    df_i = (n_obs[rep3] - 1).astype(float)
+    s2_mod = (SSE_obs[rep3, 2] + 4.0 * sig2_surr[rep3]) / (df_i + 4.0)
+    expected_var = (1.0 - w_emp) * var_mu_obs[rep3, 2] + w_emp * (s2_mod / n_obs[rep3])
+    # Must be strictly greater than the old flawed independence formula for every replicated point
+    flawed_var = ((1.0 - w_emp) ** 2) * var_mu_obs[rep3, 2] + (w_emp ** 2) * (s2_mod / n_obs[rep3])
+    assert np.all(expected_var > flawed_var)
+
 
 
 

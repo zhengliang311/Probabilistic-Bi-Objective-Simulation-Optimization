@@ -49,11 +49,14 @@ def _weighted_bic_forward_select(
     ebic_gamma: float = 0.0,
     ridge: float = 1e-3,
     group_prior_bonus: Optional[np.ndarray] = None,
+    use_kish_neff: bool = False,
 ) -> Tuple[List[int], np.ndarray, float, float]:
     """Weighted forward-stepwise + backward-pruning sparse linear selection by BIC / EBIC.
 
     When ebic_gamma > 0 (Chen & Chen 2008 Biometrika), adds 2 * ebic_gamma * k_sel * log(p)
     to prevent false-positive selection when p >= n (critical for pure-error log-variance!).
+    When use_kish_neff=True, scales the BIC likelihood term by Kish effective sample size
+    n_eff = (sum w)^2 / sum(w^2) to guard against heterogeneous anchor/singleton weights.
     X does NOT contain intercept (intercept is always included automatically).
     """
     n, p = X.shape
@@ -63,17 +66,23 @@ def _weighted_bic_forward_select(
 
     # Null model (intercept only)
     w_sum = float(np.sum(w))
+    n_bic = (
+        max(float((w_sum * w_sum) / max(float(np.sum(w * w)), 1e-18)), 2.0)
+        if use_kish_neff
+        else float(n)
+    )
+    denom_rss = w_sum if use_kish_neff else float(n)
     mu0 = float(np.sum(w * y) / w_sum)
     rss0 = float(np.sum(w * (y - mu0) ** 2))
     rss0 = max(rss0, 1e-12)
-    log_n = np.log(max(n, 2))
+    log_n = np.log(max(n_bic, 2.0))
     log_p = np.log(max(p, 2))
-    bic_null = n * np.log(rss0 / n) + bic_penalty_mult * log_n
+    bic_null = n_bic * np.log(rss0 / denom_rss) + bic_penalty_mult * log_n
 
     selected: List[int] = []
     best_bic = bic_null
     best_beta = np.array([mu0], dtype=float)
-    max_k = min(max_terms, p, max(1, n // 3))
+    max_k = min(max_terms, p, max(1, int(n_bic) // 3))
 
     def fit_subset(cols: List[int]) -> Tuple[np.ndarray, float, float]:
         if not cols:
@@ -91,7 +100,7 @@ def _weighted_bic_forward_select(
         resid = y - H @ beta
         rss = max(float(np.sum(w * resid * resid)), 1e-12)
         ebic_extra = 2.0 * ebic_gamma * len(cols) * log_p
-        bic = n * np.log(rss / n) + bic_penalty_mult * k * log_n + ebic_extra
+        bic = n_bic * np.log(rss / denom_rss) + bic_penalty_mult * k * log_n + ebic_extra
         return beta, rss, bic
 
     # Forward greedy with optional small cross-output group bonus for tie-breaking
@@ -164,18 +173,24 @@ class LogVarModel:
     pooled_eta: float          # homoscedastic constant log-variance estimate
     shrinkage_rho: float       # 0 = fully pooled homoscedastic, 1 = full heteroscedastic
     eta_clip: Tuple[float, float] = (-11.5, 4.0)
+    post_cal_shift: float = 0.0  # Exact post-pooling Total-SSE calibration shift
 
     def predict(self, Psi_v: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """Return (eta_mean, eta_var) for variance feature matrix Psi_v (K, M_v)."""
         k = Psi_v.shape[0]
         if not self.selected_cols or self.shrinkage_rho <= 1e-6:
-            eta_m = np.full(k, self.pooled_eta, dtype=float)
+            eta_m = np.full(k, self.pooled_eta + self.post_cal_shift, dtype=float)
             eta_v = np.full(k, float(self.cov_beta[0, 0]), dtype=float)
             return np.clip(eta_m, self.eta_clip[0], self.eta_clip[1]), np.maximum(eta_v, 1e-6)
 
         H = np.column_stack([np.ones(k, dtype=float), Psi_v[:, self.selected_cols]])
         eta_het = H @ self.beta
-        eta_m = (1.0 - self.shrinkage_rho) * self.pooled_eta + self.shrinkage_rho * eta_het
+        eta_blend = np.clip(
+            (1.0 - self.shrinkage_rho) * self.pooled_eta + self.shrinkage_rho * eta_het,
+            self.eta_clip[0],
+            self.eta_clip[1],
+        )
+        eta_m = np.clip(eta_blend + self.post_cal_shift, self.eta_clip[0], self.eta_clip[1])
         # Epistemic variance of eta(x)
         HC = H @ self.cov_beta
         v_het = np.sum(HC * H, axis=1)
@@ -183,7 +198,6 @@ class LogVarModel:
             (1.0 - self.shrinkage_rho) ** 2 * float(self.cov_beta[0, 0])
             + (self.shrinkage_rho ** 2) * v_het
         )
-        eta_m = np.clip(eta_m, self.eta_clip[0], self.eta_clip[1])
         eta_v = np.clip(eta_v, 1e-5, 2.5)
         return eta_m, eta_v
 
@@ -310,11 +324,15 @@ class StructuredHetSurrogate:
         self.active_coord_dims: List[int] = list(range(min(skeleton.dim, max_subspace_dims)))
         self.calibrated_q: float = self.z_gauss
 
-        # Cached empirical arrays
+        # Cached empirical arrays & sample-split directional gate cache
         self._X_arr: Optional[np.ndarray] = None
         self._n_arr: Optional[np.ndarray] = None
         self._Y_arr: Optional[np.ndarray] = None
         self._SSE_arr: Optional[np.ndarray] = None
+        self._cached_split_pass: List[bool] = [False, False, False]
+        self._last_split_dirs: List[Tuple[List[int], np.ndarray]] = [
+            ([], np.zeros(1, dtype=float)) for _ in range(3)
+        ]
 
     def add_observation(self, x_int: np.ndarray, y: np.ndarray) -> int:
         """Record one simulation evaluation using Welford's exact online update."""
@@ -354,10 +372,181 @@ class StructuredHetSurrogate:
         return self._X_arr, self._n_arr, self._Y_arr, self._SSE_arr
 
     # ------------------------------------------------------------------
-    # 1. Pure-Error Log-Variance Field Fitting (Null-Protected)
+    # 1. Pure-Error Log-Variance Field Fitting (Null-Protected, Exact Post-Pooling SSE)
     # ------------------------------------------------------------------
+    def _singleton_only_var_directions(
+        self, X_s: np.ndarray, Y_s: np.ndarray, Psi_v_s: np.ndarray
+    ) -> List[Tuple[List[int], np.ndarray]]:
+        """Strictly disjoint singleton-only log-variance directions (S-only; reads zero data from R).
+
+        Fits an auxiliary sparse-trunk + residual-GP mean model exclusively on singleton
+        observations {(X_s, Y_s)}, computes exact LOO residuals strictly inside S, and
+        selects/fits sparse log-variance directions measurable solely with respect to
+        {Y(x_j)}_{j in S} (and design coordinates). Guarantees zero response leakage
+        from replicated pure-error anchors R into the directional sample-split test.
+        """
+        n_s = len(X_s)
+        Psi_main_s = self.skeleton.mean_features(X_s)
+        w_ones = np.ones(n_s, dtype=float)
+        max_m_terms = min(self.max_mean_terms, max(1, n_s // 5))
+
+        sel_trunks: List[List[int]] = []
+        active_scores: Dict[int, float] = {}
+        for k in range(3):
+            sel_k, beta_k, _, _ = _weighted_bic_forward_select(
+                Psi_main_s,
+                Y_s[:, k],
+                w_ones,
+                max_terms=max_m_terms,
+                bic_penalty_mult=1.0,
+                ebic_gamma=0.35,
+                ridge=1e-3,
+            )
+            sel_trunks.append(sel_k)
+            for pos, col in enumerate(sel_k):
+                g = self.skeleton.mean_feature_groups[col]
+                mag = abs(float(beta_k[pos + 1])) if (pos + 1) < len(beta_k) else 0.5
+                active_scores[g] = active_scores.get(g, 0.0) + mag
+
+        max_valid_dim = (
+            self.skeleton.dim
+            if self.skeleton.domain_type == "box"
+            else Psi_v_s.shape[1]
+        )
+        ranked_g = [
+            g for g, _ in sorted(active_scores.items(), key=lambda kv: -kv[1]) if g < max_valid_dim
+        ]
+        if not ranked_g:
+            ranked_g = list(range(min(self.skeleton.dim, self.max_subspace_dims)))
+        act_dims_s = ranked_g[: self.max_subspace_dims]
+        Z_s = self._extract_subspace_coords(X_s, act_dims_s)
+
+        # Hierarchical pairwise interactions strictly from S-only active dims (zero data from R!)
+        top_inter_s = [g for g in act_dims_s[:5] if g < self.skeleton.dim]
+        cand_pairs_s = [
+            (top_inter_s[a], top_inter_s[b])
+            for a in range(len(top_inter_s))
+            for b in range(a + 1, len(top_inter_s))
+        ]
+        Psi_full_s = (
+            self.skeleton.mean_features(X_s, interaction_pairs=cand_pairs_s)
+            if cand_pairs_s
+            else Psi_main_s
+        )
+
+        # Precompute three Matern-5/2 correlation matrices on Z_s shared across all 3 outputs
+        ls_grid = (0.45, 1.0, 2.2)
+        R_mats = [_matern52_kernel(Z_s, Z_s, ls) for ls in ls_grid]
+
+        c_chi1 = float(digamma(0.5) - np.log(0.5))
+        w_chi1 = np.full(n_s, 1.0 / float(polygamma(1, 0.5)), dtype=float)
+        w_s_targets = np.zeros((n_s, 3), dtype=float)
+
+        for k in range(3):
+            if cand_pairs_s:
+                sel_k, _, _, _ = _weighted_bic_forward_select(
+                    Psi_full_s,
+                    Y_s[:, k],
+                    w_ones,
+                    max_terms=max_m_terms,
+                    bic_penalty_mult=1.05,
+                    ebic_gamma=0.35,
+                    ridge=1e-3,
+                )
+                Psi_use_s = Psi_full_s
+            else:
+                sel_k = sel_trunks[k]
+                Psi_use_s = Psi_main_s
+            H_s = (
+                np.column_stack([np.ones(n_s, dtype=float), Psi_use_s[:, sel_k]])
+                if sel_k
+                else np.ones((n_s, 1), dtype=float)
+            )
+            p_k = H_s.shape[1]
+            reg_b = np.eye(p_k, dtype=float) * 1e-3
+            reg_b[0, 0] = 1e-6
+            beta_ols = np.linalg.solve(H_s.T @ H_s + reg_b, H_s.T @ Y_s[:, k])
+            resid = Y_s[:, k] - H_s @ beta_ols
+            r_var = max(float(np.var(resid)), 1e-6)
+
+            best_nll = 1e18
+            best_cho = None
+            for R_m in R_mats:
+                for nf in (0.06, 0.22, 0.55):
+                    tau2 = max(r_var * (1.0 - nf), 1e-6)
+                    sig2_n = max(r_var * nf, _MEAN_NOISE_FLOOR)
+                    K_m = tau2 * R_m
+                    K_m[np.diag_indices(n_s)] += sig2_n + _MEAN_GP_JITTER
+                    try:
+                        c_fac = cho_factor(K_m, lower=True, check_finite=False)
+                    except np.linalg.LinAlgError:
+                        continue
+                    logdet = 2.0 * float(np.sum(np.log(np.diag(c_fac[0]))))
+                    quad = float(np.dot(resid, cho_solve(c_fac, resid, check_finite=False)))
+                    nll = 0.5 * (logdet + quad)
+                    if nll < best_nll:
+                        best_nll = nll
+                        best_cho = c_fac
+
+            if best_cho is not None:
+                K_inv = cho_solve(best_cho, np.eye(n_s, dtype=float), check_finite=False)
+                K_inv = 0.5 * (K_inv + K_inv.T)
+                Kinv_H = K_inv @ H_s
+                cov_b = np.linalg.inv(H_s.T @ Kinv_H + reg_b)
+                beta_g = cov_b @ (H_s.T @ (K_inv @ Y_s[:, k]))
+                alpha_s = K_inv @ (Y_s[:, k] - H_s @ beta_g)
+                q_diag = np.maximum(
+                    np.diag(K_inv) - np.sum((Kinv_H @ cov_b) * Kinv_H, axis=1), 1e-12
+                )
+                e_loo_s = alpha_s / q_diag
+            else:
+                e_loo_s = resid
+
+            sq_raw = e_loo_s ** 2
+            med_sq = max(float(np.median(sq_raw)) / 0.4549364, 1e-7)
+            s2_s_mod = np.maximum((sq_raw + 0.05 * med_sq) / 1.05, 1e-8)
+            w_s_targets[:, k] = np.log(s2_s_mod) - c_chi1
+
+        # Cross-output group score computed strictly on S
+        group_s = np.zeros(Psi_v_s.shape[1], dtype=float)
+        for k in range(3):
+            yk = w_s_targets[:, k]
+            yc = yk - float(np.mean(yk))
+            num = np.abs(Psi_v_s.T @ yc)
+            den = np.sqrt(np.sum(Psi_v_s ** 2, axis=0)) * (np.sqrt(np.sum(yc ** 2)) + 1e-12)
+            group_s += (num / (den + 1e-12)) ** 2
+        if np.max(group_s) > 0:
+            group_s = group_s / np.max(group_s)
+
+        dirs_out: List[Tuple[List[int], np.ndarray]] = []
+        for k in range(3):
+            yk = w_s_targets[:, k]
+            # Mild EBIC (ebic_gamma=0.18) strictly on S blocks high-dimensional noise columns
+            # (e.g., p=100 in 50D) while preserving strong detection power for true variance
+            # directions; Type-I error is controlled independently on held-out R!
+            sel_s, _, _, _ = _weighted_bic_forward_select(
+                Psi_v_s,
+                yk,
+                w_chi1,
+                max_terms=self.max_var_terms,
+                bic_penalty_mult=1.0,
+                ebic_gamma=0.08,
+                ridge=0.06,
+                group_prior_bonus=group_s,
+            )
+            if not sel_s:
+                dirs_out.append(([], np.array([float(np.mean(yk))], dtype=float)))
+            else:
+                Hs = np.column_stack([np.ones(n_s, dtype=float), Psi_v_s[:, sel_s]])
+                Hsw = Hs * np.sqrt(w_chi1)[:, None]
+                reg_s = np.eye(Hs.shape[1], dtype=float) * 0.20
+                reg_s[0, 0] = 1e-4
+                beta_s = np.linalg.solve(Hsw.T @ Hsw + reg_s, Hs.T @ (w_chi1 * yk))
+                dirs_out.append((sel_s, beta_s))
+        return dirs_out
+
     def _fit_log_variances(
-        self, X: np.ndarray, n_arr: np.ndarray, SSE: np.ndarray, rescreen: bool = True
+        self, X: np.ndarray, n_arr: np.ndarray, Y: np.ndarray, SSE: np.ndarray, rescreen: bool = True
     ) -> None:
         Psi_v_all = self.skeleton.var_features(X)
         rep_mask = n_arr >= 2
@@ -380,16 +569,16 @@ class StructuredHetSurrogate:
                     cov_beta=np.array([[max(v0, 1e-4)]]),
                     pooled_eta=eta0,
                     shrinkage_rho=0.0,
+                    post_cal_shift=0.0,
                 )
             return
 
-        # Empirical-Bayes pooled-moderated pure-error targets + distribution-free
-        # linear-variance moment matching:
-        #   - Prior moderation nu_0 = 0.5 anchored at unbiased linear pooled variance
-        #     prevents log(0) = -inf leverage explosions under point-mass clamping
-        #     (e.g., BESS droop clamps or zero-wait queueing days).
-        #   - Subsequent ratio moment calibration enforces E[S_i^2 / sigma^2(x_i)] = 1,
-        #     removing downward log-sample-variance concavity bias under heavy/skewed tails.
+        # Pure-error targets on replicated anchors R with censoring-neutral moderation:
+        #   - Unclamped anchors (SSE > 0) identify the spatial variance shape.
+        #   - Clamped point-mass anchors (SSE == 0) are treated as right-censored
+        #     (neutral geometric scale with reduced weight 0.15 so they do not induce
+        #     an artificial downward cliff), while ALL anchors (including SSE == 0)
+        #     enter the exact post-pooling Total-SSE scale conservation identity!
         X_rep_psi = Psi_v_all[rep_mask]
         df_i = (n_arr[rep_mask] - 1).astype(float)
         nu0_eb = 0.08
@@ -407,14 +596,10 @@ class StructuredHetSurrogate:
         for k in range(3):
             s2_raw = SSE[rep_mask, k] / df_i
             s2_raw_rep[:, k] = s2_raw
-            # Exact distribution-free df-weighted pooled variance estimate
             s2_pool = max(float(np.sum(SSE[rep_mask, k])) / float(np.sum(df_i)), 1e-7)
             s2_pool_lin[k] = s2_pool
             pooled_etas[k] = float(np.log(s2_pool))
 
-            # Clamping-aware scale moderation: preserves full quiet-to-noisy dynamic range
-            # on continuous heteroscedastic surfaces while eliminating SSE==0 -> -18.42 bombs
-            # under physical point-mass droop clamping (e.g. Microgrid-BESS-24 at 3.10 MW).
             clamped_mask = s2_raw <= max(1e-10 * s2_pool, 1e-11)
             pos_vals = s2_raw[~clamped_mask]
             if len(pos_vals) > 0:
@@ -428,18 +613,53 @@ class StructuredHetSurrogate:
             w_t = np.log(s2_mod) - bias_corr
             wt_k = weights_pe_base.copy()
             if np.any(clamped_mask):
-                # Censored point-mass anchor: impute moderated geometric sub-scale with reduced precision
-                w_t[clamped_mask] = np.log(max(0.28 * s2_geom, 1e-8))
-                wt_k[clamped_mask] *= 0.35
+                # Right-censored zero-SSE anchor: neutral geometric scale with low weight
+                # (never manufactures a fake downward slope; exact SSE is preserved post-pooling!)
+                w_t[clamped_mask] = np.log(max(s2_geom, 1e-8))
+                wt_k[clamped_mask] *= 0.15
             w_targets_pe[:, k] = w_t
             weights_pe_mat[:, k] = wt_k
 
-        # Anchor-weighted hybrid augmentation (Stage 2+): use anchor LOO residuals
-        # to downweight single-evaluation residual targets when their scale is
-        # inconsistent with the current model, regularized toward LOCAL sig2_prev(x_i)
-        # so zero-residual spikes are stabilized without flattening heteroscedasticity.
+        # Strictly disjoint S -> R sample-split directional validation (on rescreen=True):
+        # Fits auxiliary mean & variance directions strictly on singletons S (reading ZERO
+        # responses from R) and tests 1-df positive alignment on pure-error anchors R.
         single_mask = n_arr == 1
         n_single = int(np.sum(single_mask))
+        if rescreen and n_single >= 20 and n_rep_designs >= 8:
+            split_dirs = self._singleton_only_var_directions(
+                X[single_mask], Y[single_mask], Psi_v_all[single_mask]
+            )
+            self._last_split_dirs = split_dirs
+            for k in range(3):
+                sel_s, beta_s = split_dirs[k]
+                if not sel_s:
+                    self._cached_split_pass[k] = False
+                    continue
+                y_pe_k = w_targets_pe[:, k]
+                w_pe_k = weights_pe_mat[:, k]
+                w_pe_sum = float(np.sum(w_pe_k))
+                y_pe_bar = float(np.sum(w_pe_k * y_pe_k) / w_pe_sum)
+                pred_pe = X_rep_psi[:, sel_s] @ beta_s[1:]
+                pred_pe_c = pred_pe - float(np.sum(w_pe_k * pred_pe) / w_pe_sum)
+                denom_pe = float(np.sum(w_pe_k * (pred_pe_c ** 2)))
+                if denom_pe <= 1e-9:
+                    self._cached_split_pass[k] = False
+                else:
+                    slope_pe = float(np.sum(w_pe_k * pred_pe_c * (y_pe_k - y_pe_bar)) / denom_pe)
+                    rss_pe_0 = float(np.sum(w_pe_k * ((y_pe_k - y_pe_bar) ** 2)))
+                    rss_pe_1 = max(rss_pe_0 - (slope_pe ** 2) * denom_pe, 1e-9)
+                    df2_pe = float(max(n_rep_designs - 2, 1))
+                    f_pe_oos = max(rss_pe_0 - rss_pe_1, 0.0) / max(rss_pe_1 / df2_pe, 1e-9)
+                    p_pe_1sided = (
+                        0.5 * float(f_dist.sf(f_pe_oos, 1.0, df2_pe)) if slope_pe > 0.0 else 1.0
+                    )
+                    self._cached_split_pass[k] = bool((slope_pe >= 0.15) and (p_pe_1sided <= 0.05))
+        elif n_single < 20 or n_rep_designs < 8:
+            self._cached_split_pass = [False, False, False]
+
+        # Synchronized hybrid augmentation (Stage 2+): fuse audited singletons S_clean
+        # ONLY when (i) mean model is synchronized with X, (ii) anchor LOO audit passes,
+        # AND (iii) the strictly disjoint S -> R sample-split directional gate passed!
         nu0_s = 0.15
         c_chi1_eb = float(digamma(0.5 * (1.0 + nu0_s)) - np.log(0.5 * (1.0 + nu0_s)))
         inv_trigamma_s = 1.0 / float(polygamma(1, 0.5 * (1.0 + nu0_s)))
@@ -447,6 +667,7 @@ class StructuredHetSurrogate:
         X_comb_list: List[np.ndarray] = []
         y_comb_list: List[np.ndarray] = []
         w_comb_list: List[np.ndarray] = []
+        used_singletons: List[bool] = [False, False, False]
         for k in range(3):
             Xk_parts = [X_rep_psi]
             yk_parts = [w_targets_pe[:, k]]
@@ -456,8 +677,9 @@ class StructuredHetSurrogate:
             if (
                 mm_k is not None
                 and self.var_models[k] is not None
-                and n_single >= 15
-                and n_rep_designs >= 6
+                and self._cached_split_pass[k]
+                and n_single >= 20
+                and n_rep_designs >= 8
                 and len(mm_k.y_train) == len(X)
             ):
                 e_loo, std_loo = mm_k.loo_residuals()
@@ -468,13 +690,10 @@ class StructuredHetSurrogate:
                 if audit_trust > 0.15:
                     sig2_prev = np.exp(self.var_models[k].predict(Psi_v_all)[0])
                     v_epi = np.maximum(std_loo ** 2 - sig2_prev / np.maximum(n_arr, 1), 0.0)
-                    # Scale-neutral epistemic gate: uses max(s2_pool, sig2_prev) so quiet low-variance
-                    # designs are never censored out of variance regression, paired with subtractive
-                    # epistemic debiasing free of prior-scale circularity!
                     epi_mult = 0.90 if audit_trust > 0.65 else 0.50
                     epi_cap = epi_mult * np.maximum(s2_pool_lin[k], sig2_prev)
                     clean_s = single_mask & (v_epi <= epi_cap)
-                    if int(np.sum(clean_s)) >= 35 and n_rep_designs >= 12:
+                    if int(np.sum(clean_s)) >= 20:
                         pos_pe_k = s2_raw_rep[:, k][s2_raw_rep[:, k] > 1e-11]
                         s2_geom_k = (
                             float(np.exp(np.mean(np.log(np.maximum(pos_pe_k, 1e-10)))))
@@ -487,10 +706,11 @@ class StructuredHetSurrogate:
                         sq_debias = (e_loo[clean_s] ** 2) * np.sqrt(rel_prec)
                         s2_s_mod = np.maximum((sq_debias + 0.20 * s2_geom_k) / 1.20, 1e-8)
                         w_loo = np.log(s2_s_mod) - c_chi1_eb
-                        wt_loo = 0.55 * audit_trust * inv_trigamma_s * rel_prec
+                        wt_loo = 0.85 * audit_trust * inv_trigamma_s * rel_prec
                         Xk_parts.append(Psi_v_all[clean_s])
                         yk_parts.append(w_loo)
                         wk_parts.append(wt_loo)
+                        used_singletons[k] = True
 
             X_comb_list.append(np.vstack(Xk_parts))
             y_comb_list.append(np.concatenate(yk_parts))
@@ -516,7 +736,7 @@ class StructuredHetSurrogate:
             Xk, yk, wk = X_comb_list[k], y_comb_list[k], w_comb_list[k]
             n_eff = len(yk)
             if rescreen or self.var_models[k] is None:
-                gamma_ebic = 0.34 if n_eff >= 45 else 0.42
+                gamma_ebic = 0.28 if used_singletons[k] else 0.38
                 sel_cols, _, bic_sel, bic_null = _weighted_bic_forward_select(
                     Xk,
                     yk,
@@ -526,18 +746,18 @@ class StructuredHetSurrogate:
                     ebic_gamma=gamma_ebic,
                     ridge=0.06,
                     group_prior_bonus=group_score,
+                    use_kish_neff=True,
                 )
             else:
                 sel_cols = list(self.var_models[k].selected_cols)
 
-            # Refit Bayesian weighted ridge on selected columns + multiplicity-adjusted null protection
+            # Refit Bayesian weighted ridge on selected columns
             H_k = (
                 np.column_stack([np.ones(n_eff), Xk[:, sel_cols]])
                 if sel_cols
                 else np.ones((n_eff, 1))
             )
             p_sel = H_k.shape[1]
-            # Precision matrix: H^T diag(wk) H + prior_prec
             prior_prec = np.eye(p_sel, dtype=float) * 0.20
             prior_prec[0, 0] = 1e-4
             Hw = H_k * np.sqrt(wk)[:, None]
@@ -545,7 +765,11 @@ class StructuredHetSurrogate:
             cov_b = np.linalg.inv(prec)
             beta = cov_b @ (H_k.T @ (wk * yk))
 
-            # Multiplicity-protected F-gate & pure-error invariance confirmation:
+            # Multiplicity-protected F-gate + LOO MSE check:
+            # When singletons are fused, the strictly disjoint S -> R gate has ALREADY passed.
+            # When pure-error-only (no singletons fused), enforce combinatorial multiplicity
+            # correction so small n_rep with large p (e.g. p=100 in HD-Sparse-50) never
+            # overfits spurious noise columns!
             if len(sel_cols) == 0 or n_eff <= p_sel + 2:
                 rho = 0.0
             else:
@@ -564,63 +788,37 @@ class StructuredHetSurrogate:
                 rss_het = max(float(np.sum(wk * (resid_het ** 2))), 1e-9)
                 df1 = float(len(sel_cols))
                 df2 = float(max(n_eff - p_sel, 1))
-                denom_ms = max(rss_het / df2, 0.35 * w_mean)
+                # Since w_i = 1 / Var(y_i), E[w_i * resid_i^2] == 1.0 under the true model;
+                # flooring denom_ms at 0.70 (rather than 0.35 * w_mean ~ 0.12) prevents
+                # small-sample outlier F-stat explosions on p > n pure-error-only fits!
+                denom_ms = max(rss_het / df2, 0.70)
                 f_stat = max((rss_null - rss_het) / df1, 0.0) / max(denom_ms, 1e-9)
                 p_raw = float(f_dist.sf(f_stat, df1, df2))
                 p_adj = min(1.0, p_raw * max(float(m_v), 1.0))
 
-                # Out-of-fold sample-split pure-error confirmation: fit beta_s_only strictly on
-                # disjoint singletons (Xk[n_rep_designs:]) and test 1-df prediction on pure-error
-                # anchors X_rep_psi, eliminating post-selection overfitting under homoscedasticity!
-                pe_pass = True
-                if n_eff > n_rep_designs and n_rep_designs >= 10:
-                    Xs_sel = Xk[n_rep_designs:, :][:, sel_cols]
-                    ys_sub = yk[n_rep_designs:]
-                    ws_sub = wk[n_rep_designs:]
-                    Hs = np.column_stack([np.ones(len(ys_sub)), Xs_sel])
-                    Hsw = Hs * np.sqrt(ws_sub)[:, None]
-                    reg_s = np.eye(Hs.shape[1]) * 0.20
-                    reg_s[0, 0] = 1e-4
-                    beta_s_only = np.linalg.solve(Hsw.T @ Hsw + reg_s, Hs.T @ (ws_sub * ys_sub))
-
-                    y_pe_k = w_targets_pe[:, k]
-                    w_pe_k = weights_pe_mat[:, k]
-                    w_pe_sum = float(np.sum(w_pe_k))
-                    y_pe_bar = float(np.sum(w_pe_k * y_pe_k) / w_pe_sum)
-                    pred_pe = X_rep_psi[:, sel_cols] @ beta_s_only[1:]
-                    pred_pe_c = pred_pe - float(np.sum(w_pe_k * pred_pe) / w_pe_sum)
-                    denom_pe = float(np.sum(w_pe_k * (pred_pe_c ** 2)))
-                    if denom_pe <= 1e-9:
-                        pe_pass = False
-                    else:
-                        slope_pe = float(np.sum(w_pe_k * pred_pe_c * (y_pe_k - y_pe_bar)) / denom_pe)
-                        rss_pe_0 = float(np.sum(w_pe_k * ((y_pe_k - y_pe_bar) ** 2)))
-                        rss_pe_1 = max(rss_pe_0 - (slope_pe ** 2) * denom_pe, 1e-9)
-                        df2_pe = float(max(n_rep_designs - 2, 1))
-                        f_pe_oos = max(rss_pe_0 - rss_pe_1, 0.0) / max(rss_pe_1 / df2_pe, 1e-9)
-                        p_pe_oos = float(f_dist.sf(f_pe_oos, 1.0, df2_pe))
-                        if slope_pe < 0.20 or p_pe_oos > 0.05:
-                            pe_pass = False
-
-                if (not pe_pass) or loo_mse_het >= 0.992 * loo_mse_null or p_adj > 0.10:
+                p_thresh = 0.10 if used_singletons[k] else 0.05
+                if loo_mse_het >= 0.992 * loo_mse_null or p_adj > p_thresh:
                     rho = 0.0
                 else:
                     rho = float(np.clip(1.0 - 1.0 / max(f_stat, 1.0), 0.0, 1.0))
                     if p_adj < 0.01:
                         rho = max(rho, 0.94)
 
-            # Exact distribution-free Total-SSE moment-matching identity on pure-error anchors:
-            # Enforces sum_{i in R} df_i * exp(eta_het(x_i) + delta_0) = sum_{i in R} SSE_i,
-            # eliminating log-concavity downward bias AND avoiding 1/exp(eta) Jensen explosion!
+            # Exact post-pooling Total-SSE scale conservation on ALL pure-error anchors R:
+            # Applies post_cal_shift AFTER convex log-scale shrinkage, eliminating Jensen's
+            # inequality downward bias so sum_{i in R} df_i * exp(eta_final(x_i)) == sum_{i in R} SSE_i
+            # identically for every shrinkage weight rho in [0, 1] (interior unclipped regime)!
+            post_cal_shift = 0.0
             if sel_cols and rho > 1e-6 and n_rep_designs >= 4:
                 H_rep_k = np.column_stack([np.ones(n_rep_designs), X_rep_psi[:, sel_cols]])
-                eta_rep_het = np.clip(H_rep_k @ beta, -11.5, 4.0)
-                denom_sse_pred = float(np.sum(df_i * np.exp(eta_rep_het)))
+                eta_rep_het = H_rep_k @ beta
+                eta_rep_blend = np.clip(
+                    (1.0 - rho) * float(pooled_etas[k]) + rho * eta_rep_het, -11.5, 4.0
+                )
+                denom_sse_pred = float(np.sum(df_i * np.exp(eta_rep_blend)))
                 tot_sse_obs = float(np.sum(SSE[rep_mask, k]))
-                if denom_sse_pred > 1e-10 and tot_sse_obs > 1e-10:
-                    tau_cal = tot_sse_obs / denom_sse_pred
-                    beta = beta.copy()
-                    beta[0] += float(np.log(np.clip(tau_cal, 0.45, 2.50)))
+                if denom_sse_pred > 1e-12 and tot_sse_obs > 1e-12:
+                    post_cal_shift = float(np.log(tot_sse_obs / denom_sse_pred))
 
             self.var_models[k] = LogVarModel(
                 selected_cols=sel_cols,
@@ -628,6 +826,7 @@ class StructuredHetSurrogate:
                 cov_beta=cov_b,
                 pooled_eta=float(pooled_etas[k]),
                 shrinkage_rho=rho,
+                post_cal_shift=post_cal_shift,
             )
 
     def predict_log_var(self, X_int: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -917,14 +1116,21 @@ class StructuredHetSurrogate:
     # ------------------------------------------------------------------
     def fit(self, rescreen: bool = True) -> None:
         X, n_arr, Y, SSE = self._sync_arrays()
-        self._fit_log_variances(X, n_arr, SSE, rescreen=rescreen)
-        self._fit_mean_models(X, n_arr, Y, rescreen=rescreen)
-        # Second-pass variance & GLS weight synchronization whenever rescreen=True or
-        # when new designs were added since last rescreen: ensures len(mm_k.y_train) == len(X)
-        # so audited singleton LOO variance fusion is genuinely active rather than skipped!
-        if rescreen and int(np.sum(n_arr == 1)) >= 115:
-            self._fit_log_variances(X, n_arr, SSE, rescreen=True)
-            self._fit_mean_models(X, n_arr, Y, rescreen=False)
+        if self.mean_models[0] is None:
+            # Stage-1 initial fit: fit pure-error variances first, then mean UK models.
+            self._fit_log_variances(X, n_arr, Y, SSE, rescreen=True)
+            self._fit_mean_models(X, n_arr, Y, rescreen=True)
+            if int(np.sum(n_arr == 1)) >= 20 and int(np.sum(n_arr >= 2)) >= 8:
+                self._fit_log_variances(X, n_arr, Y, SSE, rescreen=True)
+                self._fit_mean_models(X, n_arr, Y, rescreen=False)
+        else:
+            # Stage 2 / Stage 3 synchronized fit: update mean models FIRST so
+            # len(mm_k.y_train) == len(X) holds on 100% of sequential iterations!
+            self._fit_mean_models(X, n_arr, Y, rescreen=rescreen)
+            self._fit_log_variances(X, n_arr, Y, SSE, rescreen=rescreen)
+            if rescreen:
+                # One fast GLS weight refresh using the newly rescreened variance field
+                self._fit_mean_models(X, n_arr, Y, rescreen=False)
         self._calibrate_tail_quantile(X, n_arr)
 
     def predict_all(
