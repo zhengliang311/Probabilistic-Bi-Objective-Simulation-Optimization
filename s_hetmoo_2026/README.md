@@ -1,4 +1,21 @@
-# 最新入口：OR-v4 理论闭环修复、全量 6,440 复算与顶刊重写（2026-11-26）
+# 最新入口：OR-v5 均值-方差状态同步修复、490 超细并行重算与理论/写作全面校准（2026-11-26）
+
+基于 `71b49b0` 独立审阅（分支 `codex/shetmoo-stage3-20261124`），完整保留 `b168265`、`7cf4bf9`、`71b49b0` 及其历史目录不动。
+
+- [独立审阅报告](../reviews/review_71b49b0_20261126/Review_71b49b0_20261126.md) / [六阶段审阅改进方案](../reviews/review_71b49b0_20261126/Improvement_Plan_71b49b0_20261126.md)
+- [OR-v5 预冻结研究方案与执行管线](Research_Plan_and_Pipeline_ORv5_20261126.md)
+- [71b49b0 → OR-v5 逐项修改记录、科学依据与三版本对照报告](Revision_Explanation_71b49b0_to_ORv5_20261126.md)
+- [OR-v5 最新主文（29 页）](paper/or_v5_20261126/S_HetMOO_Operations_Research_Manuscript.pdf) / [电子补充材料（28 页）](paper/or_v5_20261126/S_HetMOO_Electronic_Companion.pdf)；完整 LaTeX 源码、表图依赖与程序化核验脚本位于 `paper/or_v5_20261126/`。
+- [6,440 条零冲突归并摘要](results_or_v5_20261126/merged/MERGE_SUMMARY.json) / [图形覆盖审计表](results_or_v5_20261126/merged/publication_details/figure_coverage_audit.csv) / [三版本纵向对照](results_or_v5_20261126/merged/publication_details/longitudinal_comparison_3revs.md)（原始 `.jsonl` 留存集群，本机仅同步轻量汇总与发表级图表）。
+- [OR-v5 冻结清单、SHA-256 与 490 分片复算管线](cluster/or_v5_20261126/SOURCE_MANIFEST_SHA256.json)
+
+本轮落实 `71b49b0` 独立审阅全部六阶段改进：修复 `surrogate.py` 普通 `fit(rescreen=False)` 后均值 `noise_diag` 未刷新缺陷（F1，无条件执行固定支撑 Pass-3 刷新）与 `optimizer.py` Stage-3 中点重筛跳过缺陷（F2，全标准预算与返回探索分支统一触发），新增 7 项真实生产路径回归测试，**本机与 HPC（`t39137`）全套 `pytest` 42/42 通过**，`R1-ZeroRep` 与 5 个外部基线逐位零改动。
+
+490/490 超细并行 HPC 分片（`1,960` 新运行，优化评价 `1,032,000` 次 + OOS 评价 `4,346,000` 次）跨 `node001..node007` 全部完结，`gpu2`（`t39703`）精确归并 **6,440 / 6,440 条**（`1,960` 新 + `4,320` 复用 + `160` 派生，对应 `322` 个独立 20 种子单元，`0` 损坏/`0` 冲突），并完成零新增仿真图形覆盖核查。核心结论保持客观克制：合成 10 题三预算 CVR 居 8 方法最低（`2.48% / 1.60% / 1.58%`），$N=800$ 对 `Pooled-S-MOO` 显著胜出 **8/9**（0 败），`Homo-Null-20` 实测 CVR `0.00%`；急诊与微电网完整呈现前沿质量、尾部风险与 OOS 审计成本权衡（如实披露修复后 `ED N=800` HV 变化及下垂钳位下 `Pooled`/`R1` 表现）。主文与 EC 对标 Tan Word 原稿及近邻 OR 顶刊完成理论边界分层与术语校准，通过程序化核验（`0` 缺陷，`10/10` 实解析 `Table A.1`、`35/35` CSV-正文核对、`57/57` 引文、`0` 违禁修辞）。
+
+---
+
+# 历史入口：OR-v4 理论闭环修复与全量 6,440 复算（2026-11-26，注：已由 OR-v5 修正 F1/F2 及若干表述口径）
 
 基于 `7cf4bf9`（分支 `codex/shetmoo-stage3-20261124`），保留全部历史修订目录与结果不动。
 

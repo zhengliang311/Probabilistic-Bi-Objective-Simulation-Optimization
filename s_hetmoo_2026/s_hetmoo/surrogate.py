@@ -1124,13 +1124,17 @@ class StructuredHetSurrogate:
                 self._fit_log_variances(X, n_arr, Y, SSE, rescreen=True)
                 self._fit_mean_models(X, n_arr, Y, rescreen=False)
         else:
-            # Stage 2 / Stage 3 synchronized fit: update mean models FIRST so
-            # len(mm_k.y_train) == len(X) holds on 100% of sequential iterations!
+            # Stage 2 / Stage 3 synchronized fit:
+            # Pass 1: update mean models first so len(mm_k.y_train) == len(X)
+            #         and LOO residuals align with the full current design set.
             self._fit_mean_models(X, n_arr, Y, rescreen=rescreen)
+            # Pass 2: update log-variance field using current anchors and fresh LOO residuals.
             self._fit_log_variances(X, n_arr, Y, SSE, rescreen=rescreen)
-            if rescreen:
-                # One fast GLS weight refresh using the newly rescreened variance field
-                self._fit_mean_models(X, n_arr, Y, rescreen=False)
+            # Pass 3 (UNCONDITIONAL): refresh fixed-column-support, fixed-(tau2, ls)
+            #         GLS / Cholesky / noise_diag against the updated variance field so
+            #         mean posteriors, rank-one replicate updates, and tail calibration
+            #         all share the exact same frozen variance state.
+            self._fit_mean_models(X, n_arr, Y, rescreen=False)
         self._calibrate_tail_quantile(X, n_arr)
 
     def predict_all(

@@ -383,15 +383,16 @@ def test_stage3_priority_uses_current_replication_count_before_refit(monkeypatch
 
 
 def test_exact_post_pooling_total_sse_conservation():
-    """Final deployed variance predictions satisfy exact df-weighted Total-SSE conservation
-    for every shrinkage rho in [0, 1] (zero Jensen downward bias)."""
+    """Deployed variance predictions satisfy exact df-weighted Total-SSE conservation
+    under nontrivial pooling (0 < rho < 1, no clipping), and zero-SSE deterministic
+    channels fall back cleanly to finite positive regularization."""
     rng = np.random.default_rng(20261124)
     d = 6
     skel = StructuralSkeleton(dim=d, x_lower=np.zeros(d, dtype=int), x_upper=np.full(d, 10, dtype=int))
     sur = StructuredHetSurrogate(skel, alpha=0.05)
-    for _ in range(24):
+    for _ in range(30):
         x = rng.integers(0, 11, size=d)
-        sd = 0.08 * np.exp(0.9 * (x[0] / 10.0))
+        sd = 0.05 * np.exp(1.6 * (x[0] / 10.0))
         for _ in range(3):
             y = np.array([
                 0.2 * x[0] + rng.normal(0, 0.1),
@@ -403,89 +404,345 @@ def test_exact_post_pooling_total_sse_conservation():
     X_all, n_all, _, SSE_all = sur._sync_arrays()
     rep_m = n_all >= 2
     df_pe = (n_all[rep_m] - 1).astype(float)
-    sig2_final = sur.predict_sigma2(X_all[rep_m])
+    eta_final, _ = sur.predict_log_var(X_all[rep_m])
+    sig2_final = np.exp(eta_final)
+    # Explicitly verify nontrivial convex pooling and inactive clipping on channel 2
+    assert 0.0 < sur.var_models[2].shrinkage_rho < 1.0
+    assert np.all((eta_final[:, 2] > -13.9) & (eta_final[:, 2] < 5.9))
     for k in range(3):
         sse_obs = float(np.sum(SSE_all[rep_m, k]))
         sse_pred = float(np.sum(df_pe * sig2_final[:, k]))
         assert abs(sse_pred / sse_obs - 1.0) < 1e-10
 
+    # Separately test a deterministic zero-SSE channel (e.g., ED wage objective)
+    sur_det = StructuredHetSurrogate(skel, alpha=0.05)
+    for _ in range(16):
+        x = rng.integers(0, 11, size=d)
+        for _ in range(3):
+            y = np.array([
+                1.5 * x[0] + 0.5 * x[1],  # strictly deterministic -> SSE == 0
+                0.2 * (10 - x[0]) + rng.normal(0, 0.1),
+                -0.5 + rng.normal(0, 0.12),
+            ])
+            sur_det.add_observation(x, y)
+    sur_det.fit(rescreen=True)
+    X_d, n_d, _, SSE_d = sur_det._sync_arrays()
+    assert float(np.sum(SSE_d[n_d >= 2, 0])) == 0.0
+    sig2_det = sur_det.predict_sigma2(X_d)
+    assert np.all(np.isfinite(sig2_det[:, 0])) and np.all(sig2_det[:, 0] > 0.0)
+
 
 def test_strictly_disjoint_sample_split_zero_anchor_leakage():
-    """Singleton-only variance direction (S -> R) must read ZERO responses from R."""
+    """Singleton-only variance direction function reads ZERO responses from R (fixed arrays)."""
     rng = np.random.default_rng(20261125)
     d = 8
     skel = StructuralSkeleton(dim=d, x_lower=np.zeros(d, dtype=int), x_upper=np.full(d, 10, dtype=int))
 
-    def _build_and_fit(corrupt_anchors: bool):
-        r_anc = np.random.default_rng(20261125)
-        r_sing = np.random.default_rng(20261126)
+    # Pre-generate all R and S coordinates and responses once so only Y_r differs
+    r_coords = []
+    seen = set()
+    while len(r_coords) < 14:
+        x = rng.integers(0, 11, size=d)
+        key = tuple(x.tolist())
+        if key not in seen:
+            seen.add(key)
+            r_coords.append(x)
+    r_obs = []
+    for x in r_coords:
+        reps = [np.array([0.1 * x[0], 0.1 * x[1], -0.4 + rng.normal(0, 0.15)]) for _ in range(3)]
+        r_obs.append((x, reps))
+    r_perturb = [[500.0 + rng.normal(0, 250.0, size=3) for _ in range(3)] for _ in r_coords]
+
+    s_obs = []
+    while len(s_obs) < 35:
+        x = rng.integers(0, 11, size=d)
+        key = tuple(x.tolist())
+        if key in seen:
+            continue
+        seen.add(key)
+        sd = 0.05 * np.exp(1.4 * (x[0] / 10.0))
+        y = np.array([
+            0.1 * x[0] + rng.normal(0, 0.05),
+            0.1 * x[1] + rng.normal(0, 0.05),
+            -0.4 + rng.normal(0, sd),
+        ])
+        s_obs.append((x, y))
+
+    def _fit_with(corrupt_anchors: bool):
         sur = StructuredHetSurrogate(skel, alpha=0.05)
-        # 14 replicated anchors R (independent RNG stream)
-        for _ in range(14):
-            x = r_anc.integers(0, 11, size=d)
-            for _ in range(3):
-                y = np.array([0.1 * x[0], 0.1 * x[1], -0.4 + r_anc.normal(0, 0.15)])
-                if corrupt_anchors:
-                    y = y + r_anc.normal(0, 500.0, size=3)
-                sur.add_observation(x, y)
-        # 35 singletons S (strictly identical coordinates and responses in both runs)
-        seen = set(sur.key_to_idx.keys())
-        n_s_added = 0
-        while n_s_added < 35:
-            x = r_sing.integers(0, 11, size=d)
-            if tuple(x.tolist()) in seen:
-                continue
-            seen.add(tuple(x.tolist()))
-            sd = 0.05 * np.exp(1.4 * (x[0] / 10.0))
-            y = np.array([0.1 * x[0] + r_sing.normal(0, 0.05), 0.1 * x[1] + r_sing.normal(0, 0.05), -0.4 + r_sing.normal(0, sd)])
+        for idx, (x, reps) in enumerate(r_obs):
+            for r_j, y in enumerate(reps):
+                y_use = y + r_perturb[idx][r_j] if corrupt_anchors else y
+                sur.add_observation(x, y_use)
+        for x, y in s_obs:
             sur.add_observation(x, y)
-            n_s_added += 1
         sur.fit(rescreen=True)
         return sur._last_split_dirs
 
-    dirs_clean = _build_and_fit(corrupt_anchors=False)
-    dirs_corrupt = _build_and_fit(corrupt_anchors=True)
+    dirs_clean = _fit_with(corrupt_anchors=False)
+    dirs_corrupt = _fit_with(corrupt_anchors=True)
     for k in range(3):
         assert dirs_clean[k][0] == dirs_corrupt[k][0]
         assert np.array_equal(dirs_clean[k][1], dirs_corrupt[k][1])
 
 
 def test_stage2_synchronized_mean_variance_fusion_zero_mismatch():
-    """Every Stage-2/3 call to _fit_log_variances must see len(mm_k.y_train) == len(X)."""
+    """Every Stage-2/3 call to _fit_log_variances sees len(mm_k.y_train) == len(X),
+    and every completed fit() leaves mean_models[k].noise_diag synchronized with predict_sigma2."""
+    from s_hetmoo.surrogate import _MEAN_NOISE_FLOOR
+
     prob = build_synthetic_suite()["HD-Sparse-20"]
     opt = SHetMOOOptimizer(prob, SHetMOOConfig(total_budget=140))
     mismatches = [0]
-    orig_fit = opt.surrogate._fit_log_variances
+    noise_mismatches = [0]
+    orig_fit_lv = opt.surrogate._fit_log_variances
+    orig_fit = opt.surrogate.fit
 
-    def tracked(X, n_arr, Y, SSE, rescreen=True):
+    def tracked_lv(X, n_arr, Y, SSE, rescreen=True):
         mm = opt.surrogate.mean_models[2]
         if mm is not None and len(mm.y_train) != len(X):
             mismatches[0] += 1
-        return orig_fit(X, n_arr, Y, SSE, rescreen=rescreen)
+        return orig_fit_lv(X, n_arr, Y, SSE, rescreen=rescreen)
 
-    opt.surrogate._fit_log_variances = tracked
+    def tracked_fit(rescreen=True):
+        out = orig_fit(rescreen=rescreen)
+        X_cur, n_cur, _, _ = opt.surrogate._sync_arrays()
+        sig2_cur = opt.surrogate.predict_sigma2(X_cur)
+        for k in range(3):
+            expected_d = np.maximum(sig2_cur[:, k] / np.maximum(n_cur, 1), _MEAN_NOISE_FLOOR)
+            if not np.allclose(opt.surrogate.mean_models[k].noise_diag, expected_d, rtol=0.0, atol=1e-13):
+                noise_mismatches[0] += 1
+        return out
+
+    opt.surrogate._fit_log_variances = tracked_lv
+    opt.surrogate.fit = tracked_fit
     res = opt.run(seed=303)
     assert res.total_evals == 140
     assert mismatches[0] == 0
+    assert noise_mismatches[0] == 0
 
 
-def test_certified_feasibility_cauchy_schwarz_variance_no_halving():
-    """Hybrid epistemic variance must follow the valid Cauchy-Schwarz convex bound (never halved)."""
+def test_or_v5_fit_nonrescreen_synchronizes_noise_diag_and_rank1():
+    """After fit(rescreen=False) with an actual variance shift, all three channels have
+    synchronized noise_diag and production rank1_replicate_var_reduction matches direct refit."""
+    from s_hetmoo.surrogate import _MEAN_GP_JITTER, _MEAN_NOISE_FLOOR, _matern52_kernel
+
+    rng = np.random.default_rng(20261126)
+    d = 6
+    skel = StructuralSkeleton(dim=d, x_lower=np.zeros(d, dtype=int), x_upper=np.full(d, 10, dtype=int))
+    sur = StructuredHetSurrogate(skel, alpha=0.05)
+
+    # Initial Stage-1 archive
+    anchors = []
+    for i in range(18):
+        x = rng.integers(0, 11, size=d)
+        anchors.append(x)
+        sd = 0.08 * np.exp(0.8 * (x[0] / 10.0))
+        for _ in range(3):
+            y = np.array([
+                0.2 * x[0] + rng.normal(0, 0.08),
+                0.2 * (10 - x[0]) + rng.normal(0, 0.08),
+                -0.4 + 0.1 * x[1] + rng.normal(0, sd),
+            ])
+            sur.add_observation(x, y)
+    for _ in range(20):
+        x = rng.integers(0, 11, size=d)
+        sd = 0.08 * np.exp(0.8 * (x[0] / 10.0))
+        y = np.array([
+            0.2 * x[0] + rng.normal(0, 0.08),
+            0.2 * (10 - x[0]) + rng.normal(0, 0.08),
+            -0.4 + 0.1 * x[1] + rng.normal(0, sd),
+        ])
+        sur.add_observation(x, y)
+    sur.fit(rescreen=True)
+    X_before, _, _, _ = sur._sync_arrays()
+    sig2_before = sur.predict_sigma2(X_before).copy()
+
+    # Add noisy replicates to force a genuine variance update on rescreen=False
+    for x in anchors[:5]:
+        for shock in (-1.8, 1.8):
+            sur.add_observation(x, np.array([0.2 * x[0] + shock * 0.4, 0.2 * (10 - x[0]) - shock * 0.4, -0.4 + shock]))
+    sur.fit(rescreen=False)
+
+    X, n_arr, Y, _ = sur._sync_arrays()
+    mu_obs, var_mu_obs, eta_obs, _ = sur.predict_all(X)
+    sig2_after = np.exp(eta_obs)
+    # Confirm variance genuinely shifted during fit(rescreen=False)
+    assert float(np.max(np.abs(sig2_after[: len(X_before), 2] - sig2_before[:, 2]))) > 1e-2
+
+    # 1) Exact noise_diag synchronization across all 3 channels
+    for k in range(3):
+        expected_d = np.maximum(sig2_after[:, k] / np.maximum(n_arr, 1), _MEAN_NOISE_FLOOR)
+        assert np.allclose(sur.mean_models[k].noise_diag, expected_d, rtol=0.0, atol=1e-14)
+
+    # 2) Production call path rank-1 variance reduction equals exact frozen-parameter Cholesky refit
+    from scipy.linalg import cho_factor, cho_solve
+
+    mm = sur.mean_models[2]
+    m = len(X)
+    H = mm.H_train
+    p_k = H.shape[1]
+    reg_b = np.eye(p_k, dtype=float) * 1e-3
+    reg_b[0, 0] = 1e-6
+    K_f = mm.tau2 * _matern52_kernel(mm.Z_train, mm.Z_train, mm.lengthscale)
+
+    def _exact_full_uk_latent_var(d_vec: np.ndarray, idx: int) -> float:
+        K_mat = K_f + np.diag(d_vec)
+        cho = cho_factor(K_mat, lower=True, check_finite=False)
+        K_inv = cho_solve(cho, np.eye(m, dtype=float), check_finite=False)
+        Kinv_H = K_inv @ H
+        cov_b = np.linalg.inv(H.T @ Kinv_H + reg_b)
+        q_ii = float(K_inv[idx, idx] - Kinv_H[idx] @ cov_b @ Kinv_H[idx])
+        return float(d_vec[idx] - (d_vec[idx] ** 2) * q_ii)
+
+    test_indices = [0, 1, 2, len(X) - 1]
+    for idx in test_indices:
+        s2_i = float(sig2_after[idx, 2])
+        n_i = int(n_arr[idx])
+        d_old = float(mm.noise_diag[idx]) + _MEAN_GP_JITTER
+        d_new = max(s2_i / (n_i + 1), _MEAN_NOISE_FLOOR) + _MEAN_GP_JITTER
+        assert d_new <= d_old + 1e-15
+
+        dv_rank1 = mm.rank1_replicate_var_reduction(train_idx=idx, sigma2_i=s2_i, n_i=n_i)
+        d_vec_old = mm.noise_diag + _MEAN_GP_JITTER
+        d_vec_new = d_vec_old.copy()
+        d_vec_new[idx] = d_new
+
+        v_old = _exact_full_uk_latent_var(d_vec_old, idx)
+        v_new = _exact_full_uk_latent_var(d_vec_new, idx)
+        assert abs(dv_rank1 - (v_old - v_new)) < 1e-13
+
+
+def test_certified_feasibility_production_variance_and_safeguard(monkeypatch):
+    """Spy on production _certified_feasibility() call into predict_log_chance_feasibility
+    to verify exact Cauchy-Schwarz working variance and one-sided conservative safeguard."""
     prob = build_synthetic_suite()["HD-Sparse-20"]
     opt = SHetMOOOptimizer(prob, SHetMOOConfig(total_budget=120))
     res = opt.run(seed=404)
     X_obs, n_obs, Y_obs, SSE_obs = res.surrogate._sync_arrays()
     mu_obs, var_mu_obs, eta_obs, _ = res.surrogate.predict_all(X_obs)
     sig2_surr = np.exp(eta_obs[:, 2])
+
+    captured = {}
+    orig_pred_log_p = opt.surrogate.predict_log_chance_feasibility
+
+    def spy_pred_log_p(mu3, var_mu3, eta3, var_eta3, tau_e):
+        captured["mu3"] = np.asarray(mu3, dtype=float).copy()
+        captured["var_mu3"] = np.asarray(var_mu3, dtype=float).copy()
+        captured["eta3"] = np.asarray(eta3, dtype=float).copy()
+        return orig_pred_log_p(mu3, var_mu3, eta3, var_eta3, tau_e=tau_e)
+
+    monkeypatch.setattr(opt.surrogate, "predict_log_chance_feasibility", spy_pred_log_p)
+    opt._certified_feasibility(prob.tau_e)
+
     rep3 = n_obs >= 3
     assert np.any(rep3)
     w_emp = n_obs[rep3] / (n_obs[rep3] + 4.0)
     df_i = (n_obs[rep3] - 1).astype(float)
     s2_mod = (SSE_obs[rep3, 2] + 4.0 * sig2_surr[rep3]) / (df_i + 4.0)
-    expected_var = (1.0 - w_emp) * var_mu_obs[rep3, 2] + w_emp * (s2_mod / n_obs[rep3])
-    # Must be strictly greater than the old flawed independence formula for every replicated point
+    expected_var = np.maximum((1.0 - w_emp) * var_mu_obs[rep3, 2] + w_emp * (s2_mod / n_obs[rep3]), 1e-10)
     flawed_var = ((1.0 - w_emp) ** 2) * var_mu_obs[rep3, 2] + (w_emp ** 2) * (s2_mod / n_obs[rep3])
-    assert np.all(expected_var > flawed_var)
+
+    # Production captured variance must equal Cauchy-Schwarz working bound (fails if reverted!)
+    assert np.allclose(captured["var_mu3"][rep3], expected_var, rtol=0.0, atol=1e-13)
+    assert np.all(captured["var_mu3"][rep3] > flawed_var)
+    # Production captured mean & variance must satisfy one-sided conservative safeguard
+    assert np.all(captured["mu3"] >= mu_obs[:, 2] - 1e-15)
+    assert np.all(np.exp(captured["eta3"]) >= sig2_surr - 1e-15)
+
+
+def test_or_v5_stage3_midpoint_triggers_all_budgets_and_branches(monkeypatch):
+    """Midpoint rescreen must trigger unconditionally at n_stage3//2 for N=300 (step 15),
+    N=500 (step 25), and when the midpoint step executes the return-to-exploration branch."""
+    prob = build_synthetic_suite()["Het-RZDT1"]
+
+    def _run_and_record_stage3_fits(total_budget: int, force_return_to_explore: bool):
+        cfg = SHetMOOConfig(total_budget=total_budget)
+        opt = SHetMOOOptimizer(prob, cfg)
+        n_stage3 = max(8, int(round(total_budget * cfg.stage3_frac)))
+        s3_start_evals = total_budget - n_stage3
+
+        s3_fit_calls = []
+        orig_fit = opt.surrogate.fit
+
+        def spy_fit(rescreen=True):
+            evals_now = opt.surrogate.total_evals
+            if evals_now > s3_start_evals:
+                s3_fit_calls.append((evals_now - s3_start_evals, bool(rescreen)))
+            return orig_fit(rescreen=rescreen)
+
+        monkeypatch.setattr(opt.surrogate, "fit", spy_fit)
+
+        if force_return_to_explore:
+            # Make all active designs appear strongly confirmed during Stage 3 so
+            # the midpoint step takes the demand-driven return-to-exploration branch.
+            orig_cert = opt._certified_feasibility
+
+            def fake_cert(tau_e):
+                log_p, p, emp, mu_obj = orig_cert(tau_e)
+                if opt.surrogate.total_evals >= s3_start_evals:
+                    opt.surrogate._n_arr[:] = np.maximum(opt.surrogate._n_arr, 4)
+                    p = np.full_like(p, 0.995)
+                    emp = np.ones_like(emp, dtype=bool)
+                    log_p = np.log(p)
+                return log_p, p, emp, mu_obj
+
+            monkeypatch.setattr(opt, "_certified_feasibility", fake_cert)
+            monkeypatch.setattr(
+                opt.surrogate,
+                "exceedance_counts",
+                lambda tau_e: np.zeros(len(opt.surrogate.counts), dtype=int)
+                if opt.surrogate.total_evals >= s3_start_evals
+                else StructuredHetSurrogate.exceedance_counts(opt.surrogate, tau_e),
+            )
+
+        res = opt.run(seed=505)
+        return res, n_stage3, s3_fit_calls
+
+    # N=300 (n_stage3=30, midpoint=15, not divisible by 4)
+    _, n_s3_300, calls_300 = _run_and_record_stage3_fits(300, force_return_to_explore=False)
+    assert n_s3_300 == 30
+    rescreen_steps_300 = [step for step, flag in calls_300 if flag]
+    assert rescreen_steps_300 == [15]
+    assert calls_300[-1][1] is False  # final post-Stage-3 fit keeps support fixed
+
+    # N=500 (n_stage3=50, midpoint=25, not divisible by 4)
+    _, n_s3_500, calls_500 = _run_and_record_stage3_fits(500, force_return_to_explore=False)
+    assert n_s3_500 == 50
+    rescreen_steps_500 = [step for step, flag in calls_500 if flag]
+    assert rescreen_steps_500 == [25]
+    assert calls_500[-1][1] is False
+
+    # Return-to-exploration branch at midpoint (N=300, midpoint=15)
+    res_ret, n_s3_ret, calls_ret = _run_and_record_stage3_fits(300, force_return_to_explore=True)
+    assert n_s3_ret == 30
+    assert res_ret.n_stage3_ocba < n_s3_ret  # confirmed return-to-exploration occurred
+    rescreen_steps_ret = [step for step, flag in calls_ret if flag]
+    assert rescreen_steps_ret == [15]
+
+
+def test_or_v5_r1_zero_rep_bitwise_invariance(monkeypatch):
+    """R1-ZeroRep-S-HetMOO must never invoke StructuredHetSurrogate.fit() and must remain
+    deterministic and D-synchronized on its own independent fit() path."""
+    from baselines.sota_baselines import run_r1_zero_rep_s_hetmoo
+    from s_hetmoo.surrogate import _MEAN_NOISE_FLOOR
+
+    prob = build_synthetic_suite()["Het-RZDT1"]
+    base_fit_calls = [0]
+    orig_base_fit = StructuredHetSurrogate.fit
+
+    def forbidden_base_fit(self, rescreen=True):
+        base_fit_calls[0] += 1
+        return orig_base_fit(self, rescreen=rescreen)
+
+    monkeypatch.setattr(StructuredHetSurrogate, "fit", forbidden_base_fit)
+    res1 = run_r1_zero_rep_s_hetmoo(prob, total_budget=80, seed=77)
+    res2 = run_r1_zero_rep_s_hetmoo(prob, total_budget=80, seed=77)
+    assert base_fit_calls[0] == 0
+    assert res1.total_evals == 80
+    assert np.array_equal(res1.recommended_x, res2.recommended_x)
+    assert res1.n_unique_designs == res2.n_unique_designs == 80
+
 
 
 

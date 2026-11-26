@@ -386,6 +386,7 @@ class SHetMOOOptimizer:
             finalists = self._select_finalists(self.problem.tau_e, self.problem.hv_ref, excluded=vetoed)
             mid_rescreen_step = n_stage3 // 2 if n_stage3 >= 16 else -1
             for s3_step in range(n_stage3):
+                do_mid_rescreen = (s3_step + 1 == mid_rescreen_step)
                 if not finalists:
                     finalists = self._select_finalists(self.problem.tau_e, self.problem.hv_ref, excluded=vetoed)
                     if not finalists:
@@ -446,7 +447,8 @@ class SHetMOOOptimizer:
                                 n_s2_rep += 1
                             else:
                                 n_s2_new += 1
-                            self.surrogate.fit(rescreen=False)
+                            # Honor unified midpoint rescreen even on return-to-exploration steps
+                            self.surrogate.fit(rescreen=do_mid_rescreen)
                             finalists = self._select_finalists(
                                 self.problem.tau_e, self.problem.hv_ref, excluded=vetoed
                             )
@@ -489,11 +491,15 @@ class SHetMOOOptimizer:
                     vetoed.add(pick_global)
                     finalists = [f for f in finalists if f not in vetoed]
 
-                # Refresh surrogate & dynamically sync Pareto finalists every 4 steps:
-                # Only allow full rescreen at midpoint (never after the final step), so the
-                # verified feature support stays frozen and no unverified singletons jump in!
-                if (s3_step + 1) % 4 == 0 or (s3_step + 1) == n_stage3 or len(finalists) < max(3, self.cfg.max_finalists // 3):
-                    do_mid_rescreen = (s3_step + 1 == mid_rescreen_step)
+                # Refresh surrogate & dynamically sync Pareto finalists every 4 steps and at midpoint:
+                # Full feature rescreen triggers unconditionally at midpoint (for n_stage3 >= 16)
+                # and never after the final step, keeping mean feature columns fixed at termination.
+                if (
+                    do_mid_rescreen
+                    or (s3_step + 1) % 4 == 0
+                    or (s3_step + 1) == n_stage3
+                    or len(finalists) < max(3, self.cfg.max_finalists // 3)
+                ):
                     self.surrogate.fit(rescreen=do_mid_rescreen)
                     _, pf2_all, emp2_all, _ = self._certified_feasibility(self.problem.tau_e)
                     n_all = self.surrogate._n_arr

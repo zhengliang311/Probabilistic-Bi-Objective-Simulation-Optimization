@@ -214,7 +214,7 @@ def main_engineering(engineering):
             number(r_mg8["oos_cvr_strict_mean"], 1, 100),
         ])
     headers = [
-        r"& \multicolumn{4}{c}{ED-Staff-24 ($M_t/G/s_t$ DES)} & \multicolumn{4}{c}{Microgrid-BESS-24 (Real CAISO 2024)} \\",
+        r"& \multicolumn{4}{c}{ED-Staff-24 ($M_t/G/s_t$ DES)} & \multicolumn{4}{c}{Microgrid-BESS-24 (CAISO-Driven)} \\",
         r"\cmidrule(lr){2-5}\cmidrule(lr){6-9}",
         r"Method & HV ($N=500$) & CVR & HV ($N=800$) & CVR & HV ($N=500$) & CVR & HV ($N=800$) & CVR \\",
     ]
