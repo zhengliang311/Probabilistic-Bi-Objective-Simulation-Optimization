@@ -1,4 +1,23 @@
-# 最新入口：OR-v6 全面严谨性升级、六大高保真已发表基线、7,160 全量零复用重算与定稿（2026-11-27）
+# 最新入口：OR-v7 有界定稿修订、Stage-3 同步与去重修复、形式化证明校验与 OR 规范终审（2026-11-27）
+
+基于 `0acef13` 独立全面审阅（分支 `codex/shetmoo-stage3-20261124`），完整保留 `OR-v4`/`OR-v5`/`OR-v6` 及全部历史目录只读不动。
+
+- [独立审阅报告](../reviews/review_0acef13_20261127/Review_0acef13_20261127.md) / [分阶段审阅改进方案](../reviews/review_0acef13_20261127/Improvement_Plan_0acef13_20261127.md)
+- [OR-v7 预冻结研究方案与执行管线](Research_Plan_and_Pipeline_ORv7_20261127.md)
+- [`0acef13 → OR-v7` 逐项修改记录、科学依据与四版本可追溯报告](Revision_Report_0acef13_to_ORv7_20261127.md)
+- [符号 1-对-1 双射、公式与简称全量审计清单（55 符号 / 27 公式 / 52 简称）](Symbol_Formula_Acronym_Audit_ORv7_20261127.md)
+- [OR-v7 定稿主文（32 页，不含参考文献 29 页）](paper/or_v7_20261127/S_HetMOO_Operations_Research_Manuscript.pdf) / [电子补充材料（29 页）](paper/or_v7_20261127/S_HetMOO_Electronic_Companion.pdf)；完整 LaTeX 源码、表图依赖、Lean 4.36.0 形式化证明（[S_HetMOO_Proofs.lean](paper/or_v7_20261127/S_HetMOO_Proofs.lean)）、SymPy 符号验证（[verify_symbolic_proofs.py](paper/or_v7_20261127/verify_symbolic_proofs.py)）与带反向自测的核验脚本（[verify_or_v7_manuscript.py](paper/or_v7_20261127/verify_or_v7_manuscript.py)）位于 `paper/or_v7_20261127/`（`0` 问题通过）。
+- [Stage-0 历史回执与 SAASBO 等价性取证](cluster/or_v7_20261127/STAGE0_RECEIPTS.json) / [HPC 生产环境 52/52 pytest 回执](cluster/or_v7_20261127/HPC_PYTEST_RECEIPT.json)
+- [7,160 条零冲突归并摘要与三层成本台账](results_or_v7_20261127/merged/MERGE_SUMMARY.json) / [5,400 单跑 `hv_ratio` 与 `BoTorch` 回退深度审计](results_or_v7_20261127/merged/SINGLE_RUN_HV_AND_BOTORCH_AUDIT.json) / [60/60 图形覆盖审计](results_or_v7_20261127/merged/publication_details/figure_coverage_audit.json)（原始 `.jsonl` 留存集群，本机仅同步 247 KB 精简汇总与矢量图表）。
+
+本轮完成七阶段有界定稿修订：
+1. **Stage-3 双缺陷精确修复（[s_hetmoo/optimizer.py](s_hetmoo/optimizer.py)）**：`C1` 在返回探索分支前强制执行固定支撑同步拟合与确认态复核；`C2` 在 `_select_finalists()` 引入全局 `tol=1e-8` 目标值去重并屏蔽 Layer-1 胜出者等价副本；**本机与 HPC（`t41874`）全套 `pytest` 52/52 通过**。
+2. **1,920 组受影响运行跨 HPC / `gpu2` / `gpu1` 三路并行重算与 `gpu2` 严格归并（`t42265`）**：精确归并 `1,920` 全新 `OR-v7` + `5,080` 未受影响 `OR-v6` + `160` 精确别名 = **`7,160` 条规范记录**（`unresolved=0`、`corrupt=0`、`conflicts=0`、`60/60` OOS 覆盖完整；`0/5,400` 单跑超 `100%`；`BoTorch` `0/349,540` 回退）。核心结果保持稳健且在微电网中预算显著改善：合成 10 题 $N=800$ `S-HetMOO` 均值 HV **93.61%**（居全部池化与外部基线第一，领先 `Pooled` `+5.04 pp`、7/9 异方差题 Holm 胜 0 败）、CVR **1.09%**（全场 9 方法最低，低 `2.7×–9.9×`）；`ED-Staff-24` 三预算严格 HV 单调提升（`0.3671 → 0.5327 → 0.5707`）；`Microgrid-BESS-24` 修复后三预算亦严格单调提升（`0.00734 → 0.00815 → 0.01144`），$N=500$ $\mathrm{CVR}_{5\%}$ 骤降至 **30.17%**（全场 10 方法最低），$N=800$ 均值严格 HV 超全部 6 个外部基线两倍以上（5/6 外部基线 raw $p\le 0.0437$，Holm $p\in[0.0953,0.2229]$），并透明汇报下垂钳位边界条件与 OOS 审计成本权衡（较 `R1-ZeroRep` 减少 `61.4%` OOS 评价）。
+3. **形式化证明、文献勘误与 *Operations Research* 规范达标**：Lean 4.36.0 零 `sorry` 证明 6 项核心定理 + SymPy 符号校验通过；逐篇核查并修正 4 处文献错误；统一符号 1-对-1 双射（全表 $|\widehat{\mathcal{P}}|$）、更正 VEPM / `SK-EHVI-Rep` / `POSLS-KG (VEPM)` / 核函数与初始化口径；Abstract 192 词零公式、引言 0 公式、主文不含文献 29 页（$\le 30$）、EC 29 页（$\le$ 主文），`verify_or_v7_manuscript.py`（含 8 项反向自测）**0 问题**通过并完成 PDF 逐页视觉核查。
+
+---
+
+# 历史入口：OR-v6 全面严谨性升级、六大高保真已发表基线、7,160 全量零复用重算与定稿（2026-11-27）
 
 基于深度基线与基准审计（分支 `codex/shetmoo-stage3-20261124`，基线 `8410fd2`），完整保留 `OR-v4`/`OR-v5` 及全部历史目录只读不动。
 

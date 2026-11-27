@@ -46,8 +46,8 @@ LABELS = {
     "SAASBO-cMOO": "SAASBO-cMOO",
     "MORBO-c": "MORBO-c",
     "hetGP-cParEGO": "hetGP-cParEGO",
-    "SK-MOO-MOCBA": "SK-MOO-MOCBA",
-    "Tan-GPR-KG-Fixed": "POSLS-KG (Fixed)",
+    "SK-MOO-MOCBA": "SK-EHVI-Rep",
+    "Tan-GPR-KG-Fixed": "POSLS-KG (VEPM)",
     "GaussPlugin-S-HetMOO": "GaussPlugin",
 }
 SHORT_COL_HDR = {
@@ -57,7 +57,7 @@ SHORT_COL_HDR = {
     "SAASBO-cMOO": "SAASBO",
     "MORBO-c": "MORBO-c",
     "hetGP-cParEGO": "hetGP",
-    "SK-MOO-MOCBA": "SK-MOCBA",
+    "SK-MOO-MOCBA": "SK-EHVI",
     "Tan-GPR-KG-Fixed": "POSLS-KG",
     "GaussPlugin-S-HetMOO": "GaussPlug",
 }
@@ -66,13 +66,13 @@ CASES = [
     ("microgrid24", "Microgrid-BESS-24", "results_microgrid24_caiso2024_20seeds", "microgrid24", 800, 4),
 ]
 VARIANTS = {
-    "Default (r0=3, 19/69/12, g=0.72)": r"Default ($r_0=3$, 17/73/10, $\gamma=0.72$)",
+    "Default (r0=3, 19/69/12, g=0.72)": r"Default ($r_0=3$, 17/73/10, $\gamma_{\mathrm{term}}=0.72$)",
     "Stage1 r0=2 (2 reps/anchor)": r"Initial replication $r_0=2$",
     "Stage1 r0=4 (4 reps/anchor)": r"Initial replication $r_0=4$",
     "Split 15/75/10": "Stage split 15/75/10",
     "Split 24/64/12": "Stage split 24/64/12",
-    "Term gamma=0.65": r"Terminal threshold $\gamma=0.65$",
-    "Term gamma=0.80": r"Terminal threshold $\gamma=0.80$",
+    "Term gamma=0.65": r"Terminal threshold $\gamma_{\mathrm{term}}=0.65$",
+    "Term gamma=0.80": r"Terminal threshold $\gamma_{\mathrm{term}}=0.80$",
     "Full S-HetMOO (v2.3)": "Full S-HetMOO",
     "NoHet (Pooled-S-MOO)": "Homoscedastic pooled variance",
     "NoRep-NoOCBA": "No adaptive or Stage-3 replication",
@@ -125,7 +125,7 @@ def table(caption, label, columns, headers, rows, *, long=False, note="", font=r
     body = [" & ".join(map(str, row)) + r" \\" for row in rows]
     if long:
         lines = [
-            rf"\begingroup{font}\singlespacing",
+            rf"\begingroup{font}\singlespacing\renewcommand{{\arraystretch}}{{0.90}}",
             rf"\setlength{{\tabcolsep}}{{{tabcolsep}}}",
             rf"\begin{{longtable}}{{{columns}}}",
             rf"\caption{{{caption}}}\label{{{label}}}\\",
@@ -154,7 +154,7 @@ def main_synthetic(summary):
     hdrs = ["S-HetMOO", "Pooled", "R1-ZeroRep", "BoTorch", "SAASBO", "hetGP"]
     if has_sk:
         cols.append("SK-MOO-MOCBA")
-        hdrs.append("SK-MOCBA")
+        hdrs.append("SK-EHVI")
     cols.append("Tan-GPR-KG-Fixed")
     hdrs.append("POSLS-KG")
     rows = []
@@ -236,7 +236,7 @@ def main_engineering(engineering):
         rows,
         font=r"\scriptsize",
         tabcolsep="2.2pt",
-        note=r"Feasible HV is evaluated strictly on plans satisfying $\hat{p}_{\mathrm{OOS}}(x)\le 0.05$ (mean $\pm$ SD). CVR is the percentage of returned plans exceeding 5\%. Complete $N=300$, 6.5\% tolerance sensitivity, and $1{,}000|A|$ evaluation cost tables appear in Electronic Companion Appendix~C.",
+        note=r"Feasible HV is evaluated strictly on plans satisfying $\hat{p}_{\mathrm{OOS}}(x)\le 0.05$ (mean $\pm$ SD). CVR is the percentage of returned plans exceeding 5\%. Complete $N=300$, 6.5\% tolerance sensitivity, and $1{,}000|\widehat{\mathcal{P}}|$ evaluation cost tables appear in Electronic Companion Appendix~C.",
     )
 
 
@@ -262,7 +262,7 @@ def ec_synthetic(summary, details):
             f"Complete synthetic comparison at $N={budget}$ (20 macroreplications per cell).",
             f"ec:tab:synthetic{budget}",
             "llrrrrrrrr",
-            [r"Prob. & Method & HV (\%) & IGD & CVR (\%) & Margin & $|A|$ & $|A\cap\mathcal{F}^*|$ & RMSE & Time (s) \\"],
+            [r"Prob. & Method & HV (\%) & IGD & CVR (\%) & Margin & $|\widehat{\mathcal{P}}|$ & $|\widehat{\mathcal{P}}\cap\mathcal{F}^*|$ & RMSE & Time (s) \\"],
             rows,
             long=True,
             font=r"\scriptsize",
@@ -384,7 +384,7 @@ def ec_threshold(rows):
         "ED-Staff-24 terminal-threshold risk-frontier sensitivity at $N=500$ (20 macroreplications).",
         "ec:tab:threshold",
         "rrrrrrrr",
-        [r"$\gamma_{\mathrm{term}}$ & HV$_{5\%}$ & CVR$_{5\%}$ & HV$_{6.5\%}$ & CVR$_{6.5\%}$ & All Feas. & $|A|$ & Worst Max \\"],
+        [r"$\gamma_{\mathrm{term}}$ & HV$_{5\%}$ & CVR$_{5\%}$ & HV$_{6.5\%}$ & CVR$_{6.5\%}$ & All Feas. & $|\widehat{\mathcal{P}}|$ & Worst Max \\"],
         cells,
         long=True,
         font=r"\scriptsize",
@@ -427,10 +427,10 @@ def ec_costs(rows):
             recorded_stat(r, "oos_wall_sec", digits=1),
         ])
     return table(
-        "Optimization budget $N$ versus independent out-of-sample evaluation cost $1{,}000|A|$ across operational experiments.",
+        r"Optimization budget $N$ versus independent out-of-sample evaluation cost $1{,}000|\widehat{\mathcal{P}}|$ across operational experiments.",
         "ec:tab:cost",
         "llp{2.6cm}rrrrrr",
-        [r"Case & $N$ & Method & $|A|$ & Opt. $N$ & OOS $10^3|A|$ & Total Calls & Opt. (s) & OOS (s) \\"],
+        [r"Case & $N$ & Method & $|\widehat{\mathcal{P}}|$ & Opt. $N$ & OOS $10^3|\widehat{\mathcal{P}}|$ & Total Calls & Opt. (s) & OOS (s) \\"],
         cells,
         long=True,
         font=r"\scriptsize",

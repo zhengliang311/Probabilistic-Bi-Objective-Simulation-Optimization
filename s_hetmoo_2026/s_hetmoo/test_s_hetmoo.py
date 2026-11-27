@@ -744,6 +744,250 @@ def test_or_v5_r1_zero_rep_bitwise_invariance(monkeypatch):
     assert res1.n_unique_designs == res2.n_unique_designs == 80
 
 
+def test_or_v7_c1_stage3_return_to_explore_syncs_before_acq(monkeypatch):
+    """C1 regression: when Stage 3 has unfitted confirmation observations, returning
+    to Stage-2 exploration must first sync the surrogate on fixed support (rescreen=False),
+    re-evaluate finalist confirmation status, and only call select_next_explore_or_replicate
+    with fully synchronized GP noise_diag matching direct Cholesky refit (<1e-12)."""
+    import s_hetmoo.optimizer as opt_mod
+    from s_hetmoo.surrogate import _MEAN_GP_JITTER, _MEAN_NOISE_FLOOR, _matern52_kernel
+
+    prob = build_synthetic_suite()["Het-RZDT1"]
+
+    # --- Subtest A: unfitted Stage-3 obs -> sync before return-to-exploration -> exact rank-1 ---
+    cfg = SHetMOOConfig(total_budget=90, stage3_frac=0.20)
+    opt = SHetMOOOptimizer(prob, cfg)
+    n_stage3 = int(round(cfg.total_budget * cfg.stage3_frac))
+    s3_start = cfg.total_budget - n_stage3
+    assert n_stage3 == 18  # mid_rescreen_step = 9
+
+    orig_fit = opt.surrogate.fit
+    orig_cert = opt._certified_feasibility
+    orig_sel_er = opt_mod.select_next_explore_or_replicate
+
+    s3_fit_events = []
+    er_checks = []
+    confirm_active = {"on": False}
+
+    def spy_fit(rescreen=True):
+        if opt.surrogate.total_evals > s3_start:
+            s3_fit_events.append((opt.surrogate.total_evals - s3_start, bool(rescreen)))
+        return orig_fit(rescreen=rescreen)
+
+    def fake_cert(tau_e):
+        log_p, p, emp, mu_obj = orig_cert(tau_e)
+        if opt.surrogate.total_evals == s3_start + 1:
+            confirm_active["on"] = True
+        if confirm_active["on"] and opt.surrogate.total_evals >= s3_start + 1:
+            # Mark all genuinely replicated designs (n >= 2) as strongly confirmed (p >= 0.995)
+            # without ever mutating surrogate._n_arr, and keep singletons below finalist threshold
+            # so active finalists are strictly the replicated designs.
+            n_real = opt.surrogate._n_arr
+            p = np.where(n_real >= 2, 0.995, 0.20)
+            emp = n_real >= 2
+            log_p = np.log(p)
+        return log_p, p, emp, mu_obj
+
+    def spy_sel_er(**kwargs):
+        sur = kwargs["surrogate"]
+        if sur.total_evals == s3_start + 1:
+            X_obs = sur._X_arr
+            n_obs = sur._n_arr
+            sig2 = sur.predict_sigma2(X_obs)
+            for m in range(3):
+                mm = sur.mean_models[m]
+                expected_diag = np.maximum(sig2[:, m] / np.maximum(n_obs, 1), _MEAN_NOISE_FLOOR)
+                max_diag_diff = float(np.max(np.abs(mm.noise_diag - expected_diag)))
+                assert max_diag_diff < 1e-13, f"Stale noise_diag on m={m}: diff={max_diag_diff}"
+                # Verify exact rank-1 Sherman-Morrison variance reduction vs direct full-UK Cholesky
+                if mm.tau2 > 1e-10:
+                    i_test = 0
+                    vr_r1 = mm.rank1_replicate_var_reduction(i_test, float(sig2[i_test, m]), int(n_obs[i_test]))
+                    d_old_vec = mm.noise_diag + _MEAN_GP_JITTER
+                    d_new_vec = d_old_vec.copy()
+                    d_new_vec[i_test] = max(float(sig2[i_test, m]) / (int(n_obs[i_test]) + 1), _MEAN_NOISE_FLOOR) + _MEAN_GP_JITTER
+                    K_lat = mm.tau2 * _matern52_kernel(mm.Z_train, mm.Z_train, mm.lengthscale)
+                    H = mm.H_train
+                    ridge = np.diag(np.concatenate([[1e-6], np.full(H.shape[1] - 1, 1e-3)]))
+
+                    def _uk_var_at(d_vec):
+                        Ky = K_lat + np.diag(d_vec)
+                        Kinv = np.linalg.inv(Ky)
+                        Q = Kinv - Kinv @ H @ np.linalg.inv(H.T @ Kinv @ H + ridge) @ H.T @ Kinv
+                        return float(d_vec[i_test] - (d_vec[i_test] ** 2) * Q[i_test, i_test])
+
+                    vr_direct = max(_uk_var_at(d_old_vec) - _uk_var_at(d_new_vec), 0.0)
+                    assert abs(vr_r1 - vr_direct) < 1e-12, f"rank-1 mismatch on m={m}: {vr_r1} vs {vr_direct}"
+            er_checks.append(sur.total_evals)
+        return orig_sel_er(**kwargs)
+
+    # Also force initial finalists at Stage-3 entry to include only replicated designs so step 1
+    # hits all(_is_confirmed(f) for f in finalists) right after step 0 adds an unfitted obs!
+    orig_sel_fin = opt._select_finalists
+
+    def sel_fin_replicated(tau_e, ref_point, excluded=None):
+        fins = orig_sel_fin(tau_e, ref_point, excluded=excluded)
+        rep_fins = [f for f in fins if int(opt.surrogate._n_arr[f]) >= 2]
+        if rep_fins:
+            return rep_fins
+        return [int(i) for i in np.where(opt.surrogate._n_arr >= 2)[0][:4]]
+
+    monkeypatch.setattr(opt, "_select_finalists", sel_fin_replicated)
+    monkeypatch.setattr(opt.surrogate, "fit", spy_fit)
+    monkeypatch.setattr(opt, "_certified_feasibility", fake_cert)
+    monkeypatch.setattr(
+        opt.surrogate,
+        "exceedance_counts",
+        lambda tau_e: np.zeros(len(opt.surrogate.counts), dtype=int)
+        if confirm_active["on"]
+        else StructuredHetSurrogate.exceedance_counts(opt.surrogate, tau_e),
+    )
+    monkeypatch.setattr(opt_mod, "select_next_explore_or_replicate", spy_sel_er)
+
+    res = opt.run(seed=701)
+    assert res.total_evals == 90
+    assert er_checks == [s3_start + 1], "Return-to-exploration sync check did not fire on step 1"
+    # Before returning to exploration at s3_start+1, fit(rescreen=False) must have fired
+    assert (1, False) in s3_fit_events
+    # Midpoint rescreen must still fire strictly once at step 9 (total_evals == s3_start + 9)
+    rescreen_steps = [step for step, flag in s3_fit_events if flag]
+    assert rescreen_steps == [9]
+
+    # --- Subtest B: confirmation status flips AFTER sync -> abort return-to-exploration ---
+    opt_b = SHetMOOOptimizer(prob, SHetMOOConfig(total_budget=90, stage3_frac=0.20))
+    orig_fit_b = opt_b.surrogate.fit
+    orig_cert_b = opt_b._certified_feasibility
+    orig_sel_fin_b = opt_b._select_finalists
+    sync_done = {"val": False}
+    er_called_on_flip = []
+
+    def sel_fin_rep_b(tau_e, ref_point, excluded=None):
+        fins = orig_sel_fin_b(tau_e, ref_point, excluded=excluded)
+        rep_fins = [f for f in fins if int(opt_b.surrogate._n_arr[f]) >= 2]
+        return rep_fins if rep_fins else [int(i) for i in np.where(opt_b.surrogate._n_arr >= 2)[0][:4]]
+
+    def spy_fit_b(rescreen=True):
+        if opt_b.surrogate.total_evals == s3_start + 1 and not rescreen:
+            sync_done["val"] = True
+        return orig_fit_b(rescreen=rescreen)
+
+    def flip_cert(tau_e):
+        log_p, p, emp, mu_obj = orig_cert_b(tau_e)
+        if opt_b.surrogate.total_evals == s3_start + 1:
+            n_real = opt_b.surrogate._n_arr
+            if not sync_done["val"]:
+                # Appears strongly confirmed BEFORE sync on replicated finalists
+                p = np.where(n_real >= 2, 0.995, 0.20)
+                emp = n_real >= 2
+                log_p = np.log(p)
+            else:
+                # Drops below confirmation AFTER sync -> must NOT return to exploration
+                p = np.full_like(p, 0.60)
+                emp = np.ones_like(emp, dtype=bool)
+                log_p = np.log(p)
+        return log_p, p, emp, mu_obj
+
+    def spy_er_b(**kwargs):
+        if kwargs["surrogate"].total_evals == s3_start + 1:
+            er_called_on_flip.append(True)
+        return orig_sel_er(**kwargs)
+
+    monkeypatch.setattr(opt_b, "_select_finalists", sel_fin_rep_b)
+    monkeypatch.setattr(opt_b.surrogate, "fit", spy_fit_b)
+    monkeypatch.setattr(opt_b, "_certified_feasibility", flip_cert)
+    monkeypatch.setattr(
+        opt_b.surrogate,
+        "exceedance_counts",
+        lambda tau_e: np.zeros(len(opt_b.surrogate.counts), dtype=int)
+        if opt_b.surrogate.total_evals == s3_start + 1
+        else StructuredHetSurrogate.exceedance_counts(opt_b.surrogate, tau_e),
+    )
+    monkeypatch.setattr(opt_mod, "select_next_explore_or_replicate", spy_er_b)
+
+    res_b = opt_b.run(seed=702)
+    assert res_b.total_evals == 90
+    assert sync_done["val"] is True, "Fixed-support sync before re-check did not fire"
+    assert er_called_on_flip == [], "Must abort return-to-exploration when sync flips confirmation"
+
+
+def test_or_v7_c2_select_finalists_global_tie_dedup(monkeypatch):
+    """C2 regression: _select_finalists must exclude objective-tie duplicates (tol=1e-8)
+    globally across Layer-1, Layer-2 backfill, AND low-score fallback."""
+    prob = build_synthetic_suite()["Het-RZDT1"]
+    cfg = SHetMOOConfig(total_budget=100, max_finalists=10)
+    opt = SHetMOOOptimizer(prob, cfg)
+
+    def _assert_no_obj_ties(selected_ids, mu_obj, tol=1e-8):
+        assert len(selected_ids) == len(set(selected_ids))
+        for a in range(len(selected_ids)):
+            for b in range(a + 1, len(selected_ids)):
+                fa, fb = mu_obj[selected_ids[a]], mu_obj[selected_ids[b]]
+                assert not (abs(fa[0] - fb[0]) <= tol and abs(fa[1] - fb[1]) <= tol), (
+                    f"Duplicate predicted-objective tie admitted: {selected_ids[a]} vs {selected_ids[b]} ({fa} vs {fb})"
+                )
+
+    # --- Subtest A: Layer-1 + Layer-2 backfill with heavy tie copies ---
+    # 3 Layer-1 points (3 Pareto-equivalent copies each = 9) + 3 distinct Layer-2 points (2 copies each = 6)
+    mu_a = np.array([
+        [0.0, 1.0], [0.0 + 1e-10, 1.0 - 1e-10], [0.0, 1.0],       # L1 class 0 (best rep: idx 1, n=3)
+        [0.5, 0.5], [0.5 - 1e-10, 0.5 + 1e-10], [0.5, 0.5],       # L1 class 1 (best rep: idx 4, n=4)
+        [1.0, 0.0], [1.0, 0.0], [1.0 + 1e-10, 0.0 - 1e-10],       # L1 class 2 (best rep: idx 6, n=2)
+        [0.2, 1.2], [0.2 - 1e-10, 1.2 + 1e-10],                   # L2 class 3 (best rep: idx 10, n=3)
+        [0.7, 0.7], [0.7, 0.7],                                   # L2 class 4 (best rep: idx 11, n=2)
+        [1.2, 0.2], [1.2, 0.2],                                   # L2 class 5 (best rep: idx 14, n=5)
+    ], dtype=float)
+    n_a = np.array([1, 3, 1, 1, 4, 2, 2, 1, 1, 1, 3, 2, 1, 1, 5], dtype=int)
+    p_a = np.full(len(mu_a), 0.80, dtype=float)
+    p_a[[1, 4, 6, 10, 11, 14]] = 0.88
+    emp_a = np.ones(len(mu_a), dtype=bool)
+    opt.surrogate._X_arr = np.zeros((len(mu_a), prob.dim), dtype=int)
+    opt.surrogate._n_arr = n_a
+    monkeypatch.setattr(opt, "_certified_feasibility", lambda tau_e: (np.log(p_a), p_a, emp_a, mu_a))
+
+    sel_a = opt._select_finalists(prob.tau_e, prob.hv_ref)
+    _assert_no_obj_ties(sel_a, mu_a)
+    assert set(sel_a) == {1, 4, 6, 10, 11, 14}, f"Expected exact 6 unique L1+L2 reps, got {sel_a}"
+
+    # --- Subtest B: Low-score fallback (all p_feas < 0.25) with 12 designs -> 3 tie classes ---
+    mu_b = np.array([
+        [0.1, 0.9], [0.1, 0.9], [0.1, 0.9 + 1e-10], [0.1, 0.9],
+        [0.4, 0.6], [0.4, 0.6], [0.4 + 1e-10, 0.6], [0.4, 0.6],
+        [0.8, 0.2], [0.8, 0.2], [0.8, 0.2], [0.8, 0.2],
+    ], dtype=float)
+    n_b = np.array([1, 2, 1, 1, 1, 1, 3, 1, 2, 1, 1, 1], dtype=int)
+    p_b = np.array([0.05, 0.20, 0.10, 0.08, 0.12, 0.15, 0.18, 0.09, 0.22, 0.11, 0.07, 0.06], dtype=float)
+    emp_b = np.zeros(len(mu_b), dtype=bool)
+    opt.surrogate._X_arr = np.zeros((len(mu_b), prob.dim), dtype=int)
+    opt.surrogate._n_arr = n_b
+    monkeypatch.setattr(opt, "_certified_feasibility", lambda tau_e: (np.log(p_b), p_b, emp_b, mu_b))
+
+    sel_b = opt._select_finalists(prob.tau_e, prob.hv_ref)
+    _assert_no_obj_ties(sel_b, mu_b)
+    assert sel_b == [8, 1, 6], f"Expected 3 unique fallback reps ordered by log_p_feas, got {sel_b}"
+
+    # --- Subtest C: All-identical fallback -> strictly 1 representative ---
+    mu_c = np.tile(np.array([[0.3, 0.7]]), (10, 1))
+    n_c = np.array([1, 1, 3, 1, 2, 1, 1, 1, 1, 1], dtype=int)
+    p_c = np.linspace(0.05, 0.14, 10)
+    p_c[2] = 0.19
+    opt.surrogate._X_arr = np.zeros((10, prob.dim), dtype=int)
+    opt.surrogate._n_arr = n_c
+    monkeypatch.setattr(opt, "_certified_feasibility", lambda tau_e: (np.log(p_c), p_c, np.zeros(10, dtype=bool), mu_c))
+    sel_c = opt._select_finalists(prob.tau_e, prob.hv_ref)
+    assert sel_c == [2]
+
+    # --- Subtest D: All-distinct normal set preserves all distinct designs up to max_finalists ---
+    mu_d = np.column_stack([np.linspace(0.0, 1.0, 8), np.linspace(1.0, 0.0, 8)])
+    n_d = np.full(8, 2, dtype=int)
+    p_d = np.full(8, 0.85, dtype=float)
+    opt.surrogate._X_arr = np.zeros((8, prob.dim), dtype=int)
+    opt.surrogate._n_arr = n_d
+    monkeypatch.setattr(opt, "_certified_feasibility", lambda tau_e: (np.log(p_d), p_d, np.ones(8, dtype=bool), mu_d))
+    sel_d = opt._select_finalists(prob.tau_e, prob.hv_ref)
+    assert len(sel_d) == 8 and set(sel_d) == set(range(8))
+
+
+
 
 
 

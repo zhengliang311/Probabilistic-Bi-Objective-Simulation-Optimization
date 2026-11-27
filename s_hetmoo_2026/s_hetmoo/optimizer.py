@@ -200,7 +200,10 @@ class SHetMOOOptimizer:
             valid_idx = np.where(~excl_mask)[0]
             if len(valid_idx) == 0:
                 valid_idx = np.arange(len(X_obs))
-            order = valid_idx[np.argsort(-log_p_feas[valid_idx])]
+            dedup_idx = self._dedup_objective_tie_indices(
+                valid_idx, mu_obj, log_p_feas, self.surrogate._n_arr
+            )
+            order = dedup_idx[np.argsort(-log_p_feas[dedup_idx], kind="mergesort")]
             return [int(i) for i in order[: self.cfg.max_finalists]]
 
         cand_idx = np.where(cand_mask)[0]
@@ -219,13 +222,28 @@ class SHetMOOOptimizer:
 
         selected = [int(i) for i in nd_idx]
         if len(selected) < self.cfg.max_finalists:
-            rem = [int(i) for i in cand_idx if int(i) not in set(selected)]
+            tie_tol = 1e-8
+            selected_set = set(selected)
+            sel_F = mu_obj[selected] if selected else np.empty((0, 2), dtype=float)
+            rem = []
+            for i in cand_idx:
+                ii = int(i)
+                if ii in selected_set:
+                    continue
+                if len(sel_F) > 0:
+                    f_cur = mu_obj[ii]
+                    if np.any(
+                        (np.abs(sel_F[:, 0] - f_cur[0]) <= tie_tol)
+                        & (np.abs(sel_F[:, 1] - f_cur[1]) <= tie_tol)
+                    ):
+                        continue
+                rem.append(ii)
             if rem:
                 F_rem = mu_obj[rem]
                 nd2 = pareto_nondominated_mask(F_rem)
                 extra_arr = np.asarray([rem[j] for j in np.where(nd2)[0]], dtype=int)
                 extra_arr = self._dedup_objective_tie_indices(
-                    extra_arr, mu_obj, log_p_feas, self.surrogate._n_arr
+                    extra_arr, mu_obj, log_p_feas, self.surrogate._n_arr, tol=tie_tol
                 )
                 extra = sorted([int(idx) for idx in extra_arr], key=lambda idx: -p_feas[idx])
                 selected.extend(extra[: (self.cfg.max_finalists - len(selected))])
@@ -438,6 +456,7 @@ class SHetMOOOptimizer:
             vetoed: set = set()
             finalists = self._select_finalists(self.problem.tau_e, self.problem.hv_ref, excluded=vetoed)
             mid_rescreen_step = n_stage3 // 2 if n_stage3 >= 16 else -1
+            s3_has_unfitted_obs = False
             for s3_step in range(n_stage3):
                 do_mid_rescreen = (s3_step + 1 == mid_rescreen_step)
                 if not finalists:
@@ -452,8 +471,8 @@ class SHetMOOOptimizer:
 
                 # Demand-driven early return to Stage-2 exploration:
                 # If all active finalists are already strongly verified (and Stage 2 was active),
-                # first check for any unverified frontier candidates; if none remain, spend this
-                # step exploring a new Pareto candidate rather than over-replicating certain designs!
+                # first synchronize any unfitted Stage-3 observations on fixed support before
+                # re-checking confirmation status and evaluating Stage-2 acquisition / rank-1 updates.
                 if n_stage2 > 0:
                     def _is_confirmed(idx_f: int) -> bool:
                         nf = int(n_all_cur[idx_f])
@@ -466,46 +485,54 @@ class SHetMOOOptimizer:
                         )
 
                     if all(_is_confirmed(f) for f in finalists):
-                        fresh_fin = self._select_finalists(
-                            self.problem.tau_e, self.problem.hv_ref, excluded=vetoed
-                        )
-                        unconf_new = [f for f in fresh_fin if f not in finalists and not _is_confirmed(f)]
-                        if unconf_new:
-                            finalists = fresh_fin
-                        else:
-                            # Return spare confirmation step to Stage-2 frontier exploration!
-                            X_obs = self.surrogate._X_arr
-                            mu_obs, var_mu_obs, eta_obs, var_eta_obs = self.surrogate.predict_all(X_obs)
-                            log_p_obs = self.surrogate.predict_log_chance_feasibility(
-                                mu_obs[:, 2], var_mu_obs[:, 2], eta_obs[:, 2], var_eta_obs[:, 2],
-                                tau_e=self.problem.tau_e,
-                            )
-                            p_obs = np.clip(np.exp(np.clip(log_p_obs, -60.0, 0.0)), 1e-12, 1.0 - 1e-12)
-                            self.tr_bank.update_centers_and_radii(
-                                X_unique=X_obs, mu_m=mu_obs, p_feas=p_obs,
-                                hv_improved=False, log_p_feas=log_p_obs,
-                            )
-                            x_next, is_rep, _ = select_next_explore_or_replicate(
-                                surrogate=self.surrogate,
-                                tr_bank=self.tr_bank,
-                                tau_e=self.problem.tau_e,
-                                ref_point=self.problem.hv_ref,
-                                rng=rng,
-                                allow_adaptive_replicate=self.cfg.allow_adaptive_replicate,
-                                replicate_boost=self.cfg.replicate_boost,
-                            )
-                            y_exp = self.problem.simulate(x_next, rng)
-                            self.surrogate.add_observation(x_next, y_exp)
-                            if is_rep:
-                                n_s2_rep += 1
-                            else:
-                                n_s2_new += 1
-                            # Honor unified midpoint rescreen even on return-to-exploration steps
-                            self.surrogate.fit(rescreen=do_mid_rescreen)
-                            finalists = self._select_finalists(
+                        if s3_has_unfitted_obs:
+                            self.surrogate.fit(rescreen=False)
+                            s3_has_unfitted_obs = False
+                            _, p_all, emp_all, _ = self._certified_feasibility(self.problem.tau_e)
+                            n_all_cur = self.surrogate._n_arr
+                            k_all_cur = self.surrogate.exceedance_counts(self.problem.tau_e)
+                        if all(_is_confirmed(f) for f in finalists):
+                            fresh_fin = self._select_finalists(
                                 self.problem.tau_e, self.problem.hv_ref, excluded=vetoed
                             )
-                            continue
+                            unconf_new = [f for f in fresh_fin if f not in finalists and not _is_confirmed(f)]
+                            if unconf_new:
+                                finalists = fresh_fin
+                            else:
+                                # Return spare confirmation step to Stage-2 frontier exploration!
+                                X_obs = self.surrogate._X_arr
+                                mu_obs, var_mu_obs, eta_obs, var_eta_obs = self.surrogate.predict_all(X_obs)
+                                log_p_obs = self.surrogate.predict_log_chance_feasibility(
+                                    mu_obs[:, 2], var_mu_obs[:, 2], eta_obs[:, 2], var_eta_obs[:, 2],
+                                    tau_e=self.problem.tau_e,
+                                )
+                                p_obs = np.clip(np.exp(np.clip(log_p_obs, -60.0, 0.0)), 1e-12, 1.0 - 1e-12)
+                                self.tr_bank.update_centers_and_radii(
+                                    X_unique=X_obs, mu_m=mu_obs, p_feas=p_obs,
+                                    hv_improved=False, log_p_feas=log_p_obs,
+                                )
+                                x_next, is_rep, _ = select_next_explore_or_replicate(
+                                    surrogate=self.surrogate,
+                                    tr_bank=self.tr_bank,
+                                    tau_e=self.problem.tau_e,
+                                    ref_point=self.problem.hv_ref,
+                                    rng=rng,
+                                    allow_adaptive_replicate=self.cfg.allow_adaptive_replicate,
+                                    replicate_boost=self.cfg.replicate_boost,
+                                )
+                                y_exp = self.problem.simulate(x_next, rng)
+                                self.surrogate.add_observation(x_next, y_exp)
+                                if is_rep:
+                                    n_s2_rep += 1
+                                else:
+                                    n_s2_new += 1
+                                # Honor unified midpoint rescreen even on return-to-exploration steps
+                                self.surrogate.fit(rescreen=do_mid_rescreen)
+                                s3_has_unfitted_obs = False
+                                finalists = self._select_finalists(
+                                    self.problem.tau_e, self.problem.hv_ref, excluded=vetoed
+                                )
+                                continue
 
                 X_fin = self.surrogate._X_arr[finalists]
                 n_fin = self.surrogate._n_arr[finalists]
@@ -534,6 +561,7 @@ class SHetMOOOptimizer:
                 x_pick = self.surrogate._X_arr[pick_global]
                 y = self.problem.simulate(x_pick, rng)
                 self.surrogate.add_observation(x_pick, y)
+                s3_has_unfitted_obs = True
                 n_s3_used += 1
 
                 # Immediate physical exceedance check on the sampled finalist
@@ -554,6 +582,7 @@ class SHetMOOOptimizer:
                     or len(finalists) < max(3, self.cfg.max_finalists // 3)
                 ):
                     self.surrogate.fit(rescreen=do_mid_rescreen)
+                    s3_has_unfitted_obs = False
                     _, pf2_all, emp2_all, _ = self._certified_feasibility(self.problem.tau_e)
                     n_all = self.surrogate._n_arr
                     for f in list(finalists):
