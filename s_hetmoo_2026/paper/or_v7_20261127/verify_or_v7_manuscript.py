@@ -45,6 +45,9 @@ FORBIDDEN_PATTERNS: List[Tuple[str, str]] = [
     (r"\bSK-MOO-MOCBA\b", "Unadjusted SK comparator label (use SK-EHVI-Rep)"),
     (r"\|A\|", "Colliding returned-set symbol |A| (use |\\widehat{\\mathcal{P}}|)"),
     (r"\|A\\cap", "Colliding returned-set symbol |A cap ...|"),
+    (r"confirmed[- ]homoscedasticity", "Overstated confirmed-homoscedasticity wording"),
+    (r"four homoscedastic external", "Incorrect homoscedastic label for POSLS-KG (VEPM)"),
+    (r"zero numerical fallbacks", "Imprecise exception-fallback wording for BoTorch"),
 ]
 
 

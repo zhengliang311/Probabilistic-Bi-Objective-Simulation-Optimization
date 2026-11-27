@@ -8,7 +8,7 @@
 - [符号 1-对-1 双射、公式与简称全量审计清单（55 符号 / 27 公式 / 52 简称）](Symbol_Formula_Acronym_Audit_ORv7_20261127.md)
 - [OR-v7 定稿主文（32 页，不含参考文献 29 页）](paper/or_v7_20261127/S_HetMOO_Operations_Research_Manuscript.pdf) / [电子补充材料（29 页）](paper/or_v7_20261127/S_HetMOO_Electronic_Companion.pdf)；完整 LaTeX 源码、表图依赖、Lean 4.36.0 形式化证明（[S_HetMOO_Proofs.lean](paper/or_v7_20261127/S_HetMOO_Proofs.lean)）、SymPy 符号验证（[verify_symbolic_proofs.py](paper/or_v7_20261127/verify_symbolic_proofs.py)）与带反向自测的核验脚本（[verify_or_v7_manuscript.py](paper/or_v7_20261127/verify_or_v7_manuscript.py)）位于 `paper/or_v7_20261127/`（`0` 问题通过）。
 - [Stage-0 历史回执与 SAASBO 等价性取证](cluster/or_v7_20261127/STAGE0_RECEIPTS.json) / [HPC 生产环境 52/52 pytest 回执](cluster/or_v7_20261127/HPC_PYTEST_RECEIPT.json)
-- [7,160 条零冲突归并摘要与三层成本台账](results_or_v7_20261127/merged/MERGE_SUMMARY.json) / [5,400 单跑 `hv_ratio` 与 `BoTorch` 回退深度审计](results_or_v7_20261127/merged/SINGLE_RUN_HV_AND_BOTORCH_AUDIT.json) / [60/60 图形覆盖审计](results_or_v7_20261127/merged/publication_details/figure_coverage_audit.json)（原始 `.jsonl` 留存集群，本机仅同步 247 KB 精简汇总与矢量图表）。
+- [7,160 条零冲突归并摘要与三层成本台账](results_or_v7_20261127/merged/MERGE_SUMMARY.json) / [5,400 单跑 `hv_ratio` 与 `BoTorch` 回退深度审计](results_or_v7_20261127/merged/SINGLE_RUN_HV_AND_BOTORCH_AUDIT.json) / [60/60 图形覆盖审计](results_or_v7_20261127/merged/publication_details/figure_coverage_audit.json) / [`71b49b0 → OR-v7` 四版本机器生成对照表](results_or_v7_20261127/merged/publication_details/longitudinal_comparison_71b49b0_to_or_v7.md)（原始 `.jsonl` 留存集群，本机仅同步 247 KB 精简汇总与矢量图表）。
 
 本轮完成七阶段有界定稿修订：
 1. **Stage-3 双缺陷精确修复（[s_hetmoo/optimizer.py](s_hetmoo/optimizer.py)）**：`C1` 在返回探索分支前强制执行固定支撑同步拟合与确认态复核；`C2` 在 `_select_finalists()` 引入全局 `tol=1e-8` 目标值去重并屏蔽 Layer-1 胜出者等价副本；**本机与 HPC（`t41874`）全套 `pytest` 52/52 通过**。
