@@ -36,6 +36,7 @@ from s_hetmoo.optimizer import SHetMOOConfig, SHetMOOOptimizer
 
 
 SENSITIVITY_CONFIGS: Dict[str, Dict[str, Any]] = {
+    # Canonical manifest key preserved for cross-revision alignment; displays as 17/73/10 (exact SHetMOOConfig defaults).
     "Default (r0=3, 19/69/12, g=0.72)": {},
     "Stage1 r0=2 (2 reps/anchor)": {"stage1_reps": 2},
     "Stage1 r0=4 (4 reps/anchor)": {"stage1_reps": 4},

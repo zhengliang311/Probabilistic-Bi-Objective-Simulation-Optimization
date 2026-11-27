@@ -879,66 +879,77 @@ class StructuredHetSurrogate:
         Psi_main = self.skeleton.mean_features(X)  # (m, M_main)
 
         # Step A: Inverse-variance weighted sparse screening for each output k=0,1,2
-        selected_main: List[List[int]] = []
-        active_groups_score: Dict[int, float] = {}
-
-        # Include active variance groups in subspace awareness!
-        for k in range(3):
-            vm = self.var_models[k]
-            if vm is not None and vm.shrinkage_rho > 0.1:
-                for pos, col in enumerate(vm.selected_cols):
-                    g = self.skeleton.var_feature_groups[col]
-                    active_groups_score[g] = active_groups_score.get(g, 0.0) + (
-                        2.0 if k == 2 else 0.8
-                    ) * abs(float(vm.beta[pos + 1]))
-
-        for k in range(3):
-            w_inv = n_arr.astype(float) / np.maximum(sigma2_hat[:, k], 1e-6)
-            # Clip extreme inverse-variance ratios to avoid single-point leverage collapse
-            w_med = float(np.median(w_inv))
-            w_inv = np.clip(w_inv, 0.05 * w_med, 20.0 * w_med)
-
-            if rescreen or self.mean_models[k] is None:
-                sel_k, beta_k, _, _ = _weighted_bic_forward_select(
-                    Psi_main,
-                    Y[:, k],
-                    w_inv,
-                    max_terms=self.max_mean_terms,
-                    bic_penalty_mult=1.0,
-                    ebic_gamma=0.35,
-                    ridge=1e-3,
-                )
-            else:
-                sel_k = [c for c in self.mean_models[k].selected_cols if c < Psi_main.shape[1]]
-                beta_k = self.mean_models[k].beta[: len(sel_k) + 1]
-            selected_main.append(sel_k)
-            for pos, col in enumerate(sel_k):
-                g = self.skeleton.mean_feature_groups[col]
-                mag = abs(float(beta_k[pos + 1])) if (pos + 1) < len(beta_k) else 0.5
-                active_groups_score[g] = active_groups_score.get(g, 0.0) + mag
-
-        # Determine compressed active subspace dims (cap at max_subspace_dims)
-        max_valid_dim = (
-            self.skeleton.dim
-            if self.skeleton.domain_type == "box"
-            else self.skeleton.var_features(X[:1]).shape[1]
+        # Only re-rank active_coord_dims on rescreen/init steps when (tau2, lengthscale)
+        # will also be re-optimized! Mutating active_coord_dims on rescreen=False steps
+        # applies cached (tau2, lengthscale) to a changed Z_train subspace.
+        do_subspace_update = (
+            rescreen or (self.mean_models[0] is None) or (not self.active_coord_dims)
         )
-        ranked_groups = [
-            g for g, _ in sorted(active_groups_score.items(), key=lambda kv: -kv[1]) if g < max_valid_dim
-        ]
-        if not ranked_groups:
-            ranked_groups = list(range(min(self.skeleton.dim, self.max_subspace_dims)))
-        self.active_coord_dims = ranked_groups[: self.max_subspace_dims]
+        if do_subspace_update:
+            selected_main: List[List[int]] = []
+            active_groups_score: Dict[int, float] = {}
+
+            # Include active variance groups in subspace awareness!
+            for k in range(3):
+                vm = self.var_models[k]
+                if vm is not None and vm.shrinkage_rho > 0.1:
+                    for pos, col in enumerate(vm.selected_cols):
+                        g = self.skeleton.var_feature_groups[col]
+                        active_groups_score[g] = active_groups_score.get(g, 0.0) + (
+                            2.0 if k == 2 else 0.8
+                        ) * abs(float(vm.beta[pos + 1]))
+
+            for k in range(3):
+                w_inv = n_arr.astype(float) / np.maximum(sigma2_hat[:, k], 1e-6)
+                # Clip extreme inverse-variance ratios to avoid single-point leverage collapse
+                w_med = float(np.median(w_inv))
+                w_inv = np.clip(w_inv, 0.05 * w_med, 20.0 * w_med)
+
+                if rescreen or self.mean_models[k] is None:
+                    sel_k, beta_k, _, _ = _weighted_bic_forward_select(
+                        Psi_main,
+                        Y[:, k],
+                        w_inv,
+                        max_terms=self.max_mean_terms,
+                        bic_penalty_mult=1.0,
+                        ebic_gamma=0.35,
+                        ridge=1e-3,
+                    )
+                else:
+                    sel_k = [c for c in self.mean_models[k].selected_cols if c < Psi_main.shape[1]]
+                    beta_k = self.mean_models[k].beta[: len(sel_k) + 1]
+                selected_main.append(sel_k)
+                for pos, col in enumerate(sel_k):
+                    g = self.skeleton.mean_feature_groups[col]
+                    mag = abs(float(beta_k[pos + 1])) if (pos + 1) < len(beta_k) else 0.5
+                    active_groups_score[g] = active_groups_score.get(g, 0.0) + mag
+
+            # Determine compressed active subspace dims (cap at max_subspace_dims)
+            max_valid_dim = (
+                self.skeleton.dim
+                if self.skeleton.domain_type == "box"
+                else self.skeleton.var_features(X[:1]).shape[1]
+            )
+            ranked_groups = [
+                g for g, _ in sorted(active_groups_score.items(), key=lambda kv: -kv[1]) if g < max_valid_dim
+            ]
+            if not ranked_groups:
+                ranked_groups = list(range(min(self.skeleton.dim, self.max_subspace_dims)))
+            self.active_coord_dims = ranked_groups[: self.max_subspace_dims]
         Z_train = self._extract_subspace_coords(X, self.active_coord_dims)
 
         # Build hierarchical pairwise interaction candidates among top-5 active box/profile dims
-        top_inter_dims = [g for g in self.active_coord_dims[:5] if g < self.skeleton.dim]
-        cand_pairs = [
-            (top_inter_dims[a], top_inter_dims[b])
-            for a in range(len(top_inter_dims))
-            for b in range(a + 1, len(top_inter_dims))
-        ]
-        Psi_full = self.skeleton.mean_features(X, interaction_pairs=cand_pairs) if cand_pairs else Psi_main
+        if do_subspace_update:
+            top_inter_dims = [g for g in self.active_coord_dims[:5] if g < self.skeleton.dim]
+            cand_pairs = [
+                (top_inter_dims[a], top_inter_dims[b])
+                for a in range(len(top_inter_dims))
+                for b in range(a + 1, len(top_inter_dims))
+            ]
+            Psi_full = self.skeleton.mean_features(X, interaction_pairs=cand_pairs) if cand_pairs else Psi_main
+        else:
+            cand_pairs = []
+            Psi_full = Psi_main
 
         # Step B: Fit Weighted Sparse-Trunk + Active-Subspace Matern-5/2 Residual GP for k=0,1,2
         for k in range(3):

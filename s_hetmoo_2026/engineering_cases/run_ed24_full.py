@@ -37,6 +37,7 @@ from baselines.sota_baselines import (
     HetGPCParEGOBaseline,
     MORBOcBaseline,
     SAASBOCMOOBaseline,
+    SKMOOMOCBABaseline,
     TanGPRKGScalableBaseline,
     run_r1_zero_rep_s_hetmoo,
     wrap_s_hetmoo,
@@ -113,6 +114,8 @@ def _run_one(job: Tuple[int, str, int, int]) -> Dict[str, Any]:
         res = MORBOcBaseline(prob, total_budget=budget).run(seed)
     elif method == "hetGP-cParEGO":
         res = HetGPCParEGOBaseline(prob, total_budget=budget).run(seed)
+    elif method == "SK-MOO-MOCBA":
+        res = SKMOOMOCBABaseline(prob, total_budget=budget).run(seed)
     elif method == "Tan-GPR-KG-Fixed":
         res = TanGPRKGScalableBaseline(prob, total_budget=budget).run(seed)
     else:

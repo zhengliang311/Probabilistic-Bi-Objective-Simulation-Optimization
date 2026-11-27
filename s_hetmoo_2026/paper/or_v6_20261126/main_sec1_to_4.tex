@@ -1,0 +1,298 @@
+% =============================================================================
+% 1. INTRODUCTION
+% =============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+\subsection{Background and Motivation}
+\label{sec:motivation}
+
+Operational decision problems in healthcare staffing, energy storage dispatch, supply chains, and urban transportation frequently carry substantial economic and service-quality consequences, yet involve dynamic, stochastic, and nonlinear system mechanics that preclude closed-form analytical optimization \citep{OsorioBierlaire2013,Amaran2016}. High-resolution discrete-event and physics-based stochastic simulators---such as nonstationary emergency-department queueing models \citep{GreenSoares2006,GreenKolesarWhitt2007}, battery-microgrid dispatch simulators, and microscopic traffic networks \citep{Zheng2019}---capture time-varying demand surges, nonlinear congestion, and real-time operational controls faithfully. In practice, however, each simulation replication is computationally expensive and yields only a noisy realization of system performance, while the set of feasible discrete decisions grows exponentially with the planning horizon or number of control levers. Exhaustive simulation or enumeration-based ranking-and-selection becomes computationally prohibitive when the discrete decision space spans millions to $11^{50}$ candidate plans and the simulation budget is limited to several hundred replications \citep{Nelson2010,Salemi2019}.
+
+Furthermore, operational decision makers rarely optimize a single expected performance measure in isolation. Instead, they must balance two competing expected objectives while enforcing a probabilistic reliability constraint on a third stochastic performance measure \citep{Hunter2019,WangNgHaskell2022}. In 24-hour emergency-department nurse staffing, hourly staffing levels trade daily payroll cost against expected patient waiting time while requiring the daily 90th-percentile waiting delay to stay below a clinical threshold on at least $95\%$ of operating days. In commercial battery-microgrid scheduling, 24-hour charge--discharge commands trade daily net operating expenditure against grid-related operational emissions while limiting daily peak feeder import below a transformer threshold with $95\%$ reliability. Formally, let $\Xcal=\prod_{j=1}^d\{x_{L,j},\ldots,x_{U,j}\}\subset\mathbb{Z}^d$ denote a finite discrete decision lattice, and let each independent simulation replication at decision vector $x\in\Xcal$ under random stream $\xi$ output three performance measures $(Y_1(x,\xi),Y_2(x,\xi),Y_3(x,\xi))$ with unknown means $\mu_k(x)=\E[Y_k(x,\xi)]$ and unknown, potentially design-dependent variances $\sigma_k^2(x)=\mathrm{Var}(Y_k(x,\xi))$ ($k=1,2,3$). Given a physical limit $\tau\in\R$ and risk tolerance $\alpha\in(0,1/2)$, we study the probabilistically constrained bi-objective simulation optimization (SO) problem
+\begin{equation}
+\min_{x\in\Xcal}\;\big(\mu_1(x),\,\mu_2(x)\big)
+\qquad\text{subject to}\qquad
+\Prob\big(Y_3(x,\xi)\le\tau\big)\ge 1-\alpha,
+\label{eq:problem}
+\end{equation}
+seeking a reliable approximation of the chance-feasible Pareto frontier under a tight finite optimization budget $N$.
+
+Solving~\eqref{eq:problem} over high-dimensional discrete lattices exposes three coupled statistical and computational challenges:
+\begin{enumerate}[leftmargin=1.8em,itemsep=3pt]
+\item \textbf{High-dimensional discrete search under tight simulation budgets.} Evaluating acquisition criteria exhaustively over $\Xcal$ or fitting unstructured isotropic Gaussian process (GP) surrogates in dozens of dimensions degrades severely under a few hundred noisy observations. Yet operational decision vectors often carry public structural regularity---such as coordinate sparsity, smooth diurnal periodicity across 24-hour schedules, or spatial smoothness over a facility graph---that can be encoded prior to observing any simulation output.
+\item \textbf{Decision-dependent heteroscedasticity, tail skewness, and physical clamping on the chance boundary.} Writing a stochastic constraint response in location-scale form $Y_3(x,\xi)=\mu_3(x)+\sigma_3(x)\varepsilon_3(x,\xi)$ with standardized $(1-\alpha)$-quantile $q(x)$, physical feasibility is determined by the upper-tail chance margin $c(x)=\mu_3(x)+q(x)\sigma_3(x)-\tau\le 0$. Homoscedastic surrogates that pool noise variance across designs understate $\sigma_3(x)$ in congested high-risk regimes (admitting unsafe operating plans) and overstate $\sigma_3(x)$ in quiet regimes (discarding efficient plans). Conversely, log-variance regressions trained on unreplicated residuals are vulnerable to mean-misspecification bias, convex log-scale shrinkage can induce downward aggregate variance bias, and real-time physical controls (such as inverter droop clamping) can generate zero within-design sample variation ($\mathrm{SSE}_i=0$) in small replicate groups.
+\item \textbf{Finite-budget competition between spatial frontier discovery and boundary reliability confirmation.} Replicating an observed design supplies pure-error variance information free of mean-model bias and directly checks physical exceedance risk, yet consumes evaluations that could uncover unexplored Pareto branches. Conversely, purely unreplicated search maximizes spatial coverage but can recommend large unconfirmed boundary sets, increasing operational violation risk and post-optimization auditing costs.
+\end{enumerate}
+
+\subsection{Method Overview and Contributions}
+\label{sec:contributions}
+
+Following the metamodel-based SO paradigm \citep{Ankenman2010,OsorioBierlaire2013,Salemi2019}, where each expensive simulation replication updates global predictions across the design space, we develop \SHetMOO{} (\emph{Structured Heteroscedastic Multi-Objective Optimization}), a three-stage Bayesian surrogate and sequential allocation framework for problem~\eqref{eq:problem}. Rather than maintaining intractable beliefs over every alternative in $\Xcal$ or assuming constant simulation noise, \SHetMOO{} couples structured universal-kriging GP surrogates over public coordinate, spectral, and graph-Laplacian dictionaries with sparse heteroscedastic log-variance learning, empirical standardized-residual tail calibration, explore-versus-replicate sampling, and demand-driven boundary confirmation.
+
+Our contributions span methodology, conditional analysis, and empirical operational evaluation:
+\begin{enumerate}[leftmargin=1.8em,itemsep=3pt]
+\item \textbf{Structured heteroscedastic GP modeling with post-pooling pure-error conservation.} We design a bounded split-plot leverage initialization ($r_0=3$ replications per pure-error anchor paired with unreplicated spatial scouts) together with a sparse log-variance estimator that combines empirical-Bayes moderation, low-weight neutral-scale handling of zero-variation ties, an anchor-validated singleton direction gate whose direction construction reads only singleton inputs, and an exact post-pooling Total-SSE scale adjustment that matches aggregate pure-error sums of squares across replicated designs for every shrinkage weight $\rho_k\in[0,1]$. Mean models are refreshed after every variance update with trend support, active subspace coordinates, and kernel hyperparameters strictly frozen on non-rescreen steps so posterior means, variances, leave-one-design-out (LOO) residuals, and rank-one replication scores share a synchronized noise state.
+\item \textbf{Explore-versus-replicate acquisition, demand-driven confirmation, and conditional analysis.} Stage~2 competes four discrete trust regions scored via constrained expected hypervolume improvement (EHVI) against observed boundary designs scored via exact full universal-kriging rank-one variance reduction (augmented with a confirmed-homoscedasticity damping guard to avoid late-stage over-replication under constant noise). Stage~3 dynamically refreshes tie-deduplicated active Pareto finalists, combines a one-sided binomial exceedance veto with a Cauchy--Schwarz-inspired conservative working variance and one-sided empirical safeguard, and returns spare confirmation steps to exploration once finalists are confirmed. Analytically, we clearly separate exact algebraic and conditional GP identities, fixed-design reference bounds (pure-error cumulants, constrained optimality of $r_0^\star=3$, noncentral-$\chi^2_1$ unreplicated residual bias, fixed-$n$ binomial discrimination, and conditional hypervolume loss decomposition), an auxiliary sparse Lasso concentration reference, and adaptive working heuristics.
+\item \textbf{Comprehensive synthetic diagnostics and operational case studies with full risk--quality--cost accounting.} Across a ten-problem synthetic benchmark suite spanning multiple noise regimes and an adversarial coordinate-permutation control, together with two 24-dimensional operational simulators---a literature-inspired nonstationary $M_t/G/s_t$ emergency-department nurse-staffing model and a 2024 California ISO (CAISO) data-driven battery-microgrid dispatch simulator audited on $1{,}000$ independent out-of-sample scenarios per recommended plan---we benchmark \SHetMOO{} against homoscedastic pooling, an implementable zero-replication heteroscedastic counterpart (\texttt{R1-ZeroRep}), and six high-fidelity unified-budget implementations of published multi-objective, stochastic-kriging, and heteroscedastic BO/SO methods (including multi-objective stochastic kriging with MOCBA, \texttt{SK-MOO-MOCBA}). We report feasible hypervolume, strict and tolerance violation rates, worst-run observed maxima, component ablations, sensitivity analyses, and separate optimization versus out-of-sample auditing cost accounting, transparently documenting both strengths and operating boundaries relative to unreplicated, pooled, and external comparators.
+\end{enumerate}
+
+The remainder of the paper is organized as follows. Section~\ref{sec:lit} reviews related literature on stochastic SO, heteroscedastic metamodeling, and sequential sampling policies. Section~\ref{sec:framework} formulates the chance-constrained bi-objective problem and develops the structured heteroscedastic GP belief model under fixed working parameters. Section~\ref{sec:methodology} presents the three-stage \SHetMOO{} estimation and sampling algorithm together with its conditional analytical properties. Section~\ref{sec:experiments} reports the synthetic benchmarks, component analysis, and operational case studies. Section~\ref{sec:conclusion} concludes with managerial insights and scope of applicability. Modular pseudocode (Algorithms~A.1--A.4), complete mathematical proofs, benchmark and simulator specifications, and full multi-budget tables appear in the Electronic Companion (EC).
+
+% =============================================================================
+% 2. LITERATURE REVIEW
+% =============================================================================
+\section{Literature Review}
+\label{sec:lit}
+
+We organize related research along two streams that underpin problem~\eqref{eq:problem}: (i) surrogate-based stochastic simulation optimization under multiple objectives and probabilistic constraints, and (ii) heteroscedastic GP metamodeling, explore-versus-replicate allocation, and high-dimensional discrete search. For terminological consistency throughout the paper, we use \emph{Gaussian process (GP)} modeling and note that it belongs to the same Gaussian random-field modeling family as kriging and stochastic kriging under corresponding trend and intrinsic-noise assumptions \citep{Ankenman2010}.
+
+\subsection{Surrogate-Based Stochastic Simulation Optimization and Chance Constraints}
+\label{sec:lit_so}
+
+Simulation optimization methods broadly divide into direct-search, stochastic-gradient, and metamodel-based families \citep{OsorioBierlaire2013,Amaran2016}. For discrete optimization via simulation (DOvS), adaptive neighborhood methods such as COMPASS \citep{HongNelson2006} and MO-COMPASS \citep{Li2015}, retrospective-approximation $\varepsilon$-constraint schemes \citep{Cooper2020}, and surrogate-assisted promising-area search \citep{FanHu2018} establish asymptotic convergence, while ranking-and-selection rules such as OCBA \citep{Chen2000}, MOCBA \citep{Lee2010}, and MO-SCORE \citep{Applegate2020} optimize allocation when alternatives can be enumerated. Under tight budgets of several hundred costly evaluations over vast discrete lattices, however, global metamodels are essential because every simulation response informs predictions across the decision domain \citep{OsorioBierlaire2013,Salemi2019}.
+
+Stochastic kriging \citep{Ankenman2010} established the standard GP framework for stochastic simulation by separating intrinsic simulation noise from extrinsic spatial uncertainty, first analyzing the known-parameter conditional model before addressing unknown variance estimation; subsequent extensions include Bayesian stochastic kriging \citep{Chen2019}, sequential kriging optimization \citep{Huang2006}, and quantile-based kriging optimization \citep{Picheny2013,ChenKim2016,WangNgHaskell2022}. For multi-objective stochastic simulation optimization with heterogeneous noise, \citet{RojasGonzalezJalali2020} combined stochastic kriging metamodels with EHVI infill and multi-objective OCBA \citep{Lee2010} replication, while \citet{RojasGonzalez2025} studied bi-objective ranking and selection under stochastic kriging. For large discrete domains, \citet{Salemi2019} coupled Gaussian Markov random fields (GMRFs) with complete expected improvement, distinguishing fixed-model asymptotic analysis from finite-budget empirical behavior, and \citet{Semelhago2021} accelerated GMRF inference for larger lattices. \citet{OsorioBierlaire2013} demonstrated that embedding compact problem-informed structural information inside a metamodel trust-region framework yields substantial gains over purely black-box search under tight budgets.
+
+In multi-objective Bayesian optimization (BO), surrogate-guided infill strategies extend expected improvement via random scalarizations such as ParEGO \citep{Knowles2006} or exact and Monte Carlo expected hypervolume improvement (EHVI) \citep{Emmerich2011,Feliot2017,RojasGonzalez2020}. Differentiable log-space formulations---\texttt{qNEHVI} \citep{Daulton2021} and \texttt{qLogNEHVI} \citep{Ament2023} in \texttt{BoTorch} \citep{Balandat2020}---improve numerical stability under noisy evaluations, while \citet{Zheng2019,Zheng2022} investigated bi-objective stochastic SO for urban network control. Constrained BO with noisy constraints has been studied via feasibility-weighted EI \citep{Gelbart2014}, augmented Lagrangians \citep{Gramacy2016}, noisy expected improvement \citep{Letham2019}, and scalable constrained trust-region Thompson sampling \citep[SCBO,][]{ErikssonPoloczek2021}. Most constrained BO pipelines, however, evaluate feasibility on a homoscedastic latent mean $\Prob(g(x)\le 0)$ rather than an individual-replication physical chance constraint $\Prob(Y_3(x,\xi)\le\tau)\ge 1-\alpha$, where design-dependent noise variance $\sigma_3^2(x)$ and non-Gaussian tail shape $q(x)$ directly shift the feasible set.
+
+\subsection{Heteroscedastic Metamodeling, Replication Policies, and High-Dimensional Search}
+\label{sec:lit_het}
+
+The knowledge-gradient (KG) policy \citep{Frazier2008,Frazier2009,Scott2011,WuFrazier2016} selects measurements maximizing expected one-step improvement in the best posterior mean and has been scaled to large alternative sets using parametric linear beliefs \citep{Negoescu2011} and unknown correlation structures \citep{Qu2015}. When simulation variance varies strongly across designs, homoscedastic GP and KG policies misallocate replications and distort constraint quantiles. Two-stage sequential frameworks such as TSSO \citep{Quan2013}, eTSSO \citep{Pedrielli2020}, and stochastic-kriging MOCBA algorithms \citep{RojasGonzalezJalali2020} combine stochastic kriging with OCBA/MOCBA replication, while \citet{Jalali2017} benchmarked kriging infill criteria under heterogeneous noise. \citet{Binois2018} introduced coupled latent-variance GPs (\texttt{hetGP}), and \citet{Binois2019} formalized lookahead integrated-variance acquisition to decide directly between replicating an existing design and evaluating a new point; related sequential designs for stochastic kriging were analyzed by \citet{ChenZhou2017}. Rather than claiming priority on allowing replication itself, our work addresses the distinct bottleneck that arises when nonparametric variance GPs face $20$--$50$ discrete dimensions, a physical chance constraint, bi-objective Pareto trade-offs, and fewer than one hundred replicated anchors, where small-sample variance estimates require empirical-Bayes moderation \citep{Smyth2004} and structural compression.
+
+To scale search in $20$--$50$ dimensions, modern high-dimensional BO uses local trust regions (\texttt{TuRBO}, \citealp{Eriksson2019}; constrained \texttt{SCBO}, \citealp{ErikssonPoloczek2021}; multi-objective \texttt{MORBO}, \citealp{Daulton2022}), sparse axis-aligned half-Cauchy priors (\texttt{SAASBO}, \citealp{Eriksson2021}), and discrete local-global kernels (\texttt{CASMOPOLITAN}, \citealp{Wan2021}). Parallel work in high-dimensional approximation shows that orthogonal polynomial and spectral bases with leverage sampling recover sparse functions with logarithmic dimension dependence \citep{CohenMigliorati2017,Adcock2022}, building on sparse recovery, extended BIC, and kernel concentration theory \citep{ChenChen2008,Bickel2009,Buhlmann2011,ChowdhuryGopalan2017}. Under non-Gaussian errors, finite-sample predictive quantile calibration has been studied in conformal prediction \citep{Lei2018}; while adaptive sequential sampling and LOO dependence preclude distribution-free conformal coverage guarantees in our setting, standardized empirical residual quantiles still provide a useful finite-sample tail adjustment. \SHetMOO{} integrates public structural dictionaries, post-pooling pure-error variance learning, synchronized full universal-kriging replication scoring, and demand-driven boundary confirmation into a unified finite-budget decision framework.
+
+% =============================================================================
+% 3. PROBLEM FORMULATION AND STRUCTURED HETEROSCEDASTIC GP MODELING
+% =============================================================================
+\section{Problem Formulation and Structured Heteroscedastic GP Modeling}
+\label{sec:framework}
+
+Following the two-level presentation of \citet{Ankenman2010}, this section formulates problem~\eqref{eq:problem} and establishes the conditional GP belief equations holding structural supports, kernel parameters, and noise estimates fixed; Section~\ref{sec:methodology} then develops the unknown-parameter estimation, variance learning, and sequential sampling procedures.
+
+\subsection{Problem Statement and Chance-Constraint Reformulation}
+\label{sec:problem_statement}
+
+Consider the finite discrete decision lattice $\Xcal=\prod_{j=1}^d\{x_{L,j},\ldots,x_{U,j}\}\subset\mathbb{Z}^d$. Each independent simulation replication at $x\in\Xcal$ draws random inputs $\xi$ and outputs $Y(x,\xi)=(Y_1(x,\xi),Y_2(x,\xi),Y_3(x,\xi))$ with means $\mu_k(x)=\E[Y_k(x,\xi)]$ and variances $\sigma_k^2(x)=\mathrm{Var}(Y_k(x,\xi))\ge 0$. For every stochastic channel ($\sigma_k(x)>0$), we write the location-scale representation
+\begin{equation}
+Y_k(x,\xi)=\mu_k(x)+\sigma_k(x)\,\varepsilon_k(x,\xi),
+\qquad \E[\varepsilon_k(x,\xi)]=0,\quad \mathrm{Var}(\varepsilon_k(x,\xi))=1,\quad \sigma_k(x)>0.
+\label{eq:loc_scale}
+\end{equation}
+Certain operational objectives---such as scheduled nurse payroll in our emergency-department application---are deterministic given $x$ ($\sigma_1(x)\equiv 0$); all positive-variance and log-variance analyses apply strictly to stochastic channels, while deterministic channels receive a small positive numerical floor solely for GP matrix conditioning. Outputs within the same replication may be correlated, whereas separate simulation calls use independent random streams. Let $p(x)=\Prob(Y_3(x,\xi)>\tau)$ denote the physical violation probability and $\Fcal^*=\{x\in\Xcal:p(x)\le\alpha\}$ the true chance-feasible set. A feasible design $x^*\in\Fcal^*$ is Pareto optimal for~\eqref{eq:problem} if there exists no $x\in\Fcal^*$ with $\mu_1(x)\le\mu_1(x^*)$, $\mu_2(x)\le\mu_2(x^*)$, and strict inequality in at least one objective.
+
+To accommodate both continuous queueing delays and point-mass atoms induced by physical clamping controls, define the generalized $(1-\alpha)$-quantile of the standardized constraint innovation as $q(x)\coloneqq\inf\{z\in\R:\Prob(\varepsilon_3(x,\xi)\le z)\ge 1-\alpha\}$.
+
+\begin{lemma}[Chance-constraint reformulation]
+\label{lem:chance_reform}
+For any stochastic constraint response~\eqref{eq:loc_scale} with $\sigma_3(x)>0$, $\Prob(Y_3(x,\xi)\le\tau)\ge 1-\alpha$ holds if and only if the true chance margin satisfies
+\begin{equation}
+c(x)\;\coloneqq\;\mu_3(x)+q(x)\,\sigma_3(x)-\tau\;\le\;0.
+\label{eq:chance_margin}
+\end{equation}
+Moreover, if an operational constraint metric $W(x,\xi)>0$ with physical threshold $\tau_W$ is mapped via a strictly increasing stabilizing transformation $Y_3(x,\xi)=g(W(x,\xi))$ and $\tau=g(\tau_W)$, every physical exceedance event $\{W(x,\xi)>\tau_W\}=\{Y_3(x,\xi)>\tau\}$ is preserved identically.
+\end{lemma}
+
+Under Gaussian noise, $q(x)=z_{1-\alpha}=\Phi^{-1}(1-\alpha)$ ($1.6449$ at $\alpha=0.05$). Under right-skewed or heavy-tailed operational noise, $q(x)$ can exceed $z_{1-\alpha}$ substantially (for example, $q_{0.95}=1.996$ for standardized shifted exponential noise $\mathrm{Exp}(1)-1$), so substituting $z_{1-\alpha}$ without tail adjustment can understate exceedance risk. Because both $\mu_3(x)$ and $\sigma_3(x)=\exp(\eta_3(x)/2)$ are unknown over $\Xcal$, estimating the log-variance surface $\eta_3(x)=\log\sigma_3^2(x)$ accurately is central to identifying $\Fcal^*$.
+
+\subsection{Public Structural Dictionaries and Known-Parameter Universal-Kriging Belief}
+\label{sec:uk_belief}
+
+To scale GP metamodeling to high-dimensional discrete lattices without unobservable oracle knowledge, \SHetMOO{} constructs public orthonormal feature dictionaries solely from the known domain specification $\Xcal$:
+\begin{itemize}[leftmargin=1.6em,itemsep=2pt]
+\item \textbf{Coordinate polynomial dictionary ($\text{box}$):} Discrete Gram--Schmidt orthonormal polynomials $\{P_{j,1},P_{j,2},P_{j,3}\}$ on each integer grid $\{x_{L,j},\ldots,x_{U,j}\}$, forming a zero-mean variance basis $\psi_v(x)\in\R^{2d}$ (degrees $1$--$2$) and a cubic mean basis $\psi_\mu(x)\in\R^{3d}$.
+\item \textbf{Temporal spectral dictionary ($\text{profile}$):} For ordered diurnal schedules ($d=24$ or $30$), orthonormal discrete cosine transform (DCT-II) harmonics concatenated with linear coordinate features, capturing smooth diurnal variation alongside localized hourly spikes.
+\item \textbf{Graph-Laplacian dictionary ($\text{graph}$):} For networked facilities with public adjacency matrix $A_G$, low-frequency eigenvectors of the combinatorial graph Laplacian paired with linear coordinate features.
+\end{itemize}
+Because these dictionaries depend solely on the public domain geometry, they never use observed responses; an adversarial coordinate-permutation control in Section~\ref{sec:experiments} directly evaluates performance when the domain structure is scrambled.
+
+Suppose the simulation archive contains $m$ distinct visited designs $\{x_i\}_{i=1}^m$ with replication counts $n_i\ge 1$, sample means $\bar{Y}_{k,i}=n_i^{-1}\sum_{\ell=1}^{n_i}Y_{k,i,\ell}$, and within-design sums of squared deviations $\mathrm{SSE}_{k,i}=\sum_{\ell=1}^{n_i}(Y_{k,i,\ell}-\bar{Y}_{k,i})^2$. Holding fixed a trend matrix $H_k\in\R^{m\times p_k}$ (intercept plus selected dictionary features and hierarchical pairwise interactions), an active compressed subspace projection $z(x)\in\R^{d_{\mathrm{sub}}}$ ($d_{\mathrm{sub}}\le 8$), kernel parameters, and a diagonal working noise matrix $D_k=\mathrm{diag}(d_{k,1},\ldots,d_{k,m})$ with $d_{k,i}=\max(\hat\sigma_k^2(x_i)/n_i,d_{\min})$ (plus a small numerical nugget), \SHetMOO{} models each output channel $k\in\{1,2,3\}$ via a Bayesian universal-kriging working model:
+\begin{equation}
+\bar{Y}_k \;=\; H_k\beta_k + f_k + e_k,
+\qquad
+\beta_k\sim\mathcal{N}(0,\Lambda_k^{-1}),\quad
+f_k\sim\mathcal{N}(0,K_{f,k}),\quad
+e_k\sim\mathcal{N}(0,D_k),
+\label{eq:uk_model}
+\end{equation}
+with independent prior components, Mat\'ern-5/2 covariance $K_{f,k}$ on the active subspace, and positive-definite ridge precision $\Lambda_k$.
+
+\begin{lemma}[Known-parameter full universal-kriging posterior]
+\label{lem:uk_posterior}
+Holding $H_k$, $K_{f,k}$, $\Lambda_k$, and $D_k$ fixed, let $K_k=K_{f,k}+D_k$, $A_k=H_k^\top K_k^{-1}H_k+\Lambda_k$, and define the full universal-kriging precision matrix
+\begin{equation}
+Q_k \;=\; K_k^{-1}-K_k^{-1}H_k A_k^{-1}H_k^\top K_k^{-1}.
+\label{eq:uk_precision}
+\end{equation}
+Under~\eqref{eq:uk_model}, conditional on $\bar{Y}_k$, the posterior distribution of the latent mean $\mu_k(x)=h_k(x)^\top\beta_k+f_k(x)$ at any $x\in\Xcal$ is Gaussian, $\mu_k(x)\mid\bar{Y}_k\sim\mathcal{N}(\hat\mu_k(x),\hat v_{\mu,k}(x))$, with
+\begin{align}
+\hat\mu_k(x) &= h_k(x)^\top\hat\beta_k + k_{f,k}(x)^\top K_k^{-1}(\bar{Y}_k-H_k\hat\beta_k),
+\qquad \hat\beta_k = A_k^{-1}H_k^\top K_k^{-1}\bar{Y}_k, \label{eq:uk_mean}\\
+\hat v_{\mu,k}(x) &= k_{f,k}(x,x) - k_{f,k}(x)^\top K_k^{-1}k_{f,k}(x) + r_k(x)^\top A_k^{-1}r_k(x), \label{eq:uk_var}
+\end{align}
+where $r_k(x)=h_k(x)-H_k^\top K_k^{-1}k_{f,k}(x)$. Moreover, the marginal predictive precision of $\bar{Y}_k$ equals $Q_k$.
+\end{lemma}
+
+Unlike plug-in trend residuals that treat $\hat\beta_k$ as deterministic,~\eqref{eq:uk_precision}--\eqref{eq:uk_var} propagates both trend-coefficient uncertainty and spatial residual-process uncertainty simultaneously.
+
+\subsection{Factorized Working Posterior and Quadrature Feasibility Approximation}
+\label{sec:dual_pfeas}
+
+Under~\eqref{eq:chance_margin}, uncertainty about whether $x\in\Fcal^*$ reflects both mean uncertainty and log-variance uncertainty. Although physical simulation outputs $(Y_1,Y_2,Y_3)$ within a replication may be correlated, \SHetMOO{} adopts a tractable \emph{factorized working posterior} across channels and between $\mu_3(x)\sim\mathcal{N}(\hat\mu_3(x),\hat v_{\mu,3}(x))$ and $\eta_3(x)\sim\mathcal{N}(\hat\eta_3(x),\hat v_{\eta,3}(x))$. Under this conditional independence working approximation and a plug-in tail quantile $\hat q_{1-\alpha}$, integrating over $\eta_3(x)$ via 7-point Gauss--Hermite numerical quadrature yields the working feasibility probability
+\begin{equation}
+\widehat{P}_{\mathrm{feas}}(x)
+\;=\; \sum_{g=1}^{7} \omega_g^{\mathrm{GH}}\,
+\Phi\!\left(\frac{\tau-\hat\mu_3(x)-\hat q_{1-\alpha}\exp\!\big(\tfrac{1}{2}(\hat\eta_3(x)+\sqrt{2\hat v_{\eta,3}(x)}\,\zeta_g^{\mathrm{GH}})\big)}{\sqrt{\hat v_{\mu,3}(x)}}\right),
+\label{eq:gh_pfeas}
+\end{equation}
+evaluated in log-space via log-sum-exp to prevent numerical underflow far from the feasible region.
+
+% =============================================================================
+% 4. THE S-HETMOO METHODOLOGY AND CONDITIONAL ANALYSIS
+% =============================================================================
+\section{The S-HetMOO Sampling Algorithm and Conditional Analysis}
+\label{sec:methodology}
+
+\SHetMOO{} partitions the total optimization budget $N$ into three coupled sampling stages: Stage~1 constructs a bounded split-plot structural leverage design ($N_1$ evaluations); Stage~2 runs synchronized sequential explore-versus-replicate search ($N_2$ evaluations); and Stage~3 conducts closed-loop demand-driven confirmation over active Pareto finalists (up to $N_3$ evaluations, returning spare steps to exploration). Complete modular pseudocode and fixed constants appear in EC Appendix~A (Algorithms~A.1--A.4 and Table~A.1); full proofs appear in EC Appendix~B.
+
+\subsection{Stage 1: Bounded Split-Plot Leverage Initialization}
+\label{sec:stage1}
+
+Learning heteroscedasticity free of mean-model bias requires replicated anchors ($\mathcal{R}=\{i:n_i\ge 2\}$), whereas discovering the Pareto frontier in high dimensions requires broad spatial coverage ($\mathcal{S}=\{i:n_i=1\}$). Stage~1 selects $m_0=m_{\mathrm{pe}}+m_{\mathrm{sc}}$ distinct designs greedily from an integer Latin hypercube pool by maximizing the ridge leverage score $\ell_t(x)=\psi_v(x)^\top(H_{v,t}^\top H_{v,t}+\lambda_0 I)^{-1}\psi_v(x)$ with $\lambda_0=0.25$ \citep{CohenMigliorati2017}. The first $m_{\mathrm{pe}}$ core anchors (bounded to preserve Stage-2 exploration capacity at larger $N$; see EC Table~A.1) receive $r_0=3$ independent replications, while the remaining $m_{\mathrm{sc}}$ spatial scouts receive $1$ replication.
+
+Lemma~\ref{lem:pe_cumulant} and Proposition~\ref{prop:r0_opt} formalize the variance-efficiency rationale for $r_0=3$ under a fixed-design Gaussian pure-error reference model.
+
+\begin{lemma}[Fixed-count Gaussian pure-error log-variance cumulants]
+\label{lem:pe_cumulant}
+At a prespecified design $x$ with $r\ge 2$ independent Gaussian replications ($\sigma^2(x)>0$), $\nu=r-1$, $S^2=\mathrm{SSE}/\nu$, and $c_r=\psi(\nu/2)-\log(\nu/2)$, the bias-corrected log-variance target $w=\log S^2-c_r$ satisfies $\xi\coloneqq w-\log\sigma^2(x)\perp\bar{Y}$, $\E[\xi]=0$, $\mathrm{Var}(\xi)=\psi_1(\nu/2)$, and $\log\E[e^{\lambda\xi}]\le\frac{1}{2}\lambda^2\psi_1(\nu/4)$ for all $|\lambda|\le\nu/4$. Thus $\xi$ is sub-exponential with parameters $(\tau_\nu^2,b_\nu)=(2\psi_1(\nu/4),4/\nu)$ free of $\mu(x)$.
+\end{lemma}
+
+\begin{proposition}[Constrained replication-efficiency trade-off and $r_0^\star=3$]
+\label{prop:r0_opt}
+Under a Stage-1 pure-error budget $N_{\mathrm{pe}}=m_{\mathrm{pe}} r$ with $r\ge 2$ fixed Gaussian replications per anchor, the variance of the average pure-error log-variance target equals $\phi(r)/N_{\mathrm{pe}}$, where $\phi(r)=r\,\psi_1((r-1)/2)$ decreases strictly for $r>1$ and satisfies
+\[
+\phi(2)=\pi^2\approx 9.870,\qquad \phi(3)=\frac{\pi^2}{2}\approx 4.935,\qquad \phi(4)=2\pi^2-16\approx 3.739,\qquad \lim_{r\to\infty}\phi(r)=2.
+\]
+Increasing from $r=2$ to $r=3$ halves the per-evaluation log-variance noise factor; because $\phi(r)$ is strictly decreasing, $r=3$ is not unconstrained optimal, but whenever spatial coverage requires at least $m_{\min}$ distinct anchors with $3m_{\min}\le N_{\mathrm{pe}}<4m_{\min}$, $r_0^\star=3$ uniquely minimizes $\phi(r)/N_{\mathrm{pe}}$ over feasible integers $r\ge 2$.
+\end{proposition}
+
+\subsection{Heteroscedastic Log-Variance Learning and Post-Pooling Total-SSE Conservation}
+\label{sec:var_learning}
+
+Estimating $\eta_k(x)=\log\sigma_k^2(x)$ on stochastic channels under limited replication faces four hazards: (i) mean-misspecification contamination of unreplicated squared residuals, (ii) small-sample zero-variation ties ($\mathrm{SSE}_i=0$) under physical clamping, (iii) variance-selection overfitting under homoscedastic noise, and (iv) downward aggregate variance distortion from log-scale convex shrinkage. Lemma~\ref{lem:noncentral} quantifies the first hazard.
+
+\begin{lemma}[Mean-misspecification bias of unreplicated residual targets]
+\label{lem:noncentral}
+Given an independent mean predictor $\hat\mu(x)$ and a Gaussian observation $Y(x)\sim\mathcal{N}(\mu(x),\sigma^2(x))$, let $e=Y(x)-\hat\mu(x)$ and $\theta=(\mu(x)-\hat\mu(x))^2/\sigma^2(x)$. Then $e^2/\sigma^2(x)\sim\chi^2_1(\theta)$ and, with $c_{\mathrm{res}}=\psi(1/2)+\log 2$,
+\[
+\E[\log e^2-c_{\mathrm{res}}]-\log\sigma^2(x)=b(\theta)=\sum_{j=1}^\infty e^{-\theta/2}\frac{(\theta/2)^j}{j!}\sum_{m=0}^{j-1}\frac{2}{2m+1}>0\qquad (\forall\,\theta>0),
+\]
+with $b(\theta)=\theta+O(\theta^2)$ as $\theta\downarrow 0$.
+\end{lemma}
+
+Algorithm~A.2 addresses these four hazards in a unified estimation pipeline:
+\begin{enumerate}[leftmargin=1.8em,itemsep=2pt]
+\item \textbf{Moderated pure-error targets and neutral-scale tie handling on $\mathcal{R}$.} On replicated anchors with positive within-design variation ($\mathrm{SSE}_{k,i}>0$), we apply quiet-scale empirical-Bayes moderation \citep{Smyth2004} using a lower empirical quantile prior $s_{0,k}^2$ and inverse-trigamma precision weights $\omega_{k,i}=\psi_1(\tilde\nu_i/2)^{-1}$. When physical droop clamping yields zero within-design variation ($\mathrm{SSE}_{k,i}=0$), rather than imputing an artificial downward variance cliff, we assign those ties a low-weight neutral geometric scale ($\log s_{\mathrm{geom},k}^2$ at reduced weight $0.15\,\omega_{k,i}$) in the shape regression while retaining every replicated anchor identically in the post-pooling Total-SSE adjustment below.
+\item \textbf{Singleton-isolated direction construction and anchor validation gate.} To incorporate spatial variance information from singletons $\mathcal{S}$ while reducing direct reuse of anchor responses, \SHetMOO{} constructs an auxiliary direction $(\widehat{S}_{v,k}^{\mathcal{S}},\hat\gamma_k^{\mathcal{S}})$ using a subroutine that reads \emph{only} singleton coordinates and responses $\{(x_j,Y_j):j\in\mathcal{S}\}$. This direction is projected onto $\mathcal{R}$ and screened via a 1-df one-sided weighted regression; synchronized full-UK LOO singleton residuals (further filtered by an anchor calibration check) are fused into the variance regression only when this anchor gate passes.
+\item \textbf{Weighted sparse eBIC screening and multiplicity-guarded shrinkage.} Because pure-error anchors carry much larger precision weights than fused singletons, we screen up to six variance basis columns via weighted forward-backward extended BIC \citep{ChenChen2008} using Kish's effective sample size $n_{\mathrm{eff}}=(\sum_i\omega_i)^2/\sum_i\omega_i^2$ \citep{Kish1965} as a finite-sample weighting rule, fit a Bayesian weighted ridge posterior $(\hat\gamma_k,\Sigma_{\gamma,k})$, and compute a shrinkage weight $\rho_k\in[0,1]$ governed by a LOO-MSE check and a Bonferroni-adjusted $F$-gate with a finite-sample residual mean-square floor ($0.70$).
+\item \textbf{Exact post-pooling Total-SSE scale adjustment.} Let $\tilde\eta_k(x)=(1-\rho_k)\log\hat\sigma_{\mathrm{pool},k}^2+\rho_k\hat\eta_{\mathrm{het},k}(x)$ denote the log-scale convex blend. Calibrating before log-scale shrinkage incurs strictly downward aggregate variance distortion whenever $0<\rho_k<1$ and $\hat\eta_{\mathrm{het},k}$ is nonconstant. On any stochastic channel with $\sum_{i\in\mathcal{R}}\mathrm{SSE}_{k,i}>0$, \SHetMOO{} therefore applies a single post-pooling shift $\delta_{\mathrm{post},k}$ across all replicated anchors in $\mathcal{R}$:
+\begin{equation}
+\delta_{\mathrm{post},k}=\log\!\left(\frac{\sum_{i\in\mathcal{R}}\mathrm{SSE}_{k,i}}{\sum_{i\in\mathcal{R}}\nu_i\exp(\tilde\eta_k(x_i))}\right),
+\qquad
+\hat\eta_k(x)=\tilde\eta_k(x)+\delta_{\mathrm{post},k}.
+\label{eq:post_sse}
+\end{equation}
+\end{enumerate}
+
+Proposition~\ref{prop:post_sse_split} records the exact algebraic post-pooling identity and the fixed-design reference null property of the singleton-to-anchor projection, while Theorem~\ref{thm:sparse_var} provides an auxiliary high-dimensional concentration reference for sparse log-variance regression.
+
+\begin{proposition}[Post-pooling Total-SSE identity and fixed-design $\mathcal{S}\to\mathcal{R}$ reference property]
+\label{prop:post_sse_split}
+Consider fixed disjoint design sets $\mathcal{R}$ (with prespecified counts $n_i\ge 2$, $\nu_i=n_i-1$) and $\mathcal{S}$ ($n_j=1$) under independent simulation streams.
+\begin{enumerate}[label=(\roman*),leftmargin=1.8em,itemsep=1pt]
+\item \textbf{Sample-level post-pooling Total-SSE identity:} Suppose $\sum_{i\in\mathcal{R}}\mathrm{SSE}_i>0$, responses at each $i\in\mathcal{R}$ are i.i.d.\ with finite variance $\sigma^2(x_i)>0$ (allowing skewness, heavy tails, or clamping atoms), and numerical clipping of $\tilde\eta(x)+\delta_{\mathrm{post}}$ is inactive on $\mathcal{R}$. Then for any relative log-variance predictor $\hat\eta_{\mathrm{het}}(x)$ and any shrinkage weight $\rho\in[0,1]$, $\hat\sigma_{\mathrm{final}}^2(x)=\exp(\tilde\eta(x)+\delta_{\mathrm{post}})$ in~\eqref{eq:post_sse} satisfies algebraically
+\[
+\sum_{i\in\mathcal{R}}\nu_i\hat\sigma_{\mathrm{final}}^2(x_i)=\sum_{i\in\mathcal{R}}\mathrm{SSE}_i,
+\qquad\text{with}\qquad
+\E\!\left[\sum_{i\in\mathcal{R}}\mathrm{SSE}_i\right]=\sum_{i\in\mathcal{R}}\nu_i\sigma^2(x_i).
+\]
+In contrast, applying Total-SSE scaling prior to log-scale shrinkage satisfies $\sum_{i\in\mathcal{R}}\nu_i(\hat\sigma_{\mathrm{pool}}^2)^{1-\rho}v_i^\rho<\sum_{i\in\mathcal{R}}\mathrm{SSE}_i$ strictly by H\"older's/Jensen's inequality whenever $0<\rho<1$ and $v_i$ is nonconstant.
+\item \textbf{Fixed-design $\mathcal{S}\to\mathcal{R}$ null reference:} Under homoscedastic Gaussian noise $\sigma^2(x_i)\equiv\sigma_0^2$ on $\mathcal{R}$ and arbitrary mean $\mu(x)$, because $(\widehat{S}_v^{\mathcal{S}},\hat\gamma^{\mathcal{S}})$ depends solely on $\mathcal{S}$, conditional on $\mathcal{S}$ the weighted regression slope of unmoderated pure-error targets $\{w_i\}_{i\in\mathcal{R}}$ on $\hat z_i=\psi_{v,\widehat{S}_v^{\mathcal{S}}}(x_i)^\top\hat\gamma_{1:}^{\mathcal{S}}$ has zero expectation regardless of mean-model misspecification on $\mathcal{S}$.
+\end{enumerate}
+\end{proposition}
+
+\begin{theorem}[Auxiliary fixed-anchor sparse log-variance concentration (Lasso reference)]
+\label{thm:sparse_var}
+Under the fixed-count Gaussian anchor model $w=H\gamma+\xi$ of Lemma~\ref{lem:pe_cumulant} with uniformly bounded dictionary $\sup_{x\in\Xcal}\|h(x)\|_\infty\le B$, $s$-sparse true parameter $\gamma$ supported on $S$, and restricted eigenvalue constant $\kappa>0$ on the cone $\|\Delta_{S^c}\|_1\le 3\|\Delta_S\|_1$, the auxiliary Lasso estimator $\hat\gamma^{\mathrm{Lasso}}\in\arg\min_{g\in\R^p}\{\frac{1}{2m}\|w-Hg\|_2^2+\lambda\|g\|_1\}$ with $\lambda=2B(\tau_\nu\sqrt{2t_\delta/m}+2b_\nu t_\delta/m)$ and $t_\delta=\log(2p/\delta)$ satisfies, with probability at least $1-\delta$,
+\[
+\|\hat\gamma^{\mathrm{Lasso}}-\gamma\|_2\le\frac{3\lambda\sqrt{s}}{\kappa^2},
+\qquad
+\sup_{x\in\Xcal}\big|h(x)^\top(\hat\gamma^{\mathrm{Lasso}}-\gamma)\big|\le\frac{12B\lambda s}{\kappa^2}.
+\]
+\end{theorem}
+
+Theorem~\ref{thm:sparse_var} serves as an auxiliary structural reference showing why logarithmic dimension dependence is attainable under sparse public dictionaries; it does not directly cover the implemented weighted eBIC plus Bayesian ridge selector (Algorithm~A.2), whose finite-budget behavior is evaluated empirically in Section~\ref{sec:experiments}.
+
+\subsection{Empirical Residual Tail Calibration and Conservative Working Safeguard}
+\label{sec:tail_safeguard}
+
+To accommodate right-skewed constraint errors without inflating Gaussian margins unnecessarily, \SHetMOO{} performs \emph{empirical standardized-residual tail calibration}: from centered, studentized full-UK LOO constraint residuals $\{z_i\}$ on low-epistemic single-evaluation designs, it tests empirical right-tail asymmetry (skewness and upper-to-lower quantile spread) and, when triggered, smoothly shrinks $\hat q_{1-\alpha}$ between $z_{1-\alpha}$ and the empirical $(1-\alpha)$ residual quantile (capped at $z_{1-\alpha}+0.38$). Because sequential sampling, LOO residual dependence, and thresholding violate exchangeability, this rule is an empirical finite-sample tail adjustment rather than a distribution-free conformal guarantee \citep{Lei2018}.
+
+Near the chance boundary, even a globally accurate surrogate can locally underestimate risk at a congested design. At every replicated design ($n_i\ge 3$), \SHetMOO{} layers a \emph{Cauchy--Schwarz-inspired conservative working variance and one-sided empirical correction} atop the universal-kriging posterior: with weight $w_i=n_i/(n_i+4)$ and moderated within-design sample variance $\tilde s_{3,i}^2=(\mathrm{SSE}_{3,i}+4\hat\sigma_{3,\mathrm{surr}}^2(x_i))/(n_i+3)$, it sets
+\begin{align}
+\mu_{3,i}^{\mathrm{hyb}}&=\max\!\big(\hat\mu_3(x_i),\,(1-w_i)\hat\mu_3(x_i)+w_i\bar{Y}_{3,i}\big), \label{eq:hyb_mu}\\
+\sigma_{3,i}^{2,\mathrm{hyb}}&=\max\!\big(\hat\sigma_{3,\mathrm{surr}}^2(x_i),\,(1-w_i)\hat\sigma_{3,\mathrm{surr}}^2(x_i)+w_i\tilde s_{3,i}^2\big), \label{eq:hyb_sig}\\
+v_{\mu,3,i}^{\mathrm{hyb}}&=(1-w_i)\hat v_{\mu,3}(x_i)+w_i\,\tilde s_{3,i}^2/n_i. \label{eq:hyb_var}
+\end{align}
+Because $\hat\mu_3(x_i)$ already conditions on $\bar{Y}_{3,i}$, allowing lucky calm-day draws to pull $\mu_{3,i}^{\mathrm{hyb}}$ below $\hat\mu_3(x_i)$ or assuming independence between $(\hat\mu_3(x_i),\bar{Y}_{3,i})$ would double-count optimistic noise and understate variance. Equations~\eqref{eq:hyb_mu}--\eqref{eq:hyb_var} avoid that optimistic bias by construction (and substitute working variance estimates into the linear reference bound of Proposition~\ref{prop:safeguard_veto}(ii)).
+
+\begin{proposition}[Chance-margin error, linear Cauchy--Schwarz reference bound, and fixed-$n$ binomial veto]
+\label{prop:safeguard_veto}
+\leavevmode
+\begin{enumerate}[label=(\roman*),leftmargin=1.8em,itemsep=1pt]
+\item \textbf{Margin sensitivity:} For any stochastic constraint point with $\sigma_3(x)>0$, $\hat c(x)=\hat\mu_3(x)+\hat q\exp(\hat\eta_3(x)/2)-\tau$ satisfies
+\[
+|\hat c(x)-c(x)|\le|\hat\mu_3(x)-\mu_3(x)|+|\hat q|\sigma_3(x)\!\left(e^{|\hat\eta_3(x)-\eta_3(x)|/2}-1\right)+\sigma_3(x)|\hat q-q|.
+\]
+\item \textbf{Linear Cauchy--Schwarz reference bound and pointwise monotonicity:} For any fixed weight $w_i\in[0,1]$ and arbitrarily correlated errors $\hat\mu_3(x_i)-\mu_3(x_i)$ and $\bar{Y}_{3,i}-\mu_3(x_i)$ with true variances $v_{\mu,3,i}$ and $\sigma_3^2(x_i)/n_i$, the linear blend obeys $\mathrm{Var}((1-w_i)\hat\mu_3(x_i)+w_i\bar{Y}_{3,i}-\mu_3(x_i))\le (1-w_i)v_{\mu,3,i}+w_i\sigma_3^2(x_i)/n_i$. Moreover,~\eqref{eq:hyb_mu}--\eqref{eq:hyb_sig} satisfy $\mu_{3,i}^{\mathrm{hyb}}\ge\hat\mu_3(x_i)$ and $\sigma_{3,i}^{2,\mathrm{hyb}}\ge\hat\sigma_{3,\mathrm{surr}}^2(x_i)$ pointwise.
+\item \textbf{Fixed-$n$ binomial veto discrimination:} For a fixed design $x$ with $n$ i.i.d.\ replications yielding $K\sim\mathrm{Bin}(n,p(x))$ exceedances of $\tau$, let $G_{\mathrm{bin}}(K;n)=\mathbb{I}(\Prob(\mathrm{Bin}(n,\alpha)\ge K)\ge\gamma_{\mathrm{bin}})$ with $G_{\mathrm{bin}}(0;n)=1$. Every feasible design ($p(x)\le\alpha$) passes with probability at least $1-\gamma_{\mathrm{bin}}$, whereas any infeasible design with $p(x)\ge p_1>k^\star(n)/n$ passes with probability at most $\exp(-n\,D_{\mathrm{KL}}(k^\star(n)/n\|p_1))$.
+\end{enumerate}
+\end{proposition}
+
+\subsection{Synchronized Explore-versus-Replicate Search, Demand-Driven Confirmation, and Conditional Analysis}
+\label{sec:stage23}
+
+At each Stage-2 iteration, \SHetMOO{} maintains four discrete trust regions ($B=4$: two objective scalarization regions, one balanced hypervolume region, and one max-min diversity region preserving disconnected fronts) and scores candidate new designs via analytical 2D box-decomposition constrained EHVI under the factorized working posterior, $\alpha_{\mathrm{cEHVI}}(x)=\mathrm{EHVI}(x)\cdot\widehat{P}_{\mathrm{feas}}(x)$ \citep{Emmerich2011}. Directly competing against spatial exploration, observed boundary designs $x_i$ are scored using the exact conditional full-UK rank-one variance reduction from one additional replication, enabling adaptive explore-versus-replicate decisions \citep{Binois2019}. When homoscedasticity is confirmed ($\rho_3\le 0.1$ across $|\mathcal{R}|\ge 20$ pure-error anchors), the local log-variance reduction weight drops to zero and the replication score is damped ($0.35\times$) so Stage~2 avoids late-stage over-replication under constant noise.
+
+\begin{proposition}[Conditional full universal-kriging LOO and rank-one replication identities]
+\label{prop:uk_rank1}
+Under the fixed-parameter universal-kriging model~\eqref{eq:uk_model} with precision matrix $Q_k$ in~\eqref{eq:uk_precision}:
+\begin{enumerate}[label=(\roman*),leftmargin=1.8em,itemsep=1pt]
+\item The exact leave-one-design-out residual and predictive observation variance are $e_{-i,k}=(Q_k\bar{Y}_k)_i/(Q_k)_{ii}$ and $s_{-i,k}^2=1/(Q_k)_{ii}$, and the posterior covariance of the full latent vector $H_k\beta_k+f_k$ at observed designs is $V_k=D_k-D_k Q_k D_k$.
+\item Holding support, kernel, ridge precision, and per-response variance estimate $\hat\sigma_k^2(x_i)$ fixed, adding one replication at $x_i$ perturbs its diagonal noise entry by $\delta_{k,i}=\max(\hat\sigma_k^2(x_i)/(n_i+1),d_{\min})-\max(\hat\sigma_k^2(x_i)/n_i,d_{\min})\le 0$ and reduces its full latent posterior variance in $O(1)$ arithmetic by
+\begin{equation}
+(V_k)_{ii}-(V_k^{\mathrm{new}})_{ii}=\frac{-\delta_{k,i}\big(1-d_{k,i}(Q_k)_{ii}\big)^2}{1+\delta_{k,i}(Q_k)_{ii}}\ge 0.
+\label{eq:rank1_varred}
+\end{equation}
+\end{enumerate}
+\end{proposition}
+
+Crucially, after every new observation enters the archive, \SHetMOO{} executes a \emph{three-pass synchronized refit} (Algorithm~A.3): it updates mean models first so LOO residuals align with the full archive length, updates log-variance models second, and immediately performs a fast fixed-support, fixed-subspace, fixed-hyperparameter GLS and Cholesky refresh of all three mean models against the newly updated variance field. On non-rescreen iterations, trend columns, active subspace coordinates, and kernel hyperparameters $(\tau^2,\ell)$ remain strictly frozen while the diagonal noise matrix $D_k$, the universal-kriging posteriors, the LOO tail residuals, and both endpoints of~\eqref{eq:rank1_varred} always share the exact same variance state.
+
+In Stage~3 (up to $N_3=\mathrm{round}(0.10 N)$ evaluations), \SHetMOO{} executes a closed-loop, demand-driven screening loop over up to $q_{\max}=12$ active non-dominated finalists (Algorithm~A.4), deduplicating exact predicted-objective ties ($\|\hat\mu_{1:2}(x_i)-\hat\mu_{1:2}(x_j)\|_\infty\le 10^{-8}$) by retaining the single best-certified representative per equivalence class so that inactive-coordinate copies under a compressed active subspace never inflate finalist or recommendation set sizes. Finalists are prioritized by an OCBA-inspired boundary signal-to-noise score weighted toward under-replicated designs, vetoed upon failing the binomial survival gate ($p_{\mathrm{bin}}<0.30$), and refreshed every four steps. A single full feature rescreen triggers unconditionally at the Stage-3 midpoint $\lfloor N_3/2\rfloor$ (whenever $N_3\ge 16$, including steps redirected to exploration), while subsequent refits hold mean feature columns, active subspace coordinates, and kernel hyperparameters fixed. Whenever all active finalists satisfy high-confidence screening criteria and no unscreened frontier candidates remain, Stage~3 returns the spare evaluation step to Stage-2 exploration. At termination, replicated designs passing the empirical gate and $\widehat{P}_{\mathrm{hyb}}(x_i)\ge\gamma_{\mathrm{term}}$ ($0.72$) are admitted; when at least one replicated design is admitted, singletons ($n_i=1$) require a tighter score ($\min(\gamma_{\mathrm{term}}+0.13,0.85)$); if no design passes admission, a deterministic fallback selects the empirically cleanest design (or minimizes $\text{emp\_rate}-10^{-3}\log\widehat{P}_{\mathrm{hyb}}$ when all designs show exceedances). Admitted non-dominated designs are deduplicated across exact predicted-objective ties before recommendation.
+
+Theorem~\ref{thm:hv_loss} links estimation error, boundary conservatism, and spatial coverage directly to terminal feasible hypervolume.
+
+\begin{theorem}[Conditional feasible-hypervolume loss decomposition]
+\label{thm:hv_loss}
+Let $V\subset\Xcal$ be the visited design set, and suppose $|\hat c(x)-c(x)|\le\epsilon_c$ and $|\hat\mu_k(x)-\mu_k(x)|\le\epsilon_k$ ($k=1,2$) uniformly on $V$. For any buffer $a\ge\epsilon_c$, let $I=\{x\in\Xcal:c(x)\le-(a+\epsilon_c)\}$ and $B=I\cap V$. If the admitted set $D$ satisfies $B\subseteq D\subseteq\{x\in V:\hat c(x)\le -a\}$ and the returned front $A\subseteq D$ has selection gap $\delta_{\mathrm{sel}}=\widehat{\HV}(D)-\widehat{\HV}(A)\ge 0$ inside bounded box $[L_1,R_1]\times[L_2,R_2]$, then every returned design is truly feasible ($A\subseteq\Fcal^*$) and
+\[
+\HV(\Fcal^*)-\HV(A)\le\underbrace{[\HV(\Fcal^*)-\HV(I)]}_{\text{boundary buffer gap}}+\underbrace{[\HV(I)-\HV(B)]}_{\text{interior discovery gap}}+\delta_{\mathrm{sel}}+2\big\{(R_2-L_2)\epsilon_1+(R_1-L_1)\epsilon_2\big\}.
+\]
+\end{theorem}
+
+\begin{remark}[Scope of analytical results under adaptive execution]
+\label{rem:scope}
+Our theoretical statements play three distinct roles. First, Proposition~\ref{prop:post_sse_split}(i) (when $\sum_{i\in\mathcal{R}}\mathrm{SSE}_i>0$ and clipping is inactive), Lemma~\ref{lem:uk_posterior} and Proposition~\ref{prop:uk_rank1} (holding support, active subspace, kernel, ridge, and variance estimates fixed), and the pointwise monotonicity in~\eqref{eq:hyb_mu}--\eqref{eq:hyb_sig} are exact conditional or algebraic identities. Second, Lemma~\ref{lem:pe_cumulant}, Proposition~\ref{prop:r0_opt}, Proposition~\ref{prop:post_sse_split}(ii), Proposition~\ref{prop:safeguard_veto}(ii)--(iii), and Theorem~\ref{thm:hv_loss} are reference properties established under fixed designs, fixed counts, or fixed linear weights, while Theorem~\ref{thm:sparse_var} is an auxiliary Lasso reference for sparse log-variance regression. Third, full sequential execution combines empirical-Bayes moderation, adaptive sampling counts, plug-in working variances, factorized posterior quadrature, and empirical residual tail adjustment; accordingly, finite-budget frontier quality and physical reliability are assessed empirically under a unified protocol in Section~\ref{sec:experiments} (see EC Section~B.5).
+\end{remark}

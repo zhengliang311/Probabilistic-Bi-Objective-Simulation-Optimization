@@ -27,7 +27,7 @@ def read_completed_records(root):
     receipt = json.loads((root / "MERGE_SUMMARY.json").read_text(encoding="utf-8"))
     exp_cnt = receipt.get("expected_count")
     if (receipt.get("status") != "complete" or receipt.get("unresolved") != 0
-            or exp_cnt not in (6320, 6440) or receipt.get("actual_count") != exp_cnt):
+            or exp_cnt not in (6320, 6440, 7160) or receipt.get("actual_count") != exp_cnt):
         raise ValueError(f"A complete corrected merge is required (got {exp_cnt})")
     by_type = {}
     for task_type, filename in FILES.items():

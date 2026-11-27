@@ -4,7 +4,7 @@ Candidate Secondary Operations Research Engineering Case Study:
 
 Classic OR service-operations domain (non-stationary M_t / G / s_t queue with random
 daily arrival surge factor):
-  - Decision vector x in {2, 3, ..., 12}^24 : discrete staffing level in each hour h = 0..23
+  - Decision vector x in {4, 5, ..., 14}^24 : discrete staffing level in each hour h = 0..23
     (|X| = 11^24 ~ 9.8e24, ordered cyclic 24-hour profile -> natural spectral/DCT prior!).
   - Stochasticity:
       (1) Random daily surge multiplier xi_day ~ LogNormal(mean=1.0, sigma_log=0.16)
@@ -189,9 +189,9 @@ if __name__ == "__main__":
     prob = EDStaffing24Problem()
     rng = np.random.default_rng(0)
     # Compare 3 realistic shift plans: tight (lean), balanced diurnal, generous
-    x_lean = np.clip(np.rint(_DIURNAL_BASE_RATE * 0.36 * 0.95), 2, 12).astype(int)
-    x_bal = np.clip(np.rint(_DIURNAL_BASE_RATE * 0.36 * 1.15), 2, 12).astype(int)
-    x_gen = np.clip(np.rint(_DIURNAL_BASE_RATE * 0.36 * 1.35), 2, 12).astype(int)
+    x_lean = np.clip(np.rint(_DIURNAL_BASE_RATE * 0.36 * 0.95), 4, 14).astype(int)
+    x_bal = np.clip(np.rint(_DIURNAL_BASE_RATE * 0.36 * 1.15), 4, 14).astype(int)
+    x_gen = np.clip(np.rint(_DIURNAL_BASE_RATE * 0.36 * 1.35), 4, 14).astype(int)
     t0 = time.perf_counter()
     for lbl, x in [("Lean", x_lean), ("Balanced", x_bal), ("Generous", x_gen)]:
         ys = np.array([prob.simulate(x, rng) for _ in range(100)])

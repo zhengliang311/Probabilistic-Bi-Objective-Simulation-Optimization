@@ -25,6 +25,7 @@ from phase0_tan_errata.problems import compute_hv_2d, compute_igd, pareto_nondom
 
 Z_095 = float(norm.ppf(0.95))              # 1.6448536269514722
 EXP1_Q095 = float(-np.log(0.05) - 1.0)     # 1.995732273553991  (standardized Exp(1)-1)
+_SPECTRAL_REF_CACHE: Dict[Tuple[str, int], Tuple[np.ndarray, np.ndarray, float]] = {}
 
 
 @dataclass
@@ -334,32 +335,67 @@ class HetDiscreteMOOProblem:
             return X_pf, F_pf, compute_hv_2d(F_pf, self.hv_ref)
 
         if self.name in ("HD-Spectral-30", "HD-Spectral-30-Permuted"):
-            # Synthesize rich candidate pool directly in DCT-II mode space (c0, c1, c2, c3, c5, c6)
-            # and inverse-DCT back to discrete integer profiles {0..10}^30!
-            from scipy.fft import idct
-            rng = np.random.default_rng(20261119)
-            n_cand = 12000
-            C = np.zeros((n_cand, self.dim), dtype=float)
-            C[:, 0] = rng.normal(0.0, 0.05, size=n_cand) * np.sqrt(self.dim)
-            C[:, 1] = rng.uniform(-0.62, 0.55, size=n_cand) * np.sqrt(self.dim / 2.0)
-            C[:, 2] = rng.normal(0.05, 0.12, size=n_cand) * np.sqrt(self.dim / 2.0)
-            C[:, 3] = rng.uniform(-0.55, 0.05, size=n_cand) * np.sqrt(self.dim / 2.0)
-            C[:, 5] = rng.uniform(-0.35, 0.35, size=n_cand) * np.sqrt(self.dim / 2.0)
-            C[:, 6] = rng.uniform(-0.55, 0.05, size=n_cand) * np.sqrt(self.dim / 2.0)
-            U_lat = np.clip(idct(C, type=2, norm="ortho", axis=1) + 0.5, 0.0, 1.0)
-            X_lat = np.clip(np.rint(U_lat * 10.0).astype(int), 0, 10)
+            # Tight high-density deterministic reference front:
+            # 150,000 wide DCT-II draws + 14 rounds of exact +/-1 coordinate-ascent Pareto
+            # polishing (module-cached so repeated calls are instant and identical between
+            # ordered and permuted variants).
+            cache_key = ("HD-Spectral-30", self.dim)
+            if cache_key not in _SPECTRAL_REF_CACHE:
+                from scipy.fft import idct
+                rng = np.random.default_rng(20261126)
+                n_cand = 150000
+                C = np.zeros((n_cand, self.dim), dtype=float)
+                C[:, 0] = rng.normal(0.0, 0.08, size=n_cand) * np.sqrt(self.dim)
+                C[:, 1] = rng.uniform(-0.80, 0.70, size=n_cand) * np.sqrt(self.dim / 2.0)
+                C[:, 2] = rng.uniform(-0.15, 0.30, size=n_cand) * np.sqrt(self.dim / 2.0)
+                C[:, 3] = rng.uniform(-0.75, 0.05, size=n_cand) * np.sqrt(self.dim / 2.0)
+                C[:, 5] = rng.uniform(-0.45, 0.65, size=n_cand) * np.sqrt(self.dim / 2.0)
+                C[:, 6] = rng.uniform(-0.75, 0.05, size=n_cand) * np.sqrt(self.dim / 2.0)
+                U_lat = np.clip(idct(C, type=2, norm="ortho", axis=1) + 0.5, 0.0, 1.0)
+                X_lat = np.unique(np.clip(np.rint(U_lat * 10.0).astype(int), 0, 10), axis=0)
+                # Evaluate in unpermuted latent coordinates
+                orig_perm = self.perm_idx
+                self.perm_idx = None
+                try:
+                    feas = self.is_truly_feasible(X_lat)
+                    X_f, F_f = X_lat[feas], self.true_means(X_lat[feas])[:, :2]
+                    nd = pareto_nondominated_mask(F_f)
+                    X_pf_lat, F_pf_lat = X_f[nd], F_f[nd]
+                    for _ in range(14):
+                        ord_i = np.argsort(F_pf_lat[:, 0])
+                        X_s = X_pf_lat[ord_i]
+                        if len(X_s) > 250:
+                            pick = np.unique(np.rint(np.linspace(0, len(X_s) - 1, 250)).astype(int))
+                            seeds = X_s[pick]
+                        else:
+                            seeds = X_s
+                        nbrs = [X_pf_lat]
+                        for j in range(self.dim):
+                            xp = seeds.copy()
+                            xp[:, j] = np.minimum(xp[:, j] + 1, 10)
+                            nbrs.append(xp)
+                            xm = seeds.copy()
+                            xm[:, j] = np.maximum(xm[:, j] - 1, 0)
+                            nbrs.append(xm)
+                        X_all = np.unique(np.vstack(nbrs), axis=0)
+                        f_all = self.is_truly_feasible(X_all)
+                        X_f, F_f = X_all[f_all], self.true_means(X_all[f_all])[:, :2]
+                        nd = pareto_nondominated_mask(F_f)
+                        X_pf_lat, F_pf_lat = X_f[nd], F_f[nd]
+                    order = np.argsort(F_pf_lat[:, 0])
+                    X_pf_lat, F_pf_lat = X_pf_lat[order], F_pf_lat[order]
+                    hv_lat = compute_hv_2d(F_pf_lat, self.hv_ref)
+                finally:
+                    self.perm_idx = orig_perm
+                _SPECTRAL_REF_CACHE[cache_key] = (X_pf_lat, F_pf_lat, hv_lat)
+
+            X_pf_lat, F_pf_lat, hv_lat = _SPECTRAL_REF_CACHE[cache_key]
             if self.perm_idx is not None:
                 inv_perm = np.argsort(self.perm_idx)
-                X = X_lat[:, inv_perm]
+                X_pf = X_pf_lat[:, inv_perm].copy()
             else:
-                X = X_lat
-            X = np.unique(X, axis=0)
-            feas = self.is_truly_feasible(X)
-            X_f, F_f = X[feas], self.true_means(X[feas])[:, :2]
-            nd = pareto_nondominated_mask(F_f)
-            order = np.argsort(F_f[nd, 0])
-            X_pf, F_pf = X_f[nd][order], F_f[nd][order]
-            return X_pf, F_pf, compute_hv_2d(F_pf, self.hv_ref)
+                X_pf = X_pf_lat.copy()
+            return X_pf, F_pf_lat.copy(), float(hv_lat)
 
         raise ValueError(f"Reference front not implemented for {self.name}")
 

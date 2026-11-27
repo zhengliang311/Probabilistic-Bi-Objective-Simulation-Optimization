@@ -1,4 +1,20 @@
-# 最新入口：OR-v5 均值-方差状态同步修复、490 超细并行重算与理论/写作全面校准（2026-11-26）
+# 最新入口：OR-v6 全面严谨性升级、六大高保真已发表基线、7,160 全量零复用重算与定稿（2026-11-27）
+
+基于深度基线与基准审计（分支 `codex/shetmoo-stage3-20261124`，基线 `8410fd2`），完整保留 `OR-v4`/`OR-v5` 及全部历史目录只读不动。
+
+- [基线保真度、测试问题与根因深度审计](Deep_Audit_Baselines_Benchmarks_and_RootCause_20261126.md)
+- [OR-v6 全面严谨性升级与前后对照可追溯报告](OR_v6_Revision_Report_20261127.md)
+- [OR-v6 最新主文（30 页）](paper/or_v6_20261126/S_HetMOO_Operations_Research_Manuscript.pdf) / [电子补充材料（31 页）](paper/or_v6_20261126/S_HetMOO_Electronic_Companion.pdf)；完整 LaTeX 源码、表图依赖与核验脚本位于 `paper/or_v6_20261126/`（`verify_or_v6_manuscript.py` 通过，`0` 问题）。
+- [7,160 条零复用零冲突归并摘要](results_or_v6_20261126/merged/MERGE_SUMMARY.json) / [100% 图形覆盖审计](results_or_v6_20261126/merged/publication_details/figure_coverage_audit.json)（原始 `.jsonl` 留存集群，本机仅同步轻量汇总与发表级图表）。
+- [OR-v6 冻结清单与 1,403 超细并行分片管线](cluster/or_v6_20261126/)
+
+本轮落实“**档位 1：全量高保真严谨性大修**”：将全部 6 个已发表外部基线升级至文献级高保真实现（100% 逐步原生 `BoTorch-qLogNEHVI`、真局部重启 `MORBO-c`、Binois et al. 2018/2019 联合 MLE + `checkHom` + Woodbury 前瞻 `hetGP-cParEGO`、新增最直接 OR 近邻基线 `SK-MOO-MOCBA` [Ankenman 2010 + Lee 2010 + Rojas-Gonzalez et al. 2020]、Pyro NUTS `SAASBO-cMOO` 并修复其 GPyTorch 内存泄漏、完整进化前沿搜索 `POSLS-KG (Fixed)`）；修复 `S-HetMOO` 3 项纯逻辑缺陷与 `HD-Spectral-30` 严格置乱不变参考前沿（`trueHV = 1.46359`，0 例 `>100%` 伪影）；**HPC 生产环境 `pytest` 50/50 通过**（`t40372`）。
+
+**1,403/1,403 分片（7,000 全新运行 + 160 派生 = 7,160 条记录，0 复用，12,215,000 次物理仿真评价，0 故障）**跨 `node001..node007` 与 `gpu2` 全部完结，`gpu2`（`t41857`）精确归并（`0` 损坏/`0` 冲突，`60/60` 图形单元 100% 20 种子新鲜覆盖）。在外部基线整体大幅变强的公平擂台上，`S-HetMOO` 表现同步跃升：合成 10 题 $N=800$ 均值 HV **93.60%**（居全部 7 个外部及同方差基线第一，领先 `Pooled` `+5.00 pp`、Holm **8/9** 胜 0 败）、CVR **1.13%**（全场 9 方法最低，低 `2.6×–9.5×`）、全部消融同时提升 HV 与 CVR；`ED-Staff-24` $N=800$ 严格 HV 跃升至 **0.5707**（击败全部 6 个外部基线、领先 `Pooled` `+20.2%` 且略超 `R1-ZeroRep`）；`Microgrid-BESS-24` $N=800$ 严格 HV 达 **0.01237**（超过全部 6 个外部基线与 `GaussPlugin` **两倍以上**，且 OOS 审计成本较 `R1-ZeroRep` 降低 `57.0%`），同时如实披露 `R1-ZeroRep` 合成平滑面优势、`ED N=500` 单种子异常与微电网下垂钳位边界条件。
+
+---
+
+# 历史入口：OR-v5 均值-方差状态同步修复、490 超细并行重算与理论/写作全面校准（2026-11-26）
 
 基于 `71b49b0` 独立审阅（分支 `codex/shetmoo-stage3-20261124`），完整保留 `b168265`、`7cf4bf9`、`71b49b0` 及其历史目录不动。
 

@@ -496,12 +496,13 @@ def select_next_explore_or_replicate(
                 dv_mu3 = surrogate.mean_models[2].rank1_replicate_var_reduction(
                     train_idx=int(i), sigma2_i=float(sig2_obs[i, 2]), n_i=int(n_obs[i])
                 )
-                v_mu3_old = float(var_mu_obs[i, 2])
-                v_mu3_new = max(v_mu3_old - dv_mu3, 1e-10)
-                frac_mu_red = (v_mu3_old - v_mu3_new) / max(v_mu3_old, 1e-10)
+                v_mu3_old = float(max(var_mu_obs[i, 2], 1e-10))
+                frac_mu_red = float(np.clip(dv_mu3 / v_mu3_old, 0.0, 0.99))
 
                 # Pure-error log-variance epistemic reduction when replicating:
-                # n=1 -> n=2 unlocks a brand-new pure-error observation; n>=2 shrinks trigamma!
+                # Active while heteroscedasticity is detected (rho_3 > 0.1) or pure-error
+                # coverage is still building (< 20 replicated designs); attenuated once a
+                # homoscedastic null is confirmed across >= 20 pure-error anchors!
                 if n_obs[i] == 1:
                     frac_eta_red = 0.35
                 else:
@@ -509,11 +510,20 @@ def select_next_explore_or_replicate(
                     v_w_new = float(polygamma(1, 0.5 * n_obs[i]))
                     frac_eta_red = max((v_w_old - v_w_new) / max(v_w_old, 1e-6), 0.0) * 0.5
 
-                # Boundary uncertainty (binary entropy of P_feas, peaks at P_feas=0.5)
+                rho3_act = (
+                    float(surrogate.var_models[2].shrinkage_rho)
+                    if surrogate.var_models[2] is not None
+                    else 0.0
+                )
+                n_rep_designs = int(np.sum(n_obs >= 2))
+                hom_confirmed = (rho3_act <= 0.1) and (n_rep_designs >= 20)
+                eta_w = 0.0 if hom_confirmed else 0.35
+                info_gain = min((1.0 - eta_w) * frac_mu_red + eta_w * frac_eta_red, 0.90)
                 ent_i = float(_binary_entropy(p_feas_obs[i])) / np.log(2.0)  # in [0, 1]
-                # Expected decision-value gain = stake * boundary_uncertainty * info_reduction
-                info_gain = min(0.65 * frac_mu_red + 0.35 * frac_eta_red, 0.9)
-                cand_hv_gain[pos] = replicate_boost * decision_stake * ent_i * info_gain
+                # Under confirmed homoscedasticity (rho_3 <= 0.1 across >=20 pure-error anchors),
+                # avoid late-stage over-replication driven by static marginal HV vs small EHVI.
+                rep_mult = (0.35 * replicate_boost) if hom_confirmed else replicate_boost
+                cand_hv_gain[pos] = rep_mult * decision_stake * ent_i * info_gain
 
             top_pos = int(np.argmax(cand_hv_gain))
             if cand_hv_gain[top_pos] > 0:

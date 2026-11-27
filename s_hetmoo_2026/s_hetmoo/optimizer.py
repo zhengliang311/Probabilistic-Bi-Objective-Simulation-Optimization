@@ -207,6 +207,9 @@ class SHetMOOOptimizer:
         F_cand = mu_obj[cand_idx]
         nd_mask = pareto_nondominated_mask(F_cand)
         nd_idx = cand_idx[nd_mask]
+        nd_idx = self._dedup_objective_tie_indices(
+            nd_idx, mu_obj, log_p_feas, self.surrogate._n_arr
+        )
 
         if len(nd_idx) > self.cfg.max_finalists:
             order = np.argsort(mu_obj[nd_idx, 0])
@@ -220,10 +223,60 @@ class SHetMOOOptimizer:
             if rem:
                 F_rem = mu_obj[rem]
                 nd2 = pareto_nondominated_mask(F_rem)
-                extra = [rem[j] for j in np.where(nd2)[0]]
-                extra.sort(key=lambda idx: -p_feas[idx])
+                extra_arr = np.asarray([rem[j] for j in np.where(nd2)[0]], dtype=int)
+                extra_arr = self._dedup_objective_tie_indices(
+                    extra_arr, mu_obj, log_p_feas, self.surrogate._n_arr
+                )
+                extra = sorted([int(idx) for idx in extra_arr], key=lambda idx: -p_feas[idx])
                 selected.extend(extra[: (self.cfg.max_finalists - len(selected))])
         return selected
+
+    @staticmethod
+    def _dedup_objective_tie_indices(
+        indices: np.ndarray,
+        mu_obj: np.ndarray,
+        log_p_feas: np.ndarray,
+        n_obs: np.ndarray,
+        tol: float = 1e-8,
+    ) -> np.ndarray:
+        """Keep strictly one representative per exact predicted-objective tie equivalence class.
+
+        Under compressed active-subspace surrogates, distinct designs sharing identical
+        active coordinates yield bit-identical predicted (mu1, mu2). Retaining all ties
+        inflates |A| arbitrarily (up to 400+ designs on a 15-point front). Among exact
+        ties within `tol`, keep the single design with strongest in-sample certification
+        (replicated first, then highest log_p_feas, then highest n_obs).
+        """
+        idx_arr = np.asarray(indices, dtype=int)
+        if len(idx_arr) <= 1:
+            return idx_arr
+        # Sort by certification quality descending so the best representative claims its tie class first
+        rank_keys = sorted(
+            range(len(idx_arr)),
+            key=lambda pos: (
+                int(n_obs[idx_arr[pos]] >= 2),
+                float(log_p_feas[idx_arr[pos]]),
+                int(n_obs[idx_arr[pos]]),
+                -int(idx_arr[pos]),
+            ),
+            reverse=True,
+        )
+        kept: List[int] = []
+        kept_F: List[np.ndarray] = []
+        for pos in rank_keys:
+            gid = int(idx_arr[pos])
+            f_cur = mu_obj[gid]
+            is_tie = False
+            for f_prev in kept_F:
+                if abs(float(f_cur[0] - f_prev[0])) <= tol and abs(float(f_cur[1] - f_prev[1])) <= tol:
+                    is_tie = True
+                    break
+            if not is_tie:
+                kept.append(gid)
+                kept_F.append(f_cur)
+        kept_arr = np.asarray(kept, dtype=int)
+        order = np.argsort(mu_obj[kept_arr, 0])
+        return kept_arr[order]
 
     def _recommend_final_front(self, tau_e: float) -> np.ndarray:
         """Extract final non-dominated Pareto set passing hybrid empirical-surrogate certification."""
@@ -254,13 +307,13 @@ class SHetMOOOptimizer:
                 best_safe = int(np.argmin(emp_rate - 1e-3 * log_p_feas))
             return X_obs[best_safe : best_safe + 1].copy()
 
-        X_adm = X_obs[admit]
-        F_adm = mu_obj[admit]
+        adm_idx = np.where(admit)[0]
+        F_adm = mu_obj[adm_idx]
         nd = pareto_nondominated_mask(F_adm)
-        X_pf = X_adm[nd]
-        F_pf = F_adm[nd]
-        order = np.argsort(F_pf[:, 0])
-        return X_pf[order].copy()
+        pf_idx = self._dedup_objective_tie_indices(
+            adm_idx[nd], mu_obj, log_p_feas, n_obs
+        )
+        return X_obs[pf_idx].copy()
 
     def run(self, seed: int, initial_designs: Optional[np.ndarray] = None) -> SHetMOOResult:
         t_wall0 = time.perf_counter()

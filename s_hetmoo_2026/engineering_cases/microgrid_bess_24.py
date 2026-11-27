@@ -151,7 +151,7 @@ def simulate_microgrid_day(
     for h in range(24):
         cmd = float(p_cmd[h])
         raw_net = load_mw[h] - solar_mw[h]
-        # Autonomous inverter peak-shaving droop (0.50 MW headroom above 3.10 MW threshold,
+        # Autonomous inverter peak-shaving droop (up to 0.90 MW headroom above 3.10 MW threshold,
         # strictly clamped to physical inverter rating [-1.50, +1.50] MW)
         if raw_net + cmd > 3.10:
             droop_need = min(raw_net + cmd - 3.10, 0.90)

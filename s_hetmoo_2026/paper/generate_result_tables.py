@@ -31,12 +31,12 @@ PROBLEMS = [
 SYNTHETIC_METHODS = [
     "S-HetMOO", "Pooled-S-MOO", "R1-ZeroRep-S-HetMOO",
     "BoTorch-qLogNEHVI", "SAASBO-cMOO", "MORBO-c",
-    "hetGP-cParEGO", "Tan-GPR-KG-Fixed",
+    "hetGP-cParEGO", "SK-MOO-MOCBA", "Tan-GPR-KG-Fixed",
 ]
 ENGINEERING_METHODS = [
     "S-HetMOO", "Pooled-S-MOO", "GaussPlugin-S-HetMOO", "R1-ZeroRep-S-HetMOO",
     "SAASBO-cMOO", "BoTorch-qLogNEHVI", "hetGP-cParEGO",
-    "Tan-GPR-KG-Fixed", "MORBO-c",
+    "SK-MOO-MOCBA", "Tan-GPR-KG-Fixed", "MORBO-c",
 ]
 LABELS = {
     "S-HetMOO": "S-HetMOO",
@@ -46,6 +46,7 @@ LABELS = {
     "SAASBO-cMOO": "SAASBO-cMOO",
     "MORBO-c": "MORBO-c",
     "hetGP-cParEGO": "hetGP-cParEGO",
+    "SK-MOO-MOCBA": "SK-MOO-MOCBA",
     "Tan-GPR-KG-Fixed": "POSLS-KG (Fixed)",
     "GaussPlugin-S-HetMOO": "GaussPlugin",
 }
@@ -56,6 +57,7 @@ SHORT_COL_HDR = {
     "SAASBO-cMOO": "SAASBO",
     "MORBO-c": "MORBO-c",
     "hetGP-cParEGO": "hetGP",
+    "SK-MOO-MOCBA": "SK-MOCBA",
     "Tan-GPR-KG-Fixed": "POSLS-KG",
     "GaussPlugin-S-HetMOO": "GaussPlug",
 }
@@ -147,22 +149,30 @@ def table(caption, label, columns, headers, rows, *, long=False, note="", font=r
 
 
 def main_synthetic(summary):
+    has_sk = (PROBLEMS[0], "800", "SK-MOO-MOCBA") in summary
+    cols = ["S-HetMOO", "Pooled-S-MOO", "R1-ZeroRep-S-HetMOO", "BoTorch-qLogNEHVI", "SAASBO-cMOO", "hetGP-cParEGO"]
+    hdrs = ["S-HetMOO", "Pooled", "R1-ZeroRep", "BoTorch", "SAASBO", "hetGP"]
+    if has_sk:
+        cols.append("SK-MOO-MOCBA")
+        hdrs.append("SK-MOCBA")
+    cols.append("Tan-GPR-KG-Fixed")
+    hdrs.append("POSLS-KG")
     rows = []
     for p in PROBLEMS:
         cells = [rf"{problem_label(p)} (\texttt{{{p}}})"]
-        for m in ("S-HetMOO", "Pooled-S-MOO", "R1-ZeroRep-S-HetMOO", "BoTorch-qLogNEHVI", "SAASBO-cMOO", "hetGP-cParEGO", "Tan-GPR-KG-Fixed"):
+        for m in cols:
             r = summary[(p, "800", m)]
             cells.append(rf"{number(r['hv_ratio_mean'], 1, 100)} ({number(r['cvr_mean'], 1, 100)})")
         rows.append(cells)
-    headers = [r"Benchmark & S-HetMOO & Pooled & R1-ZeroRep & BoTorch & SAASBO & hetGP & POSLS-KG \\"]
+    headers = ["Benchmark & " + " & ".join(hdrs) + r" \\"]
     return table(
         "Mean feasible hypervolume ratio (\\%) and infeasible recommendation rate CVR (\\%, in parentheses) across all ten synthetic benchmarks at $N=800$ (20 paired macroreplications).",
         "tab:main_synthetic",
-        "lrrrrrrr",
+        ("@{}l" + "r" * len(cols) + "@{}") if has_sk else ("l" + "r" * len(cols)),
         headers,
         rows,
         font=r"\scriptsize",
-        tabcolsep="2.3pt",
+        tabcolsep="1.1pt" if has_sk else "2.3pt",
         note=r"MORBO-c and complete mean $\pm$ SD, IGD, margin violation, $\log\sigma_3^2$ RMSE, and $N\in\{300,500\}$ tables are reported in Electronic Companion Appendix~C.",
     )
 
@@ -233,10 +243,11 @@ def main_engineering(engineering):
 def ec_synthetic(summary, details):
     legend = "; ".join(f"P{i+1}: {p}" for i, p in enumerate(PROBLEMS)) + "."
     blocks = [r"\noindent " + legend + "\n"]
+    methods_present = [m for m in SYNTHETIC_METHODS if (PROBLEMS[0], "800", m) in summary]
     for budget in (300, 500, 800):
         rows = []
         for problem in PROBLEMS:
-            for method in SYNTHETIC_METHODS:
+            for method in methods_present:
                 key = (problem, str(budget), method)
                 r, d = summary[key], details[key]
                 rows.append([
@@ -275,7 +286,7 @@ def ec_comparisons(root: Path):
     index = index_rows(tests, ("problem", "budget", "vs_method"))
     blocks = []
     for budget in (300, 500, 800):
-        others = SYNTHETIC_METHODS[1:]
+        others = [m for m in SYNTHETIC_METHODS[1:] if (PROBLEMS[0], str(budget), m) in index]
         rows = [[problem_label(p)] + [pair_cell(index[(p, str(budget), m)], 100, 2) for m in others] for p in PROBLEMS]
         blocks.append(table(
             f"Paired feasible-HV differences (S-HetMOO minus comparator, percentage points) and Holm-adjusted Wilcoxon $p$-values at $N={budget}$.",
@@ -285,7 +296,7 @@ def ec_comparisons(root: Path):
             rows,
             long=True,
             font=r"\scriptsize",
-            tabcolsep="2.8pt",
+            tabcolsep="2.2pt" if len(others) >= 8 else "2.8pt",
         ))
     for task, name, directory, stem, _, digits in CASES:
         tests = json.loads((root / directory / (stem + "_wilcoxon_holm.json")).read_text())
@@ -436,7 +447,7 @@ def main():
     receipt = json.loads((root / "MERGE_SUMMARY.json").read_text(encoding="utf-8"))
     exp_cnt = receipt.get("expected_count")
     if (receipt.get("status") != "complete" or receipt.get("unresolved") != 0
-            or exp_cnt not in (6320, 6440) or receipt.get("actual_count") != exp_cnt):
+            or exp_cnt not in (6320, 6440, 7160) or receipt.get("actual_count") != exp_cnt):
         raise ValueError(f"A complete corrected merge is required (got {exp_cnt})")
     details = root / "publication_details"
     p4 = index_rows(read_csv(root / "results_phase4_20seeds/phase4_summary.csv"), ("problem", "budget", "method"))

@@ -56,12 +56,17 @@ def synthetic_averages(rows):
 
 def existing_test_counts(tests):
     result = []
-    for method, subset, excluded in (
+    present_methods = {r["vs_method"] for r in tests}
+    families = [
         (POOLED, "nine_heteroscedastic", {"Homo-Null-20"}),
         ("BoTorch-qLogNEHVI", "eight_unscrambled_heteroscedastic", {"Homo-Null-20", "HD-Spectral-30-Permuted"}),
         ("SAASBO-cMOO", "all_ten", set()),
         (R1, "all_ten", set()),
-    ):
+    ]
+    for extra_m in ("SK-MOO-MOCBA", "hetGP-cParEGO", "MORBO-c", "Tan-GPR-KG-Fixed"):
+        if extra_m in present_methods:
+            families.append((extra_m, "all_ten", set()))
+    for method, subset, excluded in families:
         rows = sorted((r for r in tests if r["budget"] == 800 and r["vs_method"] == method
                        and r["problem"] not in excluded), key=lambda r: r["problem"])
         wins = [r for r in rows if r["holm_p"] < .05 and r["hv_diff_mean"] > 0]
@@ -153,9 +158,10 @@ def main():
     args = parser.parse_args()
     root = args.results_root
     receipt = json.loads((root / "MERGE_SUMMARY.json").read_text(encoding="utf-8"))
-    if (receipt.get("status") != "complete" or receipt.get("expected_count") != 6440
-            or receipt.get("actual_count") != 6440 or receipt.get("unresolved") != 0):
-        raise ValueError("A complete corrected 6,440-record merge is required")
+    exp_cnt = receipt.get("expected_count")
+    if (receipt.get("status") != "complete" or exp_cnt not in (6320, 6440, 7160)
+            or receipt.get("actual_count") != exp_cnt or receipt.get("unresolved") != 0):
+        raise ValueError(f"A complete corrected merge is required (got {exp_cnt})")
     averages = synthetic_averages(read_csv(root / "results_phase4_20seeds/phase4_summary.csv"))
     tests = json.loads((root / "results_phase4_20seeds/phase4_wilcoxon_holm.json").read_text(encoding="utf-8"))
     result = {"synthetic_averages": averages, "existing_test_counts": existing_test_counts(tests),
