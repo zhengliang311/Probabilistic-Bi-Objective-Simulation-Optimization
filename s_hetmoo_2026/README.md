@@ -1,4 +1,21 @@
-# 最新入口：OR-v7 有界定稿修订、Stage-3 同步与去重修复、形式化证明校验与 OR 规范终审（2026-11-27）
+# 最新入口：OR-v8 投稿前准确性收口、零新增仿真取证修正与 OR 近邻对标定稿（2026-11-28）
+
+基于 `cc2dd95`（`OR-v7`）独立全面审阅（分支 `codex/shetmoo-stage3-20261124`），完整保留 `OR-v4..v7` 全部历史目录只读不动，**新增优化仿真为 `0`**，仅在 `gpu2` 通过 `scheduleurm`（`t42746`）执行一次零仿真取证 HV 字段修复与 Fig. 4–5 坐标轴符号统一。
+
+- [独立审阅报告](../reviews/review_cc2dd95_20261127/Review_cc2dd95_20261127.md) / [分阶段改进方案](../reviews/review_cc2dd95_20261127/Improvement_Plan_cc2dd95_20261127.md) / [OR 近邻全文对标英文应用稿](../reviews/review_cc2dd95_20261127/OR_Aligned_Writing_Draft_cc2dd95_20261127.md)
+- [OR-v8 预冻结研究方案与执行管线](Research_Plan_and_Pipeline_ORv8_20261128.md)
+- [`cc2dd95 → OR-v8` 逐项修改记录、科学依据与可追溯报告](Revision_Report_cc2dd95_to_ORv8_20261128.md)
+- [人工符号清单、公式块目录与阅读顺序简称首次展写扫描（55 符号组 / 28 公式块 / 49/49 简称通过）](Symbol_Formula_Acronym_Audit_ORv8_20261128.md)
+- [OR-v8 投稿候选主文（总 30 页；不含文献与文末表 25 页；Abstract 177 词零公式；3 项 Subject Classifications；Tables 1–4 规范置于 References 后）](paper/or_v8_20261128/S_HetMOO_Operations_Research_Manuscript.pdf) / [电子补充材料（30 页 $\le$ 主文）](paper/or_v8_20261128/S_HetMOO_Electronic_Companion.pdf)；完整 LaTeX 源码、表图依赖、诚实定界的 Lean 4.36.0 伴随脚本（[S_HetMOO_Proofs.lean](paper/or_v8_20261128/S_HetMOO_Proofs.lean)）、分层 SymPy/NumPy 校验脚本（[verify_symbolic_proofs.py](paper/or_v8_20261128/verify_symbolic_proofs.py)）与带 11 项正反自测的文稿核查器（[verify_or_v8_manuscript.py](paper/or_v8_20261128/verify_or_v8_manuscript.py)）位于 `paper/or_v8_20261128/`（6 套脚本全部退出 `0`）。
+- [修正后的 5,400 单跑 `hv_feas` 与 `BoTorch` 异常回退取证摘要](results_or_v8_20261128/merged/SINGLE_RUN_HV_AND_BOTORCH_AUDIT.json)（`achieved_hv == hv_feas == 1.236572 == true_hv`，重构误差 `0.0`，`0/5,400` 超 1，`new_simulations_run = 0`）与零新增仿真 `gpu2` 重算脚本（`cluster/or_v8_20261128/`）。
+
+本轮完成五阶段（Stage A–E）收口与写作跃升：
+1. **理论条件、伴随核验与取证摘要零误差收口（Stage A–B）**：补正 EC Proposition B.4 混合方差上界在可达端点 $w\in\{0,1\}$ 与 $w\in(0,1)$ 的精确等号条件；准确界定 Lean 4（`Rat` 上 6 项标量代数核心）与 SymPy（分离符号恒等式、随机正定矩阵数值检验、$r=2..10$ 有限数表与 15 例真实 $k^\star(n)$ 二项 KL Chernoff 检验）；通过 `gpu2` 任务 `t42746` 修复 `achieved_hv` 误读字段缺陷并统一 Fig. 4(a)/5(a) 轴标为 `$\mu_1(x),\mu_2(x)$`；如实收窄 `SAASBO N=26` 等价性、不确定启动恢复、118 实际分片、14 活跃消融配置与 `C1+C2` 联合差异表述。
+2. **文献定位精准化与 OR 顶刊级叙事重构（Stage C–E）**：全文对标 Ankenman et al. (2010, *OR*)、Salemi et al. (2019, *OR*) 与 Tan 未发表原稿骨架，拆分 GMRF DOvS 与枚举 R&S、拆分 `qNEHVI` 与 `qLogNEHVI`、新增双盲合规条目 `Anonymous2023Working` 透明披露 VEPM 谱系、统一外部比较器为 `"six literature-based comparator implementations"`；全面应用 177 词无公式 Abstract、4 段引言 + 3 项清晰贡献、§3→§4 与机制桥接段、§5 三大研究问题引导与质量–覆盖–成本权衡剖析、3 段式结论；严格落实 OR 指南（3 项 Subject Classifications、Tables 1–4 置于 References 之后、正文 25 页 $\le 30$ 页、EC 30 页 $\le$ 主文），全套自动化校验与双 PDF 渲染目检 0 缺陷通过。
+
+---
+
+# 历史入口：OR-v7 有界定稿修订、Stage-3 同步与去重修复、形式化证明校验与 OR 规范终审（2026-11-27）
 
 基于 `0acef13` 独立全面审阅（分支 `codex/shetmoo-stage3-20261124`），完整保留 `OR-v4`/`OR-v5`/`OR-v6` 及全部历史目录只读不动。
 
