@@ -1,0 +1,430 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=25mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,mathtools,booktabs}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem,fancyhdr}
+\usepackage{natbib}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{S-HetMOO: editorial application draft}
+\rhead{28 November 2026}
+\cfoot{\thepage}
+\newcommand{\E}{\mathbb E}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\Cov}{\operatorname{Cov}}
+\newcommand{\ND}{\operatorname{ND}}
+\newcommand{\HV}{\operatorname{HV}}
+\newcommand{\clip}{\operatorname{clip}}
+\newcommand{\SSE}{\operatorname{SSE}}
+\newcommand{\Prob}{\mathbb P}
+\newcommand{\ind}{\mathbb I}
+\numberwithin{equation}{section}
+\title{Structured Heteroscedastic Simulation Optimization:\\An Editorial and Mathematical Application Draft}
+\author{}
+\date{Independent companion to the review of commit 1914ef4}
+\begin{document}
+\maketitle
+This editable document provides replacement passages, expanded equations, and figure captions for the existing manuscript. Sections 1--8 contain scientific prose intended for incorporation in the main paper or electronic companion; Section 9 provides the placement map. It preserves the implemented policy and existing numerical results. It is a focused revision draft, rather than a replacement submission package. Equation numbers are local to this document.
+
+\section{Research motivation and methodological position}
+
+Operational decisions often involve several competing performance measures and a requirement that adverse outcomes occur infrequently. Simulation makes these outcomes observable at a chosen design, but each evaluation consumes a limited computational budget. In a large discrete decision space, this budget must support both the discovery of promising designs and the estimation of their performance. Design-dependent simulation variance makes the allocation particularly consequential: two designs with similar estimated means can differ substantially in physical risk and in the amount of additional sampling needed to assess them.
+
+S-HetMOO connects three decisions within a common budget. It learns mean and variance structure across designs, compares the value of evaluating a new design with that of replicating an observed design, and concentrates terminal sampling on candidates near the feasibility boundary. Replicated observations provide pure-error information about intrinsic variation. Features derived from the public decision domain share that information with designs that have few observations. The resulting estimates guide both the search for a feasible Pareto approximation and the assessment of its candidate members.
+
+Stochastic kriging provides the statistical foundation for distinguishing simulation noise from response-surface uncertainty \citep{ankenman2010}. Spatial models for large discrete simulation-optimization problems show how information can be shared without enumerating the entire domain \citep{salemi2019}. The present method builds on an earlier probabilistically constrained bi-objective framework that combined feature-partition variance sharing with linear-belief knowledge-gradient search \citep{anonymous2023}. Its development here is the coupling of structured variance learning from replicated pure-error information with adaptive sampling and terminal confirmation. The experiments examine the resulting changes in feasible frontier quality, recommendation reliability, and independent validation effort.
+
+\section{Physical feasibility and the statistical model}
+
+This section identifies the optimization target and the information required to estimate it. Physical feasibility depends on the distribution of a future simulation outcome at a design. Sampling decisions additionally depend on uncertainty about the mean and variance of that distribution. Keeping these objects distinct makes the roles of cross-design learning and replication explicit.
+
+\subsection{The optimization problem}
+
+Let $\mathcal X$ be a finite discrete decision lattice. One simulation replication at design $x$ produces two objective responses and a constraint response. For channel $k$, define
+\begin{align}
+\mu_k(x)&=\E[Y_k(x,\xi)],\\
+\sigma_k^2(x)&=\Var(Y_k(x,\xi)).
+\end{align}
+The decision maker seeks to minimize both objective means while controlling the probability of a physical threshold violation. The problem is
+\begin{equation}
+\begin{aligned}
+\underset{x\in\mathcal X}{\operatorname{minimize}}\quad
+&\bigl(\mu_1(x),\mu_2(x)\bigr)\\
+\text{subject to}\quad
+&\Prob\{Y_3(x,\xi)\le\tau\}\ge1-\alpha.
+\end{aligned}
+\end{equation}
+The objective is a set of trade-offs rather than a single scalar optimum. Under a finite simulation budget, the algorithm returns an approximation to the Pareto frontier among physically feasible designs.
+
+For a stochastic channel, a location--scale representation separates the mean from intrinsic variation:
+\begin{align}
+Y_k(x,\xi)&=\mu_k(x)+\sigma_k(x)\varepsilon_k(x,\xi),\\
+\E[\varepsilon_k(x,\xi)]&=0,\\
+\Var[\varepsilon_k(x,\xi)]&=1.
+\end{align}
+This representation applies when $\sigma_k(x)>0$. A deterministic objective, such as scheduled payroll, is evaluated directly and does not require a standardized innovation.
+
+Let the generalized upper quantile of the constraint innovation be
+\begin{equation}
+q(x)=\inf\{z:\Prob(\varepsilon_3(x,\xi)\le z)\ge1-\alpha\}.
+\end{equation}
+The chance constraint is equivalent to requiring a nonpositive physical margin:
+\begin{equation}
+c(x)=\mu_3(x)+q(x)\sigma_3(x)-\tau\le0.
+\end{equation}
+The first term gives average performance, whereas the second reserves capacity for upper-tail variation. Additional replications improve estimation of these terms; they do not remove the intrinsic variation represented by $\sigma_3(x)$. This distinction explains why a low predicted mean alone is insufficient for deciding feasibility.
+
+\subsection{Conditional prediction of response means}
+
+At the current iteration, $m$ distinct designs have been evaluated. Their replication counts, sample means, and within-design sums of squares are denoted by $n_i$, $\bar Y_{k,i}$, and $\SSE_{k,i}$. The mean model combines a selected feature trend with a spatial residual process. The feature dictionary is constructed from the specified domain geometry; estimation selects the features supported by the observations.
+
+For a given fitted structure, the observation model for a stochastic channel is
+\begin{align}
+\bar Y_k&=H_k\beta_k+f_k+e_k,\\
+\beta_k&\sim\mathcal N(0,\Lambda_k^{-1}),\\
+f_k&\sim\mathcal N(0,K_{f,k}),\\
+e_k&\sim\mathcal N(0,D_k).
+\end{align}
+The three prior components are independent. The diagonal of $D_k$ represents uncertainty in each observed sample mean, based on the estimated intrinsic variance divided by its replication count. Numerical floors are specified in the electronic companion. The trend describes shared large-scale structure; the residual process captures variation not explained by the selected features.
+
+Define the matrices and coefficient estimate in the following order:
+\begin{align}
+K_k&=K_{f,k}+D_k,\\
+M_k&=H_k^\top K_k^{-1}H_k+\Lambda_k,\\
+\hat\beta_k&=M_k^{-1}H_k^\top K_k^{-1}\bar Y_k,\\
+r_k(x)&=h_k(x)-H_k^\top K_k^{-1}k_{f,k}(x).
+\end{align}
+The conditional predictor and its variance are
+\begin{align}
+\hat\mu_k(x)&=h_k(x)^\top\hat\beta_k
++k_{f,k}(x)^\top K_k^{-1}(\bar Y_k-H_k\hat\beta_k),\\
+\hat v_{\mu,k}(x)&=k_{f,k}(x,x)-k_{f,k}(x)^\top K_k^{-1}k_{f,k}(x)
++r_k(x)^\top M_k^{-1}r_k(x).
+\end{align}
+The last term propagates uncertainty in the trend coefficients. Together with the residual-process term, it quantifies uncertainty about the latent response mean. It is distinct from the single-replication variance $\sigma_k^2(x)$ used in the physical chance constraint.
+
+\subsection{A probability used for sampling and confirmation}
+
+The algorithm combines a normal working distribution for the constraint mean with a normal working distribution for its log-variance. Write
+\begin{equation}
+\eta_3(x)=\log\sigma_3^2(x).
+\end{equation}
+Conditional on the fitted model, the calculation treats the two working distributions as factorized. Let $\zeta_g$ be the physical-type Hermite nodes, and let $W_g$ be the corresponding weights divided by $\sqrt\pi$. With a calibrated tail quantile $\hat q$, define
+\begin{align}
+\eta_g(x)&=\hat\eta_3(x)+\sqrt{2\hat v_{\eta,3}(x)}\,\zeta_g,\\
+\sigma_g(x)&=\exp\{\eta_g(x)/2\},\\
+\widehat P_{\mathrm{feas}}(x)&=
+\sum_{g=1}^{7}W_g\,
+\Phi\!\left(\frac{\tau-\hat\mu_3(x)-\hat q\sigma_g(x)}
+{\sqrt{\hat v_{\mu,3}(x)}}\right).
+\end{align}
+For each possible log-variance level, the normal probability evaluates whether the uncertain mean lies below the corresponding risk-adjusted threshold. The weighted sum averages over log-variance uncertainty. Thus the calculation connects uncertainty in the fitted response distribution to a sampling decision, rather than replacing the physical constraint by a constraint on the mean.
+
+For exact implementation, each log-variance quadrature value is clipped to $[-12,5]$ before exponentiation, and each working variance is bounded below by $10^{-10}$. When nodes that have already been multiplied by $\sqrt2$ are used in software, the coefficient in the first equation is $\sqrt{\hat v_{\eta,3}}$. This convention avoids applying the Hermite scaling twice.
+
+\section{Learning spatial variance from pure-error information}
+
+Variance estimation must separate stochastic variation from errors in the estimated mean surface. Replicated designs supply this separation locally. Structural features then transfer information across the domain. The purpose of the initialization and variance-learning procedure is to make those two sources of information work together under a small budget.
+
+\subsection{Replicated targets and the initial allocation}
+
+Consider $r$ independent Gaussian replications at a fixed stochastic design. Define
+\begin{align}
+\nu&=r-1,\\
+S^2&=\SSE/\nu,\\
+c_r&=\psi(\nu/2)-\log(\nu/2),\\
+w&=\log S^2-c_r.
+\end{align}
+Then $w$ is an unbiased target for the log intrinsic variance, with
+\begin{align}
+\E[w]&=\log\sigma^2,\\
+\Var(w)&=\psi_1(\nu/2).
+\end{align}
+The target removes the finite-replication log-variance bias without estimating the response mean from other designs. This is why pure-error observations can identify variance structure even when the mean trend is imperfect.
+
+For $m$ independent anchors and a fully used budget $N_{\mathrm{pe}}=mr$, the average target has variance
+\begin{align}
+\Var\!\left(\frac1m\sum_{i=1}^{m}w_i\right)&=\frac{\phi(r)}{N_{\mathrm{pe}}},\\
+\phi(r)&=r\psi_1((r-1)/2).
+\end{align}
+Moving from two to three replications halves this per-evaluation noise factor:
+\begin{align}
+\phi(2)&=\pi^2,\\
+\phi(3)&=\pi^2/2.
+\end{align}
+Additional replication improves local variance estimation but leaves fewer distinct anchors for learning spatial structure. The initial choice of three replications reflects this information trade-off together with a minimum number of anchors.
+
+If $B$ is instead a budget upper bound with unused remainder, the exact integer-allocation expression is
+\begin{align}
+m_r&=\lfloor B/r\rfloor,\\
+\Var\!\left(\frac1{m_r}\sum_{i=1}^{m_r}w_i\right)
+&=\frac{\psi_1((r-1)/2)}{\lfloor B/r\rfloor}.
+\end{align}
+This expression distinguishes actual use of the budget from its upper bound. The normalized factor $\phi(r)$ continues to describe replication efficiency; the integer formula accounts for the remainder when allocations are compared.
+
+\subsection{Why squared prediction residuals require care}
+
+Condition on a fitted mean predictor $\hat\mu$ obtained independently of a new observation. Its residual satisfies
+\begin{align}
+e(x)&=Y(x)-\hat\mu(x),\\
+\delta_{\mathrm{nc}}(x)&=\frac{(\mu(x)-\hat\mu(x))^2}{\sigma^2(x)},\\
+\frac{e(x)^2}{\sigma^2(x)}\,\bigg|\,\hat\mu
+&\sim\chi^2_1(\delta_{\mathrm{nc}}(x)).
+\end{align}
+The noncentrality parameter is the mean-prediction error measured relative to intrinsic variation. A large squared residual may therefore indicate mean-model error rather than high simulation variance. Pure-error targets and the replicated-design checks in the variance-learning procedure address this ambiguity before singleton residual information is used to refine the spatial pattern.
+
+\subsection{Calibrating the overall variance level}
+
+Let $\tilde\eta(x)$ be the estimated log-variance surface after shrinkage toward a pooled level. For replicated designs, let $\nu_i=n_i-1$. When the total within-design sum of squares is positive and clipping is inactive, define
+\begin{align}
+\delta_{\mathrm{post}}&=
+\log\!\left(\frac{\sum_{i\in\mathcal R}\SSE_i}
+{\sum_{i\in\mathcal R}\nu_i\exp\{\tilde\eta(x_i)\}}\right),\\
+\hat\eta(x)&=\tilde\eta(x)+\delta_{\mathrm{post}}.
+\end{align}
+This adjustment shifts the overall level without changing the fitted relative spatial pattern. Substitution gives
+\begin{equation}
+\sum_{i\in\mathcal R}\nu_i\exp\{\hat\eta(x_i)\}
+=\sum_{i\in\mathcal R}\SSE_i.
+\end{equation}
+The identity aligns the aggregate estimated intrinsic variation with the observed pure error. It is an aggregate calibration property; local accuracy remains a separate question examined by the variance-prediction and optimization results.
+
+\section{Allocation between new designs and replications}
+
+An evaluation at a new design may enlarge the estimated feasible frontier. A replication may improve a decision about a design that already matters to that frontier. S-HetMOO compares these opportunities through scores expressed on the hypervolume scale. The following definitions complete the connection between the conditional variance update and the implemented allocation rule.
+
+\subsection{The new-design score and frontier relevance}
+
+At the current fitted state, form the objective-space set
+\begin{equation}
+\mathcal P_t=\ND\{\hat\mu_{1:2}(x_i):\widehat P_{\mathrm{feas}}(x_i)\ge0.60\}.
+\end{equation}
+For an unvisited candidate, the score is
+\begin{equation}
+\alpha_{\mathrm{new}}(x)=\mathrm{EHVI}(x;\mathcal P_t)\widehat P_{\mathrm{feas}}(x).
+\end{equation}
+The expected hypervolume improvement (EHVI) uses the factorized objective working distribution and the common reference point. Discrete trust regions and global candidates supply the candidate set. If $\mathcal P_t$ is empty, the algorithm first seeks a feasible region by choosing the new candidate with the largest log working feasibility probability; replication scoring begins after a frontier is available.
+
+For an observed design, let $H_i$ be its marginal hypervolume contribution at the predicted objectives. If the point is already represented on the current frontier, this is the loss from removing its representative; otherwise it is the gain from adding it. Define
+\begin{equation}
+J_i=\max\{H_i,\mathrm{EHVI}(x_i;\mathcal P_t)\}.
+\end{equation}
+This quantity emphasizes designs whose classification or objective uncertainty could materially affect the current approximation. Points with $J_i\le10^{-8}$ do not receive a positive replication score.
+
+\subsection{Conditional information reduction}
+
+For the constraint mean model, write
+\begin{align}
+Q&=K^{-1}-K^{-1}H(H^\top K^{-1}H+\Lambda)^{-1}H^\top K^{-1},\\
+V&=D-DQD.
+\end{align}
+Here $V$ is the posterior covariance of the latent mean at the observed designs. At a fixed fitted state, one additional replication reduces the working sample-mean noise at design $i$. In this update $D=\operatorname{diag}(d_i)$ includes the same numerical nugget $\epsilon_{\mathrm{nug}}=10^{-6}$ before and after replication. Define
+\begin{align}
+d_i&=\max\{\hat\sigma_3^2(x_i)/n_i,d_{\min}\}+\epsilon_{\mathrm{nug}},\\
+d_i'&=\max\{\hat\sigma_3^2(x_i)/(n_i+1),d_{\min}\}+\epsilon_{\mathrm{nug}},\\
+\Delta_i&=d_i'-d_i.
+\end{align}
+When the support, kernel, prior precision and single-replication variance estimate are held fixed, the change in posterior variance at an observed point $j$ is
+\begin{equation}
+V_{jj}-V'_{jj}
+=\frac{-\Delta_i\,[\ind\{j=i\}-d_jQ_{ji}]^2}{1+\Delta_iQ_{ii}}.
+\end{equation}
+For $j=i$, denote this nonnegative decrease by $\Delta v_{\mu,i}$. It measures the information supplied by the next replication under the current model. Subsequent refitting can also change the model itself; allocation uses the conditional update before that future refit.
+
+The relative mean-information reduction is bounded for numerical scoring:
+\begin{equation}
+a_i=\clip\!\left(\frac{\Delta v_{\mu,i}}{\max\{\hat v_{\mu,3}(x_i),10^{-10}\}},0,0.99\right).
+\end{equation}
+The log-variance information component is
+\begin{equation}
+b_i=\begin{cases}
+0.35,&n_i=1,\\[2pt]
+\displaystyle\frac12\max\!\left\{
+\frac{\psi_1((n_i-1)/2)-\psi_1(n_i/2)}
+{\max\{\psi_1((n_i-1)/2),10^{-6}\}},0\right\},&n_i\ge2.
+\end{cases}
+\end{equation}
+For an already replicated design, the trigamma difference measures the reduction in pure-error log-variance noise. The singleton value is a specified working weight for acquiring the first within-design variance information.
+
+\subsection{The complete replication score}
+
+Let $P_i=\widehat P_{\mathrm{feas}}(x_i)$. With probabilities clipped to $[10^{-12},1-10^{-12}]$ for logarithms, define the normalized binary entropy
+\begin{equation}
+h_i=\frac{-P_i\log P_i-(1-P_i)\log(1-P_i)}{\log2}.
+\end{equation}
+This factor is largest when feasibility is uncertain and decreases as the current decision becomes clear. Set
+\begin{align}
+I_i&=\min\{(1-\eta_w)a_i+\eta_w b_i,0.90\},\\
+\alpha_{\mathrm{rep}}(x_i)&=d_{\mathrm{pool}}J_i h_i I_i.
+\end{align}
+The default values are $\eta_w=0.35$ and $d_{\mathrm{pool}}=1$. If the fitted constraint-variance shrinkage satisfies $\rho_3\le0.1$ and at least 20 designs are replicated, the rule uses $\eta_w=0$ and $d_{\mathrm{pool}}=0.35$. In configurations that change the replication multiplier, $d_{\mathrm{pool}}$ is additionally multiplied by that specified factor. The variance model continues to be fitted when $\eta_w=0$; only its contribution to this sampling score is removed.
+
+Stage-2 replication candidates satisfy
+\begin{equation}
+\mathcal C_{\mathrm{rep}}=
+\left\{i:\begin{array}{l}
+0.16\le P_i\le0.90,\quad n_i<8,\\
+n_i<4\ \text{or}\ k_i/n_i\le2.2\alpha
+\end{array}\right\},
+\end{equation}
+where $k_i$ is the observed number of physical threshold exceedances. These conditions concentrate replications on unresolved candidates and limit repeated assessment of designs with unfavorable observations. The count limit applies to Stage 2; terminal confirmation uses its own allocation.
+
+Let $x_{\mathrm{new}}^*$ maximize the new-design score and let $x_{\mathrm{rep}}^*$ maximize the replication score over eligible designs. The next evaluation is
+\begin{equation}
+x_{t+1}=\begin{cases}
+x_{\mathrm{rep}}^*,&\alpha_{\mathrm{rep}}(x_{\mathrm{rep}}^*)>
+\alpha_{\mathrm{new}}(x_{\mathrm{new}}^*),\\
+x_{\mathrm{new}}^*,&\text{otherwise}.
+\end{cases}
+\end{equation}
+The product gives replication priority to a design that matters to the frontier, remains difficult to classify, and offers a substantial reducible component of uncertainty. Its conditional mean-variance update is exact under the fitted model; the full product is the finite-budget allocation criterion used by the algorithm.
+
+\section{Terminal assessment and confirmation allocation}
+
+The final stage concentrates observations on a compact set of promising candidates. Its admission calculation and its next-replication calculation have different roles. The first combines model predictions with local empirical information to assess a candidate; the second identifies which unresolved candidate benefits most from another observation.
+
+\subsection{Hybrid quantities for candidate assessment}
+
+For an observed design, define
+\begin{align}
+w_i&=\ind\{n_i\ge3\}\frac{n_i}{n_i+4},\\
+\tilde s_{3,i}^2&=\begin{cases}
+\displaystyle\frac{\SSE_{3,i}+4\hat\sigma_{3,\mathrm{surr}}^2(x_i)}{n_i+3},&n_i\ge2,\\
+\hat\sigma_{3,\mathrm{surr}}^2(x_i),&n_i=1.
+\end{cases}
+\end{align}
+The constraint mean and intrinsic variance are adjusted in the direction of larger estimated risk:
+\begin{align}
+\mu_{3,i}^{\mathrm{hyb}}&=\max\{\hat\mu_3(x_i),(1-w_i)\hat\mu_3(x_i)+w_i\bar Y_{3,i}\},\\
+\sigma_{3,i}^{2,\mathrm{hyb}}&=\max\{\hat\sigma_{3,\mathrm{surr}}^2(x_i),
+(1-w_i)\hat\sigma_{3,\mathrm{surr}}^2(x_i)+w_i\tilde s_{3,i}^2,10^{-8}\}.
+\end{align}
+The working variances entering the terminal probability are
+\begin{align}
+v_{\mu,3,i}^{\mathrm{hyb}}&=\max\{(1-w_i)\hat v_{\mu,3}(x_i)
++w_i\tilde s_{3,i}^2/n_i,10^{-10}\},\\
+v_{\eta,3,i}^{\mathrm{hyb}}&=\begin{cases}
+\min\{\hat v_{\eta,3}(x_i),2/(n_i+1)\},&n_i\ge3,\\
+\hat v_{\eta,3}(x_i),&n_i<3.
+\end{cases}
+\end{align}
+The four inputs to the same quadrature calculation are the hybrid mean, its working variance, the logarithm of the hybrid intrinsic variance, and the hybrid log-variance working variance. Denote the resulting probability by $\widehat P_{\mathrm{hyb}}(x_i)$. The truncation in the final equation is a specified working uncertainty adjustment.
+
+The objective values used for terminal nondomination and near-tie selection are also defined explicitly:
+\begin{align}
+w_{\mathrm{obj},i}&=\ind\{n_i\ge4\}\frac{n_i}{n_i+6},\\
+\tilde\mu_{k,i}&=(1-w_{\mathrm{obj},i})\hat\mu_k(x_i)+w_{\mathrm{obj},i}\bar Y_{k,i},
+\qquad k=1,2.
+\end{align}
+The objective calculation is a linear blend, whereas the constraint calculation uses a one-sided adjustment. Finalist selection and prediction-distinctness are evaluated using $\tilde\mu_{1:2,i}$, with the existing $10^{-8}$ tolerance. Independent validation means are separate quantities obtained after optimization.
+
+\subsection{The role of the linear variance bound}
+
+For two estimation errors $A$ and $B$ and a fixed $w\in[0,1]$, an exact identity is
+\begin{equation}
+\begin{aligned}
+&(1-w)\Var(A)+w\Var(B)-\Var\{(1-w)A+wB\}\\
+&\hspace{25mm}=w(1-w)\Var(A-B).
+\end{aligned}
+\end{equation}
+This proves the linear variance upper bound for arbitrarily correlated errors. Equality holds automatically at either endpoint. For an interior weight, equality holds precisely when
+\begin{equation}
+\Var(A)=\Var(B)=\Cov(A,B).
+\end{equation}
+The bound motivates the scale used in the linear working mixture. The separate maximum operation guarantees that the plug-in constraint mean and intrinsic variance do not decrease. These are distinct properties of the assessment rule.
+
+\subsection{Priority for the next confirmation replication}
+
+The next-confirmation priority uses the original fitted surrogate at the candidate, rather than the hybrid assessment inputs. Define
+\begin{align}
+\hat c_i&=\hat\mu_3(x_i)+\hat q\exp\{\hat\eta_3(x_i)/2\}-\tau,\\
+s_{c,i}&=\left[\max\{\hat v_{\mu,3}(x_i),10^{-10}\}
++\frac{\hat q^2\exp\{\hat\eta_3(x_i)\}}{4}
+\max\{\hat v_{\eta,3}(x_i),10^{-10}\}\right]^{1/2}.
+\end{align}
+The standard error is a delta-method approximation under the factorized working model. The priority gives more attention to candidates whose uncertainty is large relative to their distance from the boundary:
+\begin{align}
+B_i&=\begin{cases}2.2,&n_i=1,\\1.35,&2\le n_i<4,\\1,&n_i\ge4,\end{cases}\\
+C_i&=\begin{cases}0.20,&n_i\ge8,\ \widehat P_{\mathrm{hyb}}(x_i)\ge0.90,\ \mathcal E_i=1,\\1,&\text{otherwise},\end{cases}\\
+\pi_i&=\frac{s_{c,i}}{|\hat c_i|+0.025}\frac{B_iC_i}{\sqrt{n_i}}.
+\end{align}
+Here $\mathcal E_i$ is the existing empirical exceedance criterion. The multiplier $B_i$ promotes collection of within-design information at under-replicated candidates. The multiplier $C_i$ reduces further effort at candidates already supported by both the model and observations. The largest priority determines the next confirmation replication.
+
+If all active candidates meet the confirmation criteria, the fitted model is updated with any observations not yet incorporated, and the criteria are assessed again. Remaining budget is allocated to exploration only after this reassessment. A final synchronized update precedes terminal selection. The complete admission thresholds, empty-set rule, and representative-selection procedure remain in Algorithm A.4, using the hybrid objective notation defined above.
+
+\section{Interpretation of the numerical evidence}
+
+The experiments examine whether spatial variance learning improves feasible frontier quality, how replication changes coverage and reliability, and how those effects depend on problem structure and simulation budget. Synthetic problems expose the relevant mechanisms under controlled conditions. Two operational simulators then examine their combined consequences using independent post-optimization scenarios.
+
+Each configuration uses 20 paired macroreplications. The evaluation contains 7,000 executed optimization runs; 160 additional ablation records represent configurations identical by construction and do not add independent replications. Optimization calls and post-optimization validation calls are reported separately. Paired comparisons use the prespecified multiplicity adjustment within each problem--budget block.
+
+At $N=800$, S-HetMOO achieves an average feasible hypervolume ratio of $93.61\%$ across the ten synthetic problems, compared with $88.57\%$ for pooled variance. The corresponding mean infeasible recommendation rates are $1.09\%$ and $4.62\%$. Across the nine heteroscedastic problems, seven hypervolume differences relative to pooling are significant after the specified Holm adjustment; two are not. These results connect the variance-learning component to improvements in both the estimated trade-off set and its reliability within the studied regimes.
+
+Replication also changes what can be discovered. The unreplicated counterpart can devote more evaluations to distinct designs and attain greater frontier coverage. The component ablations therefore complement the full-method comparisons: they help identify which changes arise from variance estimation and which accompany the joint sampling and confirmation policy. Hypervolume, recommendation reliability, and returned-set size describe different consequences of this allocation.
+
+The microgrid results show why these measures should be interpreted together. At $N=500$, S-HetMOO attains strict feasible hypervolume $0.00815$ and the lowest infeasible recommendation rate in that comparison, $30.17\%$. Pooled variance and the unreplicated policy attain larger hypervolumes, $0.01171$ and $0.00967$. At $N=800$, S-HetMOO attains $0.01144$ with a $31.03\%$ infeasible recommendation rate. Its hypervolume exceeds those of the six external comparator implementations in this setting, but the corresponding Holm-adjusted comparisons are not significant at $0.05$. Pooled variance and the unreplicated policy attain both larger hypervolume and a lower infeasible recommendation rate at this budget.
+
+The mean strict feasible hypervolume increases across the three tested budgets in both operational cases. This pattern describes the means at the evaluated budgets. It does not imply that every reliability measure improves with budget: in the staffing case, the infeasible recommendation rate at $N=800$ remains $25.87\%$. Independent validation is consequently essential for interpreting the returned approximation.
+
+The smaller returned set also changes validation effort. In the microgrid case at $N=800$, S-HetMOO returns an average of 4.85 designs compared with 12.55 for the unreplicated policy, reducing the number of subsequent validation calls by $61.4\%$. This is a quality--coverage--validation-cost trade-off. The result is most informative when reported together with the hypervolume and reliability comparisons above.
+
+\section{Replacement figure captions and scientific notation}
+
+The operational figures describe estimated response means and empirical reliability. Their captions should state the sample size, aggregation unit and displayed range so that they can be interpreted alongside the macroreplication-level performance tables.
+
+For Fig.~4, use the following caption after changing the objective axes to independent-sample mean estimates and extending the reliability panel to the full range:
+
+\begin{quote}
+Operational performance in emergency-department staffing at $N=800$. Each recommended design is evaluated on 1,000 independent simulated days. Panel (a) shows the nondominated subset of the pooled designs from 20 macroreplications that satisfy the empirical $5\%$ violation criterion. Objective coordinates are independent-validation estimates of the response means; the payroll coordinate is deterministic. The pooled display describes coverage across runs, whereas Table~4 reports performance within individual runs. Panel (b) shows the empirical cumulative distribution of estimated reliability across all returned designs, with each design assigned equal weight. The full reliability range is displayed, with an inset around the $95\%$ physical target.
+\end{quote}
+
+For Fig.~5, use:
+
+\begin{quote}
+Operational performance in battery-microgrid dispatch at $N=800$. Each recommended design is evaluated on 1,000 independent scenarios. Panel (a) shows the nondominated subset of pooled designs from 20 macroreplications satisfying the empirical $5\%$ violation criterion, using independent-validation estimates of normalized daily cost and emissions. Panel (b) shows the design-weighted empirical cumulative distribution of estimated reliability. Its displayed range, $75\%$--$100\%$, contains all reliability observations in this comparison. The vertical reference marks the $95\%$ physical target. Macroreplication-level quality and violation summaries are reported separately in Table~4.
+\end{quote}
+
+If the vertical objective is normalized cost or emissions, a suitable axis label is ``Estimated mean normalized daily cost'' or ``Estimated mean normalized daily emissions''. A mathematical label may instead use
+\begin{equation}
+\hat\mu_k^{\mathrm{OOS}}(x)=\frac1{1000}\sum_{\ell=1}^{1000}Y_k(x,\xi_\ell^{\mathrm{OOS}}).
+\end{equation}
+Neither notation identifies an unknown true mean with its finite-sample estimate. The design-weighted cumulative distribution gives greater total weight to macroreplications that return more designs; this differs from averaging each run's violation rate with equal weight. Stating this distinction is sufficient when the current aggregation is retained.
+
+\section{Concluding interpretation and scope}
+
+The method links structured variance learning with the sequential decisions that determine a feasible Pareto approximation. Pure-error information supports estimation of intrinsic variation, cross-design features extend that information beyond heavily sampled designs, and adaptive replication refines consequential feasibility decisions. Terminal confirmation then shapes the balance between coverage, reliability and independent validation effort.
+
+The numerical evidence identifies regimes in which this combination improves performance relative to pooled variance and literature-based comparator implementations. It also shows when spending more evaluations on distinct designs yields greater frontier coverage. These complementary findings clarify the role of replication rather than treating one performance measure as a sufficient description of the algorithm.
+
+The scope is defined by the tested structures, noise distributions and operational models. Conditional prediction identities and fixed-design reference results explain individual mechanisms; the complete adaptive policy is assessed empirically. Ordered structure can be advantageous and its disruption can remove that advantage. Operational cases retain residual feasibility errors. These observations motivate targeted work on structure selection and reliability, with the existing evidence providing the basis for choosing the next comparison.
+
+\section{Placement map for incorporation}
+
+Sections 1--2 provide connective prose and a clearer arrangement of existing model equations. They can be used to refine the literature ending and model section while preserving the original references and labels. Section 3 supplies focused explanation for the pure-error and scale-calibration arguments; the full feature-selection procedure remains in the current electronic companion.
+
+Section 4 supplies the presently missing mathematical definition of the implemented replication score, including its ordinary empty-frontier branch. Its mechanism paragraphs belong in the main paper; its thresholds and complete factors belong in Algorithm A.3 or an adjacent EC subsection. Section 5 supplies the missing terminal inputs and confirmation standard error, using different notation for original surrogate predictions, terminal blended objectives and independent-validation estimates. It supplements, rather than replaces, the full admission procedure.
+
+Sections 6--8 demonstrate continuous result paragraphs, explicit figure estimands and a concise conclusion without run-in bold headings. They preserve the reported adverse findings and multiplicity-adjusted conclusions. The figure captions become accurate only after the specified axis and range edits are made. No new figure or optimization result is asserted by this application draft.
+
+\begin{thebibliography}{9}
+\bibitem[Ankenman et al.(2010)]{ankenman2010}
+Ankenman, B., B. L. Nelson, and J. Staum. 2010.
+Stochastic kriging for simulation metamodeling.
+\emph{Operations Research} 58(2):371--382.
+\href{https://doi.org/10.1287/opre.1090.0754}{doi:10.1287/opre.1090.0754}.
+\bibitem[Salemi et al.(2019)]{salemi2019}
+Salemi, P., E. Song, B. L. Nelson, and J. Staum. 2019.
+Gaussian Markov random fields for discrete optimization via simulation:
+Framework and algorithms.
+\emph{Operations Research} 67(1):250--266.
+\href{https://doi.org/10.1287/opre.2018.1778}{doi:10.1287/opre.2018.1778}.
+\bibitem[Anonymous(2023)]{anonymous2023}
+Anonymous. 2023. A probabilistically constrained bi-objective simulation-based
+stochastic optimization framework for urban transportation problems.
+Unpublished working manuscript, retained in the project archive.
+\end{thebibliography}
+\end{document}

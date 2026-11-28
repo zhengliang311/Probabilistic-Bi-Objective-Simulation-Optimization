@@ -1,0 +1,289 @@
+% =============================================================================
+% APPENDIX A: MODULAR ALGORITHMIC PROCEDURES AND PARAMETER SPECIFICATION
+% =============================================================================
+\section{Algorithmic Procedures and Parameter Specification}
+\label{ec:sec:algorithms}
+
+Four procedures specify initialization, variance learning, exploration versus replication, and terminal confirmation. They use the notation in the main paper and the default constants in Table~\ref{ec:tab:params}. These constants are common to the twelve test problems; the separately identified ablations and sensitivity configurations change only their specified components.
+
+\medskip
+\noindent\rule{\textwidth}{0.8pt}\par\nopagebreak
+\noindent\textbf{Algorithm A.1:} Split-Plot Structural Leverage Initialization and Sufficient Statistics\par\vspace{-4pt}\nopagebreak
+\noindent\rule{\textwidth}{0.4pt}\par\nopagebreak
+{\small\singlespacing
+\begin{enumerate}[leftmargin=1.8em,itemsep=1.5pt,topsep=2pt]
+\item \textbf{Inputs:} Discrete lattice $\Xcal$, budget $N$, initial budget fraction $\pi_1=0.17$, core replication count $r_0=3$, confirmation cap fraction $\pi_3=0.10$, public domain type $\vartheta_{\mathrm{dom}}\in\{\text{box},\text{profile},\text{graph}\}$.
+\item \textbf{Construct public dictionaries:} Compute discrete Gram--Schmidt orthonormal polynomials $P_{j,\ell}$, $\ell=1,2,3$, on each coordinate grid $\{x_{L,j},\ldots,x_{U,j}\}$. Assemble zero-mean variance basis $\varphi_v(x)\in\R^{p_v}$ and mean basis $\varphi_\mu(x)\in\R^{p_\mu}$ according to $\vartheta_{\mathrm{dom}}$.
+\item \textbf{Bounded split-plot budget partition:} Set Stage-1 cap $N_{1,\max}=110$ if $\pi_1\le 0.18$ and $\lfloor 0.35 N\rfloor$ otherwise, with
+\begin{align*}
+N_1&=\min\!\big(\max(24,\mathrm{round}(\pi_1 N)),\, N_{1,\max}\big),\\
+N_3&=\mathrm{round}(\pi_3 N),\\
+N_2&=N-N_1-N_3.
+\end{align*}
+Size the replicated core to $m_{\mathrm{pe}}=\min(\max(14,\mathrm{round}(0.036 N)),22)$ (reduced to $\max(4,\lfloor N_1/r_0\rfloor)$ if $m_{\mathrm{pe}} r_0 > N_1$) and assign $m_{\mathrm{sc}}=\max(0, N_1-m_{\mathrm{pe}} r_0)$ evaluations to unreplicated scouts. At $N\in\{300,500,800\}$, $(N_1,m_{\mathrm{pe}},m_{\mathrm{sc}},m_0)=(51,14,9,23)$, $(85,18,31,49)$, and $(110,22,44,66)$, respectively.
+\item \textbf{Greedy ridge-leverage selection:} Draw a stratified integer Latin hypercube design (LHD) pool $\mathcal{L}_0\subset\Xcal$ ($|\mathcal{L}_0|=1{,}600$). Sequentially select $m_0=m_{\mathrm{pe}}+m_{\mathrm{sc}}$ distinct designs $x^{(1)},\ldots,x^{(m_0)}$ maximizing $\ell_{\mathrm{lev},t}(x)=\varphi_v(x)^\top(H_{v,t}^\top H_{v,t}+\lambda_0 I)^{-1}\varphi_v(x)$ with $\lambda_0=0.25$.
+\item \textbf{Initial simulation and archiving:} Simulate $r_0$ independent replications at each core anchor $x^{(1)},\ldots,x^{(m_{\mathrm{pe}})}$ and $1$ replication at each scout $x^{(m_{\mathrm{pe}}+1)},\ldots,x^{(m_0)}$. For each unique design $x_i$, store $(n_i,\bar{Y}_i,\mathrm{SSE}_i)$ and raw constraint samples $\{Y_{3,i,\ell}\}_{\ell=1}^{n_i}$.
+\item \textbf{Initial synchronized fit:} Run Algorithm~A.2 on $\mathcal{R}$, fit universal-kriging mean models (Algorithm~A.3) on all $m_0$ designs, and perform one additional variance--mean pass if $|\mathcal{S}|\ge 20$ and $|\mathcal{R}|\ge 8$.
+\end{enumerate}}
+\noindent\rule{\textwidth}{0.8pt}
+\medskip
+
+\noindent\rule{\textwidth}{0.8pt}\par\nopagebreak
+\noindent\textbf{Algorithm A.2:} Heteroscedastic Log-Variance Learning with Pure-Error Calibration of Singleton Directions and Post-Pooling Total-SSE Adjustment\par\vspace{-4pt}\nopagebreak
+\noindent\rule{\textwidth}{0.4pt}\par\nopagebreak
+{\small\singlespacing
+\begin{enumerate}[leftmargin=1.8em,itemsep=1.5pt,topsep=2pt]
+\item \textbf{Inputs:} Archive $\{(x_i,n_i,\bar{Y}_i,\mathrm{SSE}_i)\}_{i=1}^m$, replicated set $\mathcal{R}=\{i:n_i\ge 2\}$, singleton set $\mathcal{S}=\{i:n_i=1\}$, synchronized mean models $\{\mathcal{M}_{\mu,k}\}_{k=1}^3$, feature-rescreening indicator $I_{\mathrm{res}}\in\{0,1\}$.
+\item \textbf{Moderated pure-error targets and neutral-scale tie handling on $\mathcal{R}$:} For each stochastic channel $k$ and $i\in\mathcal{R}$, let $\nu_i=n_i-1$, $S_{k,i}^2=\mathrm{SSE}_{k,i}/\nu_i$, and $\hat\sigma_{\mathrm{pool},k}^2=\max(\sum_{j\in\mathcal{R}}\mathrm{SSE}_{k,j}/\sum_{j\in\mathcal{R}}\nu_j,10^{-7})$. Flag zero-variation ties $\mathcal{C}_k=\{i\in\mathcal{R}:S_{k,i}^2\le\max(10^{-10}\hat\sigma_{\mathrm{pool},k}^2,10^{-11})\}$. On $\mathcal{R}\setminus\mathcal{C}_k$, compute lower-quantile prior scale $s_{0,k}^2=Q_{0.15}(\{S_{k,i}^2:i\in\mathcal{R}\setminus\mathcal{C}_k\})$ and geometric scale $s_{\mathrm{geom},k}^2$. With $\nu_0=0.08$ and $\tilde\nu_i=\nu_i+\nu_0$, set
+\begin{align*}
+w_{k,i}&=\log\!\left(\frac{\mathrm{SSE}_{k,i}+\nu_0 s_{0,k}^2}{\tilde\nu_i}\right)-\psi(\tilde\nu_i/2)+\log(\tilde\nu_i/2),\\
+\omega_{k,i}&=\psi_1(\tilde\nu_i/2)^{-1}.
+\end{align*}
+For $i\in\mathcal{C}_k$, assign neutral geometric scale $w_{k,i}=\log(s_{\mathrm{geom},k}^2)$ at reduced weight $0.15\,\omega_{k,i}$ to reduce the influence of zero-variation ties in the log-variance shape regression.
+\item \textbf{Singleton-isolated direction construction and pure-error calibration test:} When $I_{\mathrm{res}}=1$, $|\mathcal{S}|\ge 20$, and $|\mathcal{R}|\ge 8$:
+  \begin{enumerate}[label=(\alph*),leftmargin=1.5em,itemsep=1pt]
+  \item Reading \emph{only} $\{(x_j,Y_j):j\in\mathcal{S}\}$, fit an auxiliary sparse mean model and compute singleton leave-one-design-out (LOO) squared residuals $e_{-j,k}^2$ floored at $0.05\,\mathrm{median}_{l\in\mathcal{S}}(e_{-l,k}^2)$.
+  \item Select singleton-only variance direction $(\widehat{J}_{v,k}^{\mathcal{S}},\hat\theta_k^{\mathcal{S}})$ via weighted extended Bayesian information criterion (eBIC, $c_{\mathrm{eBIC}}=0.08$) and Bayesian ridge regression on $\mathcal{S}$.
+  \item Project onto $\mathcal{R}$ via $\hat z_{k,i}=\varphi_{v,\widehat{J}_{v,k}^{\mathcal{S}}}(x_i)^\top\hat\theta_{k,1:}^{\mathcal{S}}$ and run a one-degree-of-freedom weighted regression of $\{w_{k,i}\}_{i\in\mathcal{R}}$ on $\{\hat z_{k,i}\}_{i\in\mathcal{R}}$. Accept singleton fusion iff the slope satisfies $\hat s_{\mathrm{proj},k}\ge 0.15$ and the one-sided $F$-test satisfies $p_{1\text{-sided}}\le 0.05$.
+  \end{enumerate}
+\item \textbf{Synchronized singleton residual fusion:} When the pure-error calibration test passes, $|\mathcal{S}|\ge 20$, $|\mathcal{R}|\ge 8$, and $\mathcal{M}_{\mu,k}$ is synchronized on all $m$ designs, compute full universal-kriging (UK) LOO residuals $(e_{-i,k},(v_{-i,k}^{\mathrm{LOO}})^{1/2})$. Define the normalized median squared residual and its anchor residual-calibration weight by
+\begin{align*}
+m_{\mathrm{cal},k}
+&=\frac{\mathrm{median}_{i\in\mathcal R}
+ \left(e_{-i,k}^2/v_{-i,k}^{\mathrm{LOO}}\right)}{0.4549364},\\
+\kappa_{\mathrm{cal},k}
+&=\exp\{-1.6\max(m_{\mathrm{cal},k}-1.30,0)\}.
+\end{align*}
+If $\kappa_{\mathrm{cal},k}>0.15$, retain singletons whose epistemic mean variance is sufficiently small relative to the noise variance:
+\begin{align*}
+\kappa_{\mathrm{epi}}
+&=\begin{cases}
+0.90,&\kappa_{\mathrm{cal},k}>0.65,\\
+0.50,&\text{otherwise},
+\end{cases}\\
+\mathcal S_k^\star
+&=\left\{j\in\mathcal S:
+\hat v_{\mu,k}(x_j)\le\kappa_{\mathrm{epi}}
+\max\!\left(\hat\sigma_{\mathrm{pool},k}^2,
+\hat\sigma_{k,\mathrm{prev}}^2(x_j)\right)\right\}.
+\end{align*}
+If $|\mathcal{S}_k^\star|\ge 20$, append moderated singleton log-residual targets weighted by $0.85\,\kappa_{\mathrm{cal},k}\,\psi_1(0.575)^{-1}\,\pi_{\mathrm{rel},j}$ to $\mathcal{R}$, where $\pi_{\mathrm{rel},j}$ downweights residual-to-noise variance inflation.
+\item \textbf{Weighted eBIC screening, $F$-statistic shrinkage, and post-pooling Total-SSE shift:}
+  \begin{enumerate}[label=(\alph*),leftmargin=1.5em,itemsep=1pt]
+  \item When $I_{\mathrm{res}}=1$ or the model is first fitted, select active variance features $\widehat{J}_{v,k}$ ($|\widehat{J}_{v,k}|\le6$) by weighted forward--backward eBIC, using Kish effective sample size $n_{\mathrm{eff}}=(\sum_i\omega_i)^2/\sum_i\omega_i^2$ ($c_{\mathrm{eBIC}}=0.28$ fused; $0.38$ anchor-only). Otherwise retain the selected columns. Refit the Bayesian weighted ridge posterior $(\hat\theta_k,\Sigma_{\theta,k})$ on that support.
+  \item Evaluate weighted LOO mean squared error (MSE) and floored $F$-statistic $F_k=[(\mathrm{RSS}_0-\mathrm{RSS}_1)/d_1]/\max(\mathrm{RSS}_1/d_2,0.70)$ (with weighted residual sums of squares $\mathrm{RSS}_0,\mathrm{RSS}_1$) and Bonferroni-adjusted $p_{\mathrm{adj}}=\min(1,p_v p_{\mathrm{raw}})$. Set $\rho_k=0$ if heteroscedastic LOO MSE $\ge 0.992\times$ pooled LOO MSE or $p_{\mathrm{adj}}>p_{\mathrm{thresh}}$ ($0.10$ fused / $0.05$ anchor-only); else $\rho_k=\operatorname{clip}(1-1/\max(F_k,1),0,1)$ with floor $0.94$ when $p_{\mathrm{adj}}<0.01$.
+  \item Form
+  \begin{equation*}
+  \tilde\eta_k(x)=\operatorname{clip}((1-\rho_k)\log\hat\sigma_{\mathrm{pool},k}^2
+  +\rho_k\hat\eta_{\mathrm{het},k}(x),-11.5,4.0).
+  \end{equation*}
+  If $\rho_k>10^{-6}$, $\widehat J_{v,k}\ne\emptyset$, $|\mathcal R|\ge4$, and both numerator and denominator below exceed $10^{-12}$, set
+  \begin{equation}
+  \delta_{\mathrm{post},k}=\log
+  \frac{\sum_{i\in\mathcal R}\mathrm{SSE}_{k,i}}
+       {\sum_{i\in\mathcal R}\nu_i\exp\{\tilde\eta_k(x_i)\}};
+  \label{ec:eq:post_sse}
+  \end{equation}
+  otherwise set $\delta_{\mathrm{post},k}=0$. All replicated anchors, including $\mathcal C_k$, enter the sums. Return
+  \begin{equation*}
+  \hat\eta_k(x)=\operatorname{clip}(\tilde\eta_k(x)+\delta_{\mathrm{post},k},-11.5,4.0).
+  \end{equation*}
+  For selected-feature row $h_v(x)$, the log-variance working uncertainty is
+  \begin{equation}
+  \hat v_{\eta,k}(x)=\operatorname{clip}\!\left(
+  (1-\rho_k)^2(\Sigma_{\theta,k})_{00}
+  +\rho_k^2 h_v(x)^\top\Sigma_{\theta,k}h_v(x),10^{-5},2.5\right).
+  \label{ec:eq:eta_working_var}
+  \end{equation}
+  When no feature is selected or $\rho_k\le10^{-6}$, use the pooled log-variance and $(\Sigma_{\theta,k})_{00}$ floored at $10^{-6}$ instead.
+  \end{enumerate}
+\end{enumerate}}
+\noindent\rule{\textwidth}{0.8pt}
+\medskip
+
+\noindent\rule{\textwidth}{0.8pt}\par\nopagebreak
+\noindent\textbf{Algorithm A.3:} Three-Pass Synchronized Universal-Kriging Update and Stage-2 Explore-versus-Replicate Sampling\par\vspace{-4pt}\nopagebreak
+\noindent\rule{\textwidth}{0.4pt}\par\nopagebreak
+{\small\singlespacing
+\begin{enumerate}[leftmargin=1.8em,itemsep=1.5pt,topsep=2pt]
+\item \textbf{Inputs:} Archive $\mathcal{D}_t$, Stage-2 budget $N_2$, rescreening period $T_{\mathrm{res}}=15$, trust-region (TR) bank of size $R_{\mathrm{TR}}=4$ (three scalarization-oriented regions and one objective-aware diversity region).
+\item \textbf{For $t=1,\ldots,N_2$ do:}
+  \begin{enumerate}[label=(\alph*),leftmargin=1.5em,itemsep=1pt]
+  \item Evaluate factorized posteriors $(\hat\mu_k,\hat v_{\mu,k},\hat\eta_k,\hat v_{\eta,k})$ and 7-point Gauss--Hermite log feasibility probabilities $\log\widehat{P}_{\mathrm{feas}}(x_i)$ under $\hat q_{1-\alpha}$.
+  \item Update trust-region centers and discrete radii $\{r_{\mathrm{TR},b}\}_{b=1}^4$ based on feasible hypervolume progress.
+  \item Generate discrete neighbor candidates inside each trust region plus global random scouts. Form the nondominated predicted objective set $\mathcal P_t$ from observed designs with $\widehat P_{\mathrm{feas}}\ge0.60$. If nonempty, maximize analytical two-dimensional constrained expected hypervolume improvement (EHVI), $\alpha_{\mathrm{cEHVI}}(x)=\mathrm{EHVI}(x;\mathcal P_t)\widehat P_{\mathrm{feas}}(x)$, over new candidates. For scores at or below $10^{-12}$, resolve their ordering in log space. If $\mathcal P_t$ is empty, choose the largest log working feasibility probability and omit replication scoring.
+  \item If a frontier is available, evaluate the complete replication score~\eqref{ec:eq:rep_score} on the eligible set~\eqref{ec:eq:rep_candidates}, using the synchronized rank-one update in Proposition~\ref{ec:prop:uk}.
+  \item Select the best replication if adaptive replication is enabled and its positive score strictly exceeds the best new-design score. Otherwise evaluate the best new candidate.
+  \item Simulate $Y(x_{t+1})$, update $\mathcal{D}_{t+1}$, and execute a \emph{three-pass synchronized refit} with $I_{\mathrm{res}}=\mathbb{I}(t\bmod T_{\mathrm{res}}=0 \text{ or } t=N_2)$: (i) update mean models $\{\mathcal{M}_{\mu,k}\}$ (rescreening mean columns, active subspace coordinates, and kernel hyperparameters $(\varsigma_k^2,\ell_k)$ only when $I_{\mathrm{res}}=1$, else holding all three strictly frozen); (ii) update log-variance models via Algorithm~A.2; (iii) unconditionally perform a fast fixed-support, fixed-subspace, fixed-hyperparameter generalized least squares (GLS) and Cholesky refresh of $\{\mathcal{M}_{\mu,k}\}$ against the updated variance diagonal, followed by empirical standardized-residual tail calibration of $\hat q_{1-\alpha}$.
+  \end{enumerate}
+\end{enumerate}}
+\noindent\rule{\textwidth}{0.8pt}
+\medskip
+
+\subsection*{Working probability and the complete Stage-2 score}
+
+The seven physicists' Hermite nodes $\zeta_g^{\mathrm{GH}}$ and normalized weights $W_g^{\mathrm{GH}}=w_g/\sqrt{\pi}$ give the following implemented probability calculation, evaluated with the log-sum-exp (LSE) operator:
+\begin{align}
+\eta_g(x)&=\hat\eta_3(x)+\sqrt{2\max\{\hat v_{\eta,3}(x),10^{-10}\}}\,\zeta_g^{\mathrm{GH}},\nonumber\\
+\sigma_g(x)&=\exp\{\tfrac12\operatorname{clip}(\eta_g(x),-12,5)\},\nonumber\\
+\log\widehat P_{\mathrm{feas}}(x)
+&=\operatorname{LSE}_{g=1}^7\left[
+\log W_g^{\mathrm{GH}}+\log\Phi\!\left(
+\frac{\tau-\hat\mu_3(x)-\hat q_{1-\alpha}\sigma_g(x)}
+{\sqrt{\max\{\hat v_{\mu,3}(x),10^{-10}\}}}\right)\right].
+\label{ec:eq:gh_working}
+\end{align}
+Probabilities used in ordinary arithmetic are clipped to $[10^{-12},1-10^{-12}]$; log-space ordering preserves differences in the small-probability tail.
+
+Let $P_i=\widehat P_{\mathrm{feas}}(x_i)$ and let $k_i$ count physical threshold exceedances. The default replication candidates are
+\begin{equation}
+\mathcal C_{\mathrm{rep}}
+=\left\{i:\begin{array}{l}
+0.16\le P_i\le0.90,\quad n_i<8,\\
+n_i<4\ \text{or}\ k_i/n_i\le2.2\alpha
+\end{array}\right\}.
+\label{ec:eq:rep_candidates}
+\end{equation}
+The count limit applies to Stage~2, not terminal confirmation. Denote by $H_i$ the hypervolume gain from adding the predicted objectives to $\mathcal P_t$, or the removal loss if that point is already represented on the front (Euclidean matching tolerance $10^{-8}$). Define
+\begin{align}
+J_i&=\max\{H_i,\mathrm{EHVI}(x_i;\mathcal P_t)\},\nonumber\\
+a_i&=\operatorname{clip}\!\left(
+\frac{\Delta v_{\mu,i}}{\max\{\hat v_{\mu,3}(x_i),10^{-10}\}},0,0.99\right),\nonumber\\
+b_i&=\begin{cases}
+0.35,&n_i=1,\\
+\displaystyle\frac12\max\!\left\{
+\frac{\psi_1((n_i-1)/2)-\psi_1(n_i/2)}
+{\max\{\psi_1((n_i-1)/2),10^{-6}\}},0\right\},&n_i\ge2,
+\end{cases}\nonumber\\
+h_i&=\frac{-P_i\log P_i-(1-P_i)\log(1-P_i)}{\log2},\nonumber\\
+I_i&=\min\{(1-\eta_w)a_i+\eta_w b_i,0.90\},\nonumber\\
+\alpha_{\mathrm{rep}}(x_i)&=d_{\mathrm{pool}}J_i h_i I_i.
+\label{ec:eq:rep_score}
+\end{align}
+The decrease $\Delta v_{\mu,i}$ is the constraint-mean rank-one reduction in Proposition~\ref{ec:prop:uk}. The factor $J_i$ measures frontier relevance, $h_i$ emphasizes uncertain feasibility, and $I_i$ measures reducible information. Designs with $J_i\le10^{-8}$ receive score zero. Normally $\eta_w=0.35$ and $d_{\mathrm{pool}}=1$; if $\rho_3\le0.1$ and $|\mathcal R|\ge20$, use $\eta_w=0$ and $d_{\mathrm{pool}}=0.35$. A configured replication multiplier additionally multiplies $d_{\mathrm{pool}}$ (default 1). This modifies the sampling score, not whether the variance model is fitted.
+
+\noindent\rule{\textwidth}{0.8pt}\par\nopagebreak
+\noindent\textbf{Algorithm A.4:} Closed-Loop Demand-Driven Confirmation, Conservative Working Safeguard, and Frontier Extraction (Stage~3)\par\vspace{-4pt}\nopagebreak
+\noindent\rule{\textwidth}{0.4pt}\par\nopagebreak
+{\small\singlespacing
+\begin{enumerate}[leftmargin=1.8em,itemsep=1.5pt,topsep=2pt]
+\item \textbf{Inputs:} Stage-2 archive, confirmation cap $N_3$, finalist cap $q_{\max}=12$, admission threshold $\gamma_{\mathrm{term}}=0.72$, vetoed set $\mathcal{V}_{\mathrm{veto}}=\emptyset$, midpoint index $t_{\mathrm{mid}}=\lfloor N_3/2\rfloor$ if $N_3\ge 16$ (else $-1$), unfitted-observation flag $U_{\mathrm{s3}}=0$.
+\item \textbf{Hybrid assessment and empirical exceedance criterion:} Compute the four hybrid quantities in~\eqref{ec:eq:hybrid_assessment}, substitute them into~\eqref{ec:eq:gh_working}, and denote the result by $\widehat P_{\mathrm{hyb}}(x_i)$. Use
+\begin{equation*}
+\mathcal E_i=\begin{cases}
+\mathbb I(k_i=0),&n_i=1,\\
+\mathbb I(p_{\mathrm{bin}}(k_i;n_i,\alpha)\ge0.30)
+\mathbb I(n_i<8\ \text{or}\ k_i/n_i\le\alpha+0.025),&n_i\ge2.
+\end{cases}
+\end{equation*}
+Here $p_{\mathrm{bin}}(k;n,\alpha)=\Prob(\mathrm{Bin}(n,\alpha)\ge k)$, with value 1 at $k=0$.
+\item \textbf{Global prediction-equivalent finalist selection:} Construct active finalist set $\mathcal{A}_{t_3}$ ($|\mathcal{A}_{t_3}|\le q_{\max}$, excluding $\mathcal{V}_{\mathrm{veto}}$) using the blended objective vector $\widetilde\mu_{1:2,i}$ in~\eqref{ec:eq:hybrid_objectives}. Keep at most one representative within the $\ell_\infty$ tolerance $\varepsilon_{\mathrm{tie}}=10^{-8}$, preferring replicated designs, then larger $\log\widehat P_{\mathrm{hyb}}$, then larger counts. Apply the tolerance across the first nondomination layer, subsequent layers, and low-score candidates, excluding prediction-equivalent copies of first-layer representatives before filtering the next layer.
+\item \textbf{Confirmation loop ($t_3=1,\ldots,N_3$):} Set $I_{\mathrm{mid}}=\mathbb{I}(t_3=t_{\mathrm{mid}})$. Mark finalist $i\in\mathcal{A}_{t_3}$ \emph{confirmed} if $(n_i\ge 2, k_i=0, \widehat{P}_{\mathrm{hyb}}\ge 0.99)$, or $(n_i\ge 4, k_i=0, \widehat{P}_{\mathrm{hyb}}\ge 0.92)$, or $(n_i\ge 10, \mathcal{E}_i=1, \widehat{P}_{\mathrm{hyb}}\ge 0.85)$.
+  \begin{enumerate}[label=(\alph*),leftmargin=1.5em,itemsep=1pt]
+  \item \textbf{Synchronized demand-driven return to exploration:} If all $i\in\mathcal{A}_{t_3}$ appear confirmed and $N_2>0$: if $U_{\mathrm{s3}}=1$, first run a fixed-support three-pass refit ($I_{\mathrm{res}}=0$), set $U_{\mathrm{s3}}=0$, and recompute $(\widehat{P}_{\mathrm{hyb}},\mathcal{E},n,k)$. If all $i\in\mathcal{A}_{t_3}$ remain confirmed and refreshing $\mathcal{A}_{t_3}$ yields no unconfirmed frontier candidates, redirect step $t_3$ to Stage-2 explore-versus-replicate search (Algorithm~A.3), run a synchronized refit with $I_{\mathrm{res}}=I_{\mathrm{mid}}$, set $U_{\mathrm{s3}}=0$, refresh $\mathcal{A}_{t_3}$, and proceed to $t_3+1$.
+  \item \textbf{Boundary confirmation and veto:} Otherwise replicate the active finalist maximizing priority~\eqref{ec:eq:confirmation_priority}, set $U_{\mathrm{s3}}=1$, and immediately add it to $\mathcal V_{\mathrm{veto}}$ if its updated count is at least 2 and its binomial tail probability is below $p_{\mathrm{veto}}=0.30$.
+  \item \textbf{Periodic refresh:} Whenever $I_{\mathrm{mid}}=1$, $t_3\bmod 4=0$, $t_3=N_3$, or $|\mathcal{A}_{t_3}|<\max(3,\lfloor q_{\max}/3\rfloor)$, execute a synchronized refit with $I_{\mathrm{res}}=I_{\mathrm{mid}}$, set $U_{\mathrm{s3}}=0$, veto newly failing finalists, and (for $t_3<N_3$) refresh $\mathcal{A}_{t_3}$.
+  \end{enumerate}
+\item \textbf{Terminal fixed-support update and frontier extraction:} Run one final synchronized refit ($I_{\mathrm{res}}=0$). Admit replicated designs ($n_i\ge 2$) with $\mathcal{E}_i=1$ and $\widehat{P}_{\mathrm{hyb}}(x_i)\ge\gamma_{\mathrm{term}}$; when Stage~3 is enabled and at least one replicated design is admitted, singletons ($n_i=1$) require $\mathcal{E}_i=1$ and $\widehat{P}_{\mathrm{hyb}}(x_i)\ge\min(\gamma_{\mathrm{term}}+0.13,0.85)$. Otherwise, all designs satisfying $\mathcal E_i=1$ use the threshold $\gamma_{\mathrm{term}}$. If empty, relax to $\mathcal{E}_i=1$ and $\widehat{P}_{\mathrm{hyb}}\ge 0.50$; if still empty, choose one design by~\eqref{ec:eq:empty_return}. Return the non-dominated subset $\widehat{\mathcal{P}}$ under hybrid objective means with global $\varepsilon_{\mathrm{tie}}=10^{-8}$ representative selection.
+\end{enumerate}}
+\noindent\rule{\textwidth}{0.8pt}
+\medskip
+
+\subsection*{Terminal assessment and confirmation priority}
+
+When the ordinary admission set is empty even at threshold $0.50$, let $\mathcal E=\{i:\mathcal E_i=1\}$ and $\ell_i=\log\widehat P_{\mathrm{hyb}}(x_i)$. The one-design return is
+\begin{equation}
+i^*=\begin{cases}
+\arg\max_{i\in\mathcal E}\{\ell_i+0.02\min(n_i,8)\},&\mathcal E\ne\varnothing,\\
+\arg\min_i\{k_i/n_i-10^{-3}\ell_i\},&\mathcal E=\varnothing.
+\end{cases}
+\label{ec:eq:empty_return}
+\end{equation}
+This rule uses the empirical exceedance criterion when available, with a bounded preference for replication; otherwise it prioritizes the observed exceedance fraction.
+
+
+For an observed design, let $\hat\sigma_{3,\mathrm{surr}}^2(x_i)=\exp\{\hat\eta_3(x_i)\}$. The empirical weight and moderated within-design variance are
+\begin{align*}
+w_{\mathrm{hyb},i}&=\mathbb I(n_i\ge3)\frac{n_i}{n_i+4},\\
+\tilde s_{3,i}^2&=\begin{cases}
+\displaystyle\frac{\mathrm{SSE}_{3,i}+4\hat\sigma_{3,\mathrm{surr}}^2(x_i)}{n_i+3},&n_i\ge2,\\
+\hat\sigma_{3,\mathrm{surr}}^2(x_i),&n_i=1.
+\end{cases}
+\end{align*}
+The assessment quantities are
+\begin{align}
+\mu_{3,i}^{\mathrm{hyb}}&=\max\{\hat\mu_3(x_i),
+(1-w_{\mathrm{hyb},i})\hat\mu_3(x_i)+w_{\mathrm{hyb},i}\bar Y_{3,i}\},\nonumber\\
+\sigma_{3,i}^{2,\mathrm{hyb}}&=\max\{\hat\sigma_{3,\mathrm{surr}}^2(x_i),
+(1-w_{\mathrm{hyb},i})\hat\sigma_{3,\mathrm{surr}}^2(x_i)
++w_{\mathrm{hyb},i}\tilde s_{3,i}^2,10^{-8}\},\nonumber\\
+v_{\mu,3,i}^{\mathrm{hyb}}&=\max\{(1-w_{\mathrm{hyb},i})\hat v_{\mu,3}(x_i)
++w_{\mathrm{hyb},i}\tilde s_{3,i}^2/n_i,10^{-10}\},\nonumber\\
+v_{\eta,3,i}^{\mathrm{hyb}}&=\begin{cases}
+\min\{\hat v_{\eta,3}(x_i),2/(n_i+1)\},&n_i\ge3,\\
+\hat v_{\eta,3}(x_i),&n_i<3.
+\end{cases}
+\label{ec:eq:hybrid_assessment}
+\end{align}
+Substitute $(\mu_{3,i}^{\mathrm{hyb}},v_{\mu,3,i}^{\mathrm{hyb}},
+\log\sigma_{3,i}^{2,\mathrm{hyb}},v_{\eta,3,i}^{\mathrm{hyb}})$ into~\eqref{ec:eq:gh_working}. The two maximum operations prevent downward empirical corrections in the plug-in constraint mean and scale. The log-variance uncertainty cap is a working adjustment, separate from the linear variance bound in Proposition~\ref{ec:prop:cs_safeguard}.
+
+The objective blend used for finalist selection, terminal nondomination, and tolerance-based representative selection is
+\begin{align}
+w_{\mathrm{obj},i}&=\mathbb I(n_i\ge4)\frac{n_i}{n_i+6},\nonumber\\
+\widetilde\mu_{k,i}&=(1-w_{\mathrm{obj},i})\hat\mu_k(x_i)
++w_{\mathrm{obj},i}\bar Y_{k,i},\qquad k\in\{1,2\}.
+\label{ec:eq:hybrid_objectives}
+\end{align}
+These quantities use the optimization observations. Independent-validation means are computed only after the recommendations have been fixed.
+
+The next-confirmation calculation uses the original fitted surrogate rather than the hybrid inputs. Define
+\begin{align}
+\hat c_i&=\hat\mu_3(x_i)+\hat q_{1-\alpha}\exp\{\hat\eta_3(x_i)/2\}-\tau,\nonumber\\
+s_{c,i}&=\left[\max\{\hat v_{\mu,3}(x_i),10^{-10}\}
++\frac{\hat q_{1-\alpha}^{\,2}\exp\{\hat\eta_3(x_i)\}}{4}
+\max\{\hat v_{\eta,3}(x_i),10^{-10}\}\right]^{1/2}.
+\label{ec:eq:confirmation_se}
+\end{align}
+Here $s_{c,i}$ is a delta-method standard error (SE) under the factorized working model. For an active finalist, let
+\begin{align*}
+b_{\mathrm{rep}}(n_i)&=\begin{cases}
+2.2,&n_i=1,\\
+1.35,&2\le n_i<4,\\
+1,&n_i\ge4,
+\end{cases}\\
+d_{\mathrm{cert},i}&=\begin{cases}
+0.20,&n_i\ge8,\ \widehat P_{\mathrm{hyb}}(x_i)\ge0.90,\ \mathcal E_i=1,\\
+1,&\text{otherwise}.
+\end{cases}
+\end{align*}
+The priority is
+\begin{equation}
+\alpha_{\mathrm{conf}}(x_i)=\frac{s_{c,i}}{|\hat c_i|+0.025}
+\frac{b_{\mathrm{rep}}(n_i)d_{\mathrm{cert},i}}{\sqrt{n_i}}.
+\label{ec:eq:confirmation_priority}
+\end{equation}
+The first ratio emphasizes unresolved boundary decisions. The remaining factors promote collection of within-design information and reduce repeated confirmation of already well-supported candidates.
+
+\begin{table}[htbp]
+\centering\scriptsize\singlespacing
+\setlength{\tabcolsep}{1.8pt}
+\caption{Fixed algorithmic parameters of \SHetMOO{} across all synthetic and operational experiments.}
+\label{ec:tab:params}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.35cm}ll>{\raggedright\arraybackslash}X@{}}
+\toprule
+Component & Symbol / Parameter & Fixed Value & Role \\
+\midrule
+Stage-1 design & $(\pi_1, r_0, N_{1,\max}, \lambda_0)$ & $(0.17,\, 3,\, 110,\, 0.25)$ & Split-plot budget, cap, leverage ridge \\
+Core anchor count & $m_{\mathrm{pe}}(N)$ & $\min(\max(14,\mathrm{round}(0.036N)),22)$ & Sparse pure-error anchor core \\
+Stage-3 cap & $(\pi_3, q_{\max})$ & $(0.10,\, 12)$ & Demand-driven confirmation cap \\
+Empirical-Bayes (EB) moderation & $(\nu_0, q_{\mathrm{prior}}, w_{\mathrm{tie}})$ & $(0.08,\, 0.15,\, 0.15)$ & Pure-error moderation and zero-variation weighting \\
+$\mathcal{S}\to\mathcal{R}$ calibration & $(s_{\min}, p_{\mathrm{split}}, c_{\mathrm{eBIC}}^{\mathcal{S}})$ & $(0.15,\, 0.05,\, 0.08)$ & Pure-error calibration of singleton directions \\
+Variance screening & $(s_{v,\max}, c_{\mathrm{eBIC}}, \text{floor})$ & $(6,\, 0.28/0.38,\, 0.70)$ & Weighted feature selection and variance shrinkage \\
+Mean/GP subspace & $(s_{\mu,\max}, d_{\mathrm{sub}}, T_{\mathrm{res}})$ & $(10,\, 8,\, 15)$ & Sparse trend, frozen subspace, rescreen \\
+Trust regions & $(R_{\mathrm{TR}}, |\mathcal{L}_0|, \text{pooled-state adjustment})$ & $(4,\, 1{,}600,\, \rho_3\le 0.1, |\mathcal{R}|\ge 20)$ & Multi-region search and pooled-state replication \\
+Safeguard & $(\nu_{\mathrm{mod}}, p_{\mathrm{veto}})$ & $(4.0,\, 0.30)$ & Conservative blend and binomial veto \\
+Admission & $(\gamma_{\mathrm{term}}, \Delta_{\mathrm{sing}}, \varepsilon_{\mathrm{tie}})$ & $(0.72,\, +0.13 \text{ cap } 0.85,\, 10^{-8})$ & Terminal admission and distinct-objective selection \\
+\bottomrule
+\end{tabularx}
+\end{table}
