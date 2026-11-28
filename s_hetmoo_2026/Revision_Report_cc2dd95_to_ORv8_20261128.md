@@ -127,3 +127,20 @@ python paper/or_v8_20261128/compare_revisions_or_v8.py
 ```
 
 - **实测汇总**：`self_test=0`、`verify=0`（`0` 编码问题；主文总 **30 页**，不含参考文献与文末表 **25 页**；EC **30 页**）、`sfa=0`（`55` 组人工符号、`28` 公式块、`49/49` 简称首展通过）、`sympy=0`、`lean=0`、`compare=0`，双 PDF 关键页面（含标题摘要、Fig. 4–5 新 `$\mu_1,\mu_2$` 轴标、文末 Tables 1–4、Conclusion、EC Table A.1、Prop. B.4 等号条件、§B.5 与 Table C.2）全部经渲染目检确认版面洁净无瑕。
+
+---
+
+## 七、`cc2dd95 → OR-v8` 修改对照表与关键交付物 SHA-256 指纹账本
+
+完整独立对照文件见 [longitudinal_comparison_cc2dd95_to_or_v8.md](results_or_v8_20261128/merged/publication_details/longitudinal_comparison_cc2dd95_to_or_v8.md) 与 [LONGITUDINAL_COMPARISON_ORv4_to_ORv8.json](paper/or_v8_20261128/LONGITUDINAL_COMPARISON_ORv4_to_ORv8.json)。核心交付物 SHA-256（前 16 位）与字节数如下：
+
+| 关键交付物路径 | 字节数 | SHA-256（前 16 位） | 说明 |
+|---|---:|---|---|
+| [paper/or_v8_20261128/S_HetMOO_Operations_Research_Manuscript.pdf](paper/or_v8_20261128/S_HetMOO_Operations_Research_Manuscript.pdf) | 1,016,846 | `b9d0ca238f826537` | 最新主文 PDF（30 页；正文 25 页；Tables 1–4 在 References 后） |
+| [paper/or_v8_20261128/S_HetMOO_Electronic_Companion.pdf](paper/or_v8_20261128/S_HetMOO_Electronic_Companion.pdf) | 722,066 | `685cb81ebb4a1245` | 最新电子补充材料 PDF（30 页 $\le$ 主文） |
+| [results_or_v8_20261128/merged/SINGLE_RUN_HV_AND_BOTORCH_AUDIT.json](results_or_v8_20261128/merged/SINGLE_RUN_HV_AND_BOTORCH_AUDIT.json) | 6,288 | `22843c5c191e6640` | `gpu2` `t42746` 零仿真修正后的 5,400 单跑 `hv_feas` 与 BoTorch 审计 |
+| [paper/or_v8_20261128/SYMBOLIC_PROOF_AUDIT.json](paper/or_v8_20261128/SYMBOLIC_PROOF_AUDIT.json) | 3,445 | `ace325182ed8b7b9` | 分层 SymPy/NumPy 校验输出（含 15 例真实 $k^\star(n)$ KL Chernoff） |
+| [paper/or_v8_20261128/S_HetMOO_Proofs.lean](paper/or_v8_20261128/S_HetMOO_Proofs.lean) | 9,160 | `f6721ff84f1561bb` | Lean 4.36.0 `Rat` 6 项标量代数核心（0 `sorry`） |
+| [cluster/or_v8_20261128/recompute_forensic_and_figures_or_v8.py](cluster/or_v8_20261128/recompute_forensic_and_figures_or_v8.py) | 7,134 | `516c9b9a76b9802f` | `gpu2` 零仿真取证修正与矢量图重绘脚本 |
+| [paper/generate_or_v8_figures.py](paper/generate_or_v8_figures.py) | 15,944 | `f9e2fa142f1a76e1` | 统一 Fig. 4(a)/5(a) $\mu_1,\mu_2$ 轴标的发表级矢量图生成脚本 |
+
