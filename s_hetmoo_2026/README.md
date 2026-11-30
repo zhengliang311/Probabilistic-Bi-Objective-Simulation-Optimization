@@ -1,4 +1,20 @@
-# 最新入口：OR-v9 数学定义、图形语义与成稿精修（2026-11-28）
+# 最新入口：OR-v10 路线 A 算法核心升级、零泄露迭代轨迹追踪与 *Operations Research* 顶刊级全文重构（2026-11-30）
+
+基于 `8b40d06`（`OR-v9`，分支 `codex/shetmoo-stage3-20261124`）执行预冻结路线 A；全部外部基线（`baselines/`）、全部 12 个测试问题与运营仿真器（`benchmarks/`、`ed_staffing_24.py`、`microgrid_bess_24.py`）、公开字典与 EHVI 核心（`skeleton.py`、`acquisition.py`）保持 **0 行改动**，历史目录（`OR-v4..v9`）完整只读保留。
+
+- [最新主文 PDF（35 页；Abstract 188 词零公式；Tables 1–4 位于 References 后）](paper/or_v10_20261130/S_HetMOO_Operations_Research_Manuscript.pdf) / [电子补充材料 PDF（32 页；1-对-1 完整证明 + 迭代轨迹表）](paper/or_v10_20261130/S_HetMOO_Electronic_Companion.pdf)
+- [`8b40d06 → OR-v10` 逐项修改记录、科学依据与可追溯修订报告](Revision_Report_8b40d06_to_ORv10_20261130.md) / [五版本纵向与 `8b40d06 → OR-v10` 逐题对照及 SHA-256 账本](results_or_v10_20261130/merged/publication_details/comparison_8b40d06_to_or_v10.md)
+- [先导深度评审与路线 A 预冻结方案](Comprehensive_Review_8b40d06_and_OR_Upgrade_Plan_20261130.md) / [零冲突符号、公式与首现缩略语审计（37 组 / 55 公式 / 55/55 简称通过）](Symbol_Formula_Acronym_Audit_ORv10_20261130.md)
+- [Lean 4.36.0 9 项核心定理形式化证明（0 `sorry`）](paper/or_v10_20261130/S_HetMOO_Proofs.lean) / [SymPy 7 残差 `0` + 25×8×8 ARD UK 核验回执](paper/or_v10_20261130/SYMBOLIC_PROOF_AUDIT.json) / [12 项总检器（`PASS`, `0` issues）](paper/or_v10_20261130/verify_or_v10_manuscript.py) / [成稿复建与核验说明](paper/or_v10_20261130/REBUILD.md)
+- [全 12 表复现脚本](paper/generate_or_v10_tables.py) / [全 6 图复现脚本（含新增 Fig. 3 迭代轨迹图）](paper/generate_or_v10_figures.py) / [335 片 HPC 复算清单与归并脚本](cluster/or_v10_20261130/) / [7,160 条规范记录零冲突归并摘要（0 原始 `.jsonl`）](results_or_v10_20261130/merged/MERGE_SUMMARY.json)
+
+本轮完成三项核心升级并经 HPC 全量 20 种子复算（`pytest` **55/55** 通过；Stage-0 两轮门控剔除 `DerSimonian–Laird` 与 `C_quad_v`；Stage-1 **335/335 分片、2,680 组新跑**与 4,320 保留外部基线 + 160 派生精确归并为 `7,160` 条记录）：
+1. **代理与确认核心升级**：分通道解耦各向异性 ARD Matérn-5/2 UK 均值子空间 $\mathcal{Z}_k$（解析梯度 L-BFGS-B）、纯误差锚点权重上限（`4.0×median`）、有效字典重数 $d_{\mathrm{eff}}$ $F$-收缩、Stage-3 $n\ge 2$ 保守防线 + 平滑共轭精度更新 + 边界未重复首复核优先（$n=1\to 2$），以及零泄露迭代轨迹与 `GD` 追踪。
+2. **全量 20 种子实证跃升**：合成 10 题 $N=800$ `S-HetMOO` 均值 HV 达 **93.76%**（领先全部 6 外部基线及 `Hom-S-MOO` `+4.18 pp`，对 `Hom-S-MOO` **8/9** 异方差题 Holm 显著胜 0 负；8 个未打乱异方差题对外部基线 **15 胜 0 负**）、全部三预算均获 9 法最低 CVR（`2.11% / 0.98% / 0.77%`）与外部最低 IGD（`0.0644 / 0.0518 / 0.0355`）、三大消融全部 Holm 显著；`ED-Staff-24` ($N=800$) 严格 OOS HV 升至 **`0.6005±0.0910`**、CVR 降至 **`15.27%`**、All-Feas 翻倍至 **`60.0%`**（10 法第一）、OOS 验证成本较 `Unrep` 降 `39.0%`；`Microgrid-BESS-24` $N=300$ 居 10 法第一（`0.00979`），并如实披露 $N=500,800$ 逆变器下垂钳位点质量下的池化权衡。
+3. **12 项 *Operations Research* 顶刊级稿件重构**：对标 11 篇已发表 *OR* 顶刊与 Tan 原稿完成零公式 Abstract/Intro、Section 1.1 贡献、71/71 文献双射、Example 1、Algorithm 1 框、37 组零冲突符号与 55/55 首现缩略语核查、Section 5.1.3 迭代轨迹（Fig. 3 + EC Tables C.11–C.12）与 Section 5.3 管理启示；双 PDF 编译 0 错 0 超宽、全套 5 项核验脚本均退出 `0` 并完成逐图逐页视觉目检。
+
+---
+# 历史入口：OR-v9 数学定义、图形语义与成稿精修（2026-11-28）
 
 基于 `1914ef4` 落实独立评审及英文应用稿。新稿位于 `paper/or_v9_20261128/`；原提交、稿件和实验结果保留。新增优化与独立验证仿真均为 **0**，算法源码及既有结果数值不变。
 
@@ -7,6 +23,7 @@
 - [原评审](../reviews/review_1914ef4_20261128/Review_1914ef4_20261128.md) / [改进方案](../reviews/review_1914ef4_20261128/Improvement_Plan_1914ef4_20261128.md) / [英文应用稿](../reviews/review_1914ef4_20261128/Editorial_Rewrite_1914ef4_20261128.tex)
 - [图形复现脚本](paper/generate_or_v9_figures.py) / [GPU2 任务及小型验收记录](cluster/or_v9_20261128/)
 - [符号、公式与简称目录](Symbol_Formula_Acronym_Audit_ORv9_20261128.md) / [最终验收摘要](cluster/or_v9_20261128/DOCUMENT_VALIDATION.json) / [成稿构建说明](paper/or_v9_20261128/REBUILD.md)
+- [既有结果的 HV/IGD 预算响应与发现](cluster/metric_budget_20261128/FINDINGS.md) / [12 题全部方法比较图](cluster/metric_budget_20261128/outputs/budget_response.pdf) / [过程指标与最小记录规范](cluster/metric_budget_20261128/ANYTIME_METRICS_AND_RECORDING.md)：GPU2 任务 `t42836` 已完成，零新增仿真；三个预算为分别完整运行的终点，过程记录规范尚未实现。
 
 主文 **31 页**（包含文末表的非参考文献页数上界 **28 页**），EC **31 页**。GPU2 零仿真任务 **t42803** 完成；两稿重新编译及文稿检查通过，全部 10 个数值表、固定参数和原算法代码保持不变。
 
