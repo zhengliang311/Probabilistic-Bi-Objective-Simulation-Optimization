@@ -36,6 +36,7 @@ from baselines.sota_baselines import (
     BoTorchQLogNEHVIBaseline,
     HetGPCParEGOBaseline,
     MORBOcBaseline,
+    MethodRunResult,
     SAASBOCMOOBaseline,
     SKMOOMOCBABaseline,
     TanGPRKGScalableBaseline,
@@ -44,7 +45,7 @@ from baselines.sota_baselines import (
 )
 from engineering_cases.ed_staffing_24 import EDStaffing24Problem
 from phase0_tan_errata.problems import compute_hv_2d, pareto_nondominated_mask
-from s_hetmoo.optimizer import SHetMOOConfig
+from s_hetmoo.optimizer import SHetMOOConfig, SHetMOOOptimizer
 
 
 DEFAULT_METHODS = [
@@ -88,7 +89,57 @@ def _run_one(job: Tuple[int, str, int, int]) -> Dict[str, Any]:
     prob = EDStaffing24Problem(tau_p90_wait_hr=0.75, alpha=0.05)
 
     if method == "S-HetMOO":
-        res = wrap_s_hetmoo(prob, SHetMOOConfig(total_budget=budget), seed, "S-HetMOO")
+        # Compact zero-leakage milestone checkpoints for iterative OOS HV/CVR curve analysis
+        ckpts = tuple(sorted({int(round(budget * f)) for f in (0.35, 0.55, 0.75, 0.90)}))
+        s_res = SHetMOOOptimizer(
+            prob,
+            SHetMOOConfig(total_budget=budget, record_trace=True, trace_checkpoints=ckpts),
+            method_name="S-HetMOO",
+        ).run(seed=seed)
+        res = MethodRunResult(
+            method_name="S-HetMOO",
+            problem_name=prob.name,
+            seed=seed,
+            total_budget=budget,
+            total_evals=s_res.total_evals,
+            wall_time_sec=s_res.wall_time_sec,
+            avg_decision_ms=s_res.avg_decision_ms,
+            recommended_x=s_res.recommended_x,
+            n_unique_designs=s_res.n_unique_designs,
+            extra={
+                "calibrated_q": s_res.calibrated_q,
+                "rho3": s_res.shrinkage_rho3,
+                "s1": s_res.n_stage1_evals,
+                "s2_new": s_res.n_stage2_new,
+                "s2_rep": s_res.n_stage2_rep,
+                "s3_ocba": s_res.n_stage3_ocba,
+            },
+        )
+        # Paired CRN OOS evaluation of each milestone snapshot (exact same OOS seed!)
+        trace_oos: List[Dict[str, Any]] = []
+        for snap in s_res.trace:
+            rx_s = np.unique(snap["recommended_x"], axis=0)
+            f12_s, viol_s, _ = prob.evaluate_oos(rx_s, n_oos=n_oos, seed=880000 + seed)
+            fs_s = viol_s <= prob.alpha + 1e-9
+            hv_s = (
+                compute_hv_2d(f12_s[fs_s][pareto_nondominated_mask(f12_s[fs_s])], prob.hv_ref)
+                if np.any(fs_s)
+                else 0.0
+            )
+            trace_oos.append(
+                {
+                    "evals": int(snap["evals"]),
+                    "stage": snap["stage"],
+                    "n_rec": int(len(rx_s)),
+                    "n_feas_strict": int(np.sum(fs_s)),
+                    "oos_hv_strict": round(float(hv_s), 6),
+                    "oos_cvr_strict": round(float(1.0 - np.mean(fs_s)), 6),
+                    "oos_mean_viol": round(float(np.mean(viol_s)), 6),
+                    "rho3": round(float(snap["rho3"]), 4),
+                    "calibrated_q": round(float(snap["calibrated_q"]), 4),
+                }
+            )
+        res.extra["trace"] = trace_oos
     elif method == "S-HetMOO-Safe":
         res = wrap_s_hetmoo(
             prob,
@@ -222,6 +273,36 @@ def summarize_jsonl(jsonl_path: Path, out_dir: Path) -> None:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
+
+    trace_buckets: Dict[Tuple[int, str, int], List[Dict[str, Any]]] = {}
+    for r in recs:
+        ex = r.get("extra")
+        if isinstance(ex, dict) and isinstance(ex.get("trace"), list):
+            for snap in ex["trace"]:
+                trace_buckets.setdefault((int(r["budget"]), r["method"], int(snap["evals"])), []).append(snap)
+    if trace_buckets:
+        t_rows = []
+        for (b, m, ev), snaps in sorted(trace_buckets.items()):
+            hvs_t = [s["oos_hv_strict"] for s in snaps]
+            cvrs_t = [s["oos_cvr_strict"] for s in snaps]
+            mvs_t = [s["oos_mean_viol"] for s in snaps]
+            t_rows.append(
+                {
+                    "budget": b,
+                    "method": m,
+                    "evals": ev,
+                    "stage": snaps[0].get("stage", ""),
+                    "n_seeds": len(snaps),
+                    "oos_hv_strict_mean": round(float(np.mean(hvs_t)), 5),
+                    "oos_hv_strict_std": round(float(np.std(hvs_t, ddof=1)), 5) if len(hvs_t) > 1 else 0.0,
+                    "oos_cvr_strict_mean": round(float(np.mean(cvrs_t)), 4),
+                    "oos_mean_viol": round(float(np.mean(mvs_t)), 4),
+                }
+            )
+        with open(out_dir / "ed24_trace_summary.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(t_rows[0].keys()))
+            w.writeheader()
+            w.writerows(t_rows)
 
     # Paired Wilcoxon + Holm-Bonferroni for S-HetMOO and S-HetMOO-Safe vs every other baseline
     tests = []

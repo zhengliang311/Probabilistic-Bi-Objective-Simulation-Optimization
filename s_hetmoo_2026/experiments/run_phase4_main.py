@@ -37,8 +37,8 @@ from baselines.sota_baselines import (
     wrap_s_hetmoo,
 )
 from benchmarks.synthetic_suite import HetDiscreteMOOProblem, build_synthetic_suite
-from phase0_tan_errata.problems import compute_hv_2d, compute_igd, pareto_nondominated_mask
-from s_hetmoo.optimizer import SHetMOOConfig
+from phase0_tan_errata.problems import compute_gd, compute_hv_2d, compute_igd, pareto_nondominated_mask
+from s_hetmoo.optimizer import SHetMOOConfig, SHetMOOOptimizer
 
 
 DEFAULT_PROBLEMS = [
@@ -82,8 +82,65 @@ def _run_one(args: Tuple[str, int, str, int]) -> Dict[str, Any]:
     prob = suite[prob_name]
     _, F_pf, true_hv = prob.reference_front()
 
+    trace_summary: List[Dict[str, Any]] = []
     if method == "S-HetMOO":
-        res = wrap_s_hetmoo(prob, SHetMOOConfig(total_budget=budget), seed, "S-HetMOO")
+        s_res = SHetMOOOptimizer(
+            prob, SHetMOOConfig(total_budget=budget, record_trace=True), method_name="S-HetMOO"
+        ).run(seed=seed)
+        res = MethodRunResult(
+            method_name="S-HetMOO",
+            problem_name=prob.name,
+            seed=seed,
+            total_budget=budget,
+            total_evals=s_res.total_evals,
+            wall_time_sec=s_res.wall_time_sec,
+            avg_decision_ms=s_res.avg_decision_ms,
+            recommended_x=s_res.recommended_x,
+            n_unique_designs=s_res.n_unique_designs,
+            extra={
+                "calibrated_q": s_res.calibrated_q,
+                "rho3": s_res.shrinkage_rho3,
+                "s1": s_res.n_stage1_evals,
+                "s2_new": s_res.n_stage2_new,
+                "s2_rep": s_res.n_stage2_rep,
+                "s3_ocba": s_res.n_stage3_ocba,
+            },
+            log_var3_pred_fn=lambda X_q, s=s_res.surrogate: s.predict_log_var(X_q)[0][:, 2],
+        )
+        for snap in s_res.trace:
+            rx_s = np.unique(snap["recommended_x"], axis=0)
+            feas_s = prob.is_truly_feasible(rx_s)
+            marg_s = prob.true_chance_margin(rx_s)
+            n_r_s = len(rx_s)
+            n_f_s = int(np.sum(feas_s))
+            cvr_s = float(1.0 - n_f_s / n_r_s) if n_r_s > 0 else 1.0
+            if n_f_s > 0:
+                ff_s = prob.true_means(rx_s[feas_s])[:, :2]
+                fnd_s = ff_s[pareto_nondominated_mask(ff_s)]
+                hvr_s = compute_hv_2d(fnd_s, prob.hv_ref) / true_hv if true_hv > 0 else 0.0
+                igd_s = round(compute_igd(fnd_s, F_pf), 6)
+                gd_s = round(compute_gd(fnd_s, F_pf), 6)
+            else:
+                hvr_s = 0.0
+                igd_s = None
+                gd_s = None
+            trace_summary.append(
+                {
+                    "evals": int(snap["evals"]),
+                    "stage": snap["stage"],
+                    "n_unique": int(snap["n_unique"]),
+                    "n_rec": n_r_s,
+                    "n_feas": n_f_s,
+                    "hv_ratio": round(float(hvr_s), 6),
+                    "gd_feas": gd_s,
+                    "igd_feas": igd_s,
+                    "cvr": round(cvr_s, 6),
+                    "max_viol": round(float(np.max(np.maximum(marg_s, 0.0))), 6) if n_r_s > 0 else None,
+                    "rho3": round(float(snap["rho3"]), 4),
+                    "calibrated_q": round(float(snap["calibrated_q"]), 4),
+                }
+            )
+        res.extra["trace"] = trace_summary
     elif method == "Pooled-S-MOO":
         res = wrap_s_hetmoo(
             prob, SHetMOOConfig(total_budget=budget, use_heteroscedastic=False), seed, "Pooled-S-MOO"
@@ -141,10 +198,12 @@ def _run_one(args: Tuple[str, int, str, int]) -> Dict[str, Any]:
         hv_feas = compute_hv_2d(f_nd, prob.hv_ref)
         hv_ratio = hv_feas / true_hv if true_hv > 0 else 0.0
         igd_feas = round(compute_igd(f_nd, F_pf), 6)
+        gd_feas = round(compute_gd(f_nd, F_pf), 6)
     else:
         hv_feas = 0.0
         hv_ratio = 0.0
         igd_feas = None
+        gd_feas = None
 
     return {
         "problem": prob_name,
@@ -155,6 +214,7 @@ def _run_one(args: Tuple[str, int, str, int]) -> Dict[str, Any]:
         "true_hv": round(true_hv, 6),
         "hv_feas": round(hv_feas, 6),
         "hv_ratio": round(hv_ratio, 6),
+        "gd_feas": gd_feas,
         "igd_feas": igd_feas,
         "n_rec": n_rec,
         "n_feas": n_feas,
@@ -196,6 +256,7 @@ def summarize_jsonl(jsonl_path: Path, out_dir: Path) -> None:
     for p, b, m in keys:
         sub = [r for r in records if r["problem"] == p and r["budget"] == b and r["method"] == m]
         hvs = [r["hv_ratio"] for r in sub]
+        gds = [r["gd_feas"] for r in sub if r.get("gd_feas") is not None]
         igds = [r["igd_feas"] for r in sub if r["igd_feas"] is not None]
         cvrs = [r["cvr"] for r in sub]
         lvs = [r["logvar3_rmse"] for r in sub if r["logvar3_rmse"] is not None]
@@ -209,6 +270,7 @@ def summarize_jsonl(jsonl_path: Path, out_dir: Path) -> None:
                 "n_seeds": len(sub),
                 "hv_ratio_mean": round(float(np.mean(hvs)), 4),
                 "hv_ratio_std": round(float(np.std(hvs, ddof=1)), 4) if len(hvs) > 1 else 0.0,
+                "gd_mean": round(float(np.mean(gds)), 4) if gds else None,
                 "igd_mean": round(float(np.mean(igds)), 4) if igds else None,
                 "cvr_mean": round(float(np.mean(cvrs)), 4),
                 "logvar3_rmse_mean": round(float(np.mean(lvs)), 4) if lvs else None,
@@ -222,6 +284,46 @@ def summarize_jsonl(jsonl_path: Path, out_dir: Path) -> None:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
+
+    # Aggregate iterative convergence trajectories (HV, GD, IGD, CVR) if recorded
+    trace_buckets: Dict[Tuple[str, int, str, int], List[Dict[str, Any]]] = {}
+    for r in records:
+        ex = r.get("extra")
+        if isinstance(ex, dict) and isinstance(ex.get("trace"), list):
+            for snap in ex["trace"]:
+                key_t = (r["problem"], int(r["budget"]), r["method"], int(snap["evals"]))
+                trace_buckets.setdefault(key_t, []).append(snap)
+    if trace_buckets:
+        t_rows = []
+        for (p, b, m, ev), snaps in sorted(trace_buckets.items()):
+            hvs_t = [s["hv_ratio"] for s in snaps]
+            gds_t = [s["gd_feas"] for s in snaps if s.get("gd_feas") is not None]
+            igds_t = [s["igd_feas"] for s in snaps if s.get("igd_feas") is not None]
+            cvrs_t = [s["cvr"] for s in snaps]
+            rhos_t = [s["rho3"] for s in snaps if s.get("rho3") is not None]
+            t_rows.append(
+                {
+                    "problem": p,
+                    "budget": b,
+                    "method": m,
+                    "evals": ev,
+                    "stage": snaps[0].get("stage", ""),
+                    "n_seeds": len(snaps),
+                    "hv_ratio_mean": round(float(np.mean(hvs_t)), 4),
+                    "hv_ratio_std": round(float(np.std(hvs_t, ddof=1)), 4) if len(hvs_t) > 1 else 0.0,
+                    "gd_mean": round(float(np.mean(gds_t)), 4) if gds_t else None,
+                    "gd_std": round(float(np.std(gds_t, ddof=1)), 4) if len(gds_t) > 1 else 0.0,
+                    "igd_mean": round(float(np.mean(igds_t)), 4) if igds_t else None,
+                    "igd_std": round(float(np.std(igds_t, ddof=1)), 4) if len(igds_t) > 1 else 0.0,
+                    "cvr_mean": round(float(np.mean(cvrs_t)), 4),
+                    "rho3_mean": round(float(np.mean(rhos_t)), 4) if rhos_t else None,
+                }
+            )
+        t_csv = out_dir / "phase4_trace_summary.csv"
+        with open(t_csv, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(t_rows[0].keys()))
+            w.writeheader()
+            w.writerows(t_rows)
 
     # Paired Wilcoxon vs S-HetMOO with Holm adjustment
     tests = []

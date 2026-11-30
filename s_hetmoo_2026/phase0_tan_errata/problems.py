@@ -168,9 +168,18 @@ def pareto_nondominated_mask(objs: np.ndarray, tol: float = 1e-12) -> np.ndarray
 
 def compute_igd(pred_front: np.ndarray, true_front: np.ndarray) -> float:
     """Inverted Generational Distance: mean_{z in true_front} min_{p in pred_front} ||z - p||_2."""
-    if pred_front.size == 0:
+    if pred_front.size == 0 or true_front.size == 0:
         return float("inf")
     diffs = true_front[:, None, :] - pred_front[None, :, :]
+    dists = np.linalg.norm(diffs, axis=2)
+    return float(np.mean(np.min(dists, axis=1)))
+
+
+def compute_gd(pred_front: np.ndarray, true_front: np.ndarray) -> float:
+    """Generational Distance: mean_{p in pred_front} min_{z in true_front} ||p - z||_2."""
+    if pred_front.size == 0 or true_front.size == 0:
+        return float("inf")
+    diffs = pred_front[:, None, :] - true_front[None, :, :]
     dists = np.linalg.norm(diffs, axis=2)
     return float(np.mean(np.min(dists, axis=1)))
 

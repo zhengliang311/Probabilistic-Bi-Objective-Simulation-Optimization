@@ -16,11 +16,11 @@ Combines:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 
 import numpy as np
 from scipy.linalg import cho_factor, cho_solve
-from scipy.optimize import minimize_scalar
+from scipy.optimize import minimize, minimize_scalar
 from scipy.special import digamma, logsumexp, polygamma
 from scipy.stats import f as f_dist
 from scipy.stats import norm
@@ -32,12 +32,166 @@ _MEAN_NOISE_FLOOR = 1e-7
 _MEAN_GP_JITTER = 1e-6
 
 
-def _matern52_kernel(Z1: np.ndarray, Z2: np.ndarray, lengthscale: float) -> np.ndarray:
-    """Isotropic Matern-5/2 kernel on standardized active-subspace coordinates Z."""
+def _matern52_kernel(
+    Z1: np.ndarray, Z2: np.ndarray, lengthscale: Union[float, np.ndarray]
+) -> np.ndarray:
+    """Isotropic or ARD Matern-5/2 kernel on standardized active-subspace coordinates Z."""
     diff = Z1[:, None, :] - Z2[None, :, :]
-    r = np.sqrt(np.maximum(np.sum(diff * diff, axis=2), 0.0)) / max(lengthscale, 1e-3)
+    if np.ndim(lengthscale) == 0:
+        ls = max(float(lengthscale), 1e-3)
+        r2 = np.maximum(np.sum(diff * diff, axis=2), 0.0) / (ls * ls)
+    else:
+        ls_vec = np.maximum(np.asarray(lengthscale, dtype=float).ravel(), 1e-3)
+        scaled = diff / ls_vec[None, None, :]
+        r2 = np.maximum(np.sum(scaled * scaled, axis=2), 0.0)
+    r = np.sqrt(r2)
     s5 = np.sqrt(5.0) * r
-    return (1.0 + s5 + (5.0 / 3.0) * r * r) * np.exp(-s5)
+    return (1.0 + s5 + (5.0 / 3.0) * r2) * np.exp(-s5)
+
+
+def _fit_ard_matern52_mll(
+    Z_train: np.ndarray,
+    resid: np.ndarray,
+    noise_diag: np.ndarray,
+    prev_tau2: Optional[float] = None,
+    prev_ls: Optional[Union[float, np.ndarray]] = None,
+) -> Tuple[float, np.ndarray]:
+    """Fit (tau2, ARD lengthscale vector) via exact analytic-gradient L-BFGS-B on MLL.
+
+    Uses a weak log-normal prior log(ls_j) ~ N(log(1.5), 1.5^2) and box bounds [0.20, 12.0]
+    so inactive/linear subspace coordinates smoothly expand toward 12.0 without collapsing
+    on finite samples. Warm-started from a fast isotropic coarse grid and previous fit.
+    """
+    m, d_sub = Z_train.shape
+    resid_var = float(np.var(resid)) if m > 2 else 0.05
+    mean_noise = float(np.mean(noise_diag))
+    excess_var = max(resid_var - mean_noise, 1e-4)
+    if d_sub == 0 or m <= 2:
+        return excess_var, np.ones(max(d_sub, 1), dtype=float)
+
+    D2 = (Z_train[:, None, :] - Z_train[None, :, :]) ** 2  # (m, m, d_sub)
+    D2_flat = np.ascontiguousarray(D2.reshape(m * m, d_sub))
+    diag_idx = np.diag_indices(m)
+    noise_plus_jit = noise_diag + _MEAN_GP_JITTER
+    log_ls_prior_mean = float(np.log(1.5))
+    prior_inv_var = 1.0 / (1.5 ** 2)
+
+    def eval_nll_only(tau2_val: float, ls_vec: np.ndarray) -> float:
+        inv_ls2 = 1.0 / (ls_vec * ls_vec)
+        r2 = np.maximum((D2_flat @ inv_ls2).reshape(m, m), 0.0)
+        r = np.sqrt(r2)
+        s5 = np.sqrt(5.0) * r
+        K_mat = tau2_val * (1.0 + s5 + (5.0 / 3.0) * r2) * np.exp(-s5)
+        K_mat[diag_idx] += noise_plus_jit
+        try:
+            c_fac = cho_factor(K_mat, lower=True, check_finite=False)
+        except np.linalg.LinAlgError:
+            return 1e12
+        logdet = 2.0 * float(np.sum(np.log(np.diag(c_fac[0]))))
+        quad = float(np.dot(resid, cho_solve(c_fac, resid, check_finite=False)))
+        log_ls = np.log(ls_vec)
+        pen = 0.5 * prior_inv_var * float(np.sum((log_ls - log_ls_prior_mean) ** 2))
+        return 0.5 * (logdet + quad) + pen
+
+    # 1. Warm-start from previous ARD fit if subspace is unchanged; otherwise fast isotropic grid
+    best_nll = 1e18
+    best_tau2 = excess_var
+    best_ls_vec = np.full(d_sub, 1.0, dtype=float)
+    has_warm = False
+    if prev_tau2 is not None and prev_ls is not None:
+        prev_arr = (
+            np.full(d_sub, float(prev_ls), dtype=float)
+            if np.ndim(prev_ls) == 0
+            else np.asarray(prev_ls, dtype=float).ravel()
+        )
+        if len(prev_arr) == d_sub:
+            prev_arr = np.clip(prev_arr, 0.20, 12.0)
+            prev_t2 = float(np.clip(prev_tau2, 1e-6, max(resid_var * 10.0, 1.0)))
+            val_prev = eval_nll_only(prev_t2, prev_arr)
+            if val_prev < best_nll:
+                best_nll = val_prev
+                best_tau2 = prev_t2
+                best_ls_vec = prev_arr.copy()
+                has_warm = True
+
+    if not has_warm:
+        D2_sum = np.sum(D2, axis=2)
+        tau2_grid = [max(excess_var * f, 1e-5) for f in (0.15, 0.5, 1.0, 2.0)]
+        for ls_s in (0.4, 1.0, 2.5):
+            r2 = D2_sum / (ls_s * ls_s)
+            r = np.sqrt(r2)
+            s5 = np.sqrt(5.0) * r
+            R_iso = (1.0 + s5 + (5.0 / 3.0) * r2) * np.exp(-s5)
+            pen = 0.5 * prior_inv_var * d_sub * ((np.log(ls_s) - log_ls_prior_mean) ** 2)
+            for t2 in tau2_grid:
+                K_mat = t2 * R_iso
+                K_mat[diag_idx] += noise_plus_jit
+                try:
+                    c_fac = cho_factor(K_mat, lower=True, check_finite=False)
+                except np.linalg.LinAlgError:
+                    continue
+                logdet = 2.0 * float(np.sum(np.log(np.diag(c_fac[0]))))
+                quad = float(np.dot(resid, cho_solve(c_fac, resid, check_finite=False)))
+                val = 0.5 * (logdet + quad) + pen
+                if val < best_nll:
+                    best_nll = val
+                    best_tau2 = t2
+                    best_ls_vec = np.full(d_sub, ls_s, dtype=float)
+
+    # 2. Exact singularity-free analytic-gradient L-BFGS-B in log-parameter space (BLAS gemv)
+    eye_m = np.eye(m, dtype=float)
+
+    def nll_and_grad(theta: np.ndarray) -> Tuple[float, np.ndarray]:
+        log_t2 = float(theta[0])
+        log_ls = theta[1:]
+        t2 = float(np.exp(log_t2))
+        ls = np.exp(log_ls)
+        inv_ls2 = 1.0 / (ls * ls)
+        r2 = np.maximum((D2_flat @ inv_ls2).reshape(m, m), 0.0)
+        r = np.sqrt(r2)
+        s5 = np.sqrt(5.0) * r
+        exp_neg_s5 = np.exp(-s5)
+        R = (1.0 + s5 + (5.0 / 3.0) * r2) * exp_neg_s5
+        K_mat = t2 * R
+        K_mat[diag_idx] += noise_plus_jit
+        try:
+            c_fac = cho_factor(K_mat, lower=True, check_finite=False)
+        except np.linalg.LinAlgError:
+            return 1e12, np.zeros_like(theta)
+        logdet = 2.0 * float(np.sum(np.log(np.diag(c_fac[0]))))
+        alpha = cho_solve(c_fac, resid, check_finite=False)
+        quad = float(np.dot(resid, alpha))
+        diff_prior = log_ls - log_ls_prior_mean
+        nll = 0.5 * (logdet + quad) + 0.5 * prior_inv_var * float(np.sum(diff_prior * diff_prior))
+
+        K_inv = cho_solve(c_fac, eye_m, check_finite=False)
+        W = K_inv - np.outer(alpha, alpha)
+        grad = np.empty_like(theta)
+        grad[0] = 0.5 * t2 * float(np.sum(W * R))
+        # Exact singularity-free derivative: dR/d(log ls_j) = (5/3)*(1 + sqrt(5)*r)*exp(-sqrt(5)*r) * D2_j / ls_j^2
+        C_mat = 0.5 * t2 * (5.0 / 3.0) * W * ((1.0 + s5) * exp_neg_s5)
+        grad[1:] = (C_mat.ravel() @ D2_flat) * inv_ls2 + prior_inv_var * diff_prior
+        return nll, grad
+
+    theta0 = np.concatenate([[np.log(max(best_tau2, 1e-6))], np.log(np.clip(best_ls_vec, 0.20, 12.0))])
+    t2_hi = max(resid_var * 10.0, 1.0)
+    bounds = [(np.log(1e-6), np.log(t2_hi))] + [(np.log(0.20), np.log(12.0))] * d_sub
+    try:
+        opt = minimize(
+            nll_and_grad,
+            theta0,
+            method="L-BFGS-B",
+            jac=True,
+            bounds=bounds,
+            options={"maxiter": 12 if has_warm else 16, "ftol": 1e-5},
+        )
+        if np.isfinite(opt.fun) and opt.fun < best_nll:
+            best_tau2 = float(np.exp(opt.x[0]))
+            best_ls_vec = np.exp(opt.x[1:]).astype(float)
+    except Exception:
+        pass
+
+    return best_tau2, best_ls_vec
 
 
 def _weighted_bic_forward_select(
@@ -174,14 +328,19 @@ class LogVarModel:
     shrinkage_rho: float       # 0 = fully pooled homoscedastic, 1 = full heteroscedastic
     eta_clip: Tuple[float, float] = (-11.5, 4.0)
     post_cal_shift: float = 0.0  # Exact post-pooling Total-SSE calibration shift
+    unexplained_eta_var: float = 0.0  # DerSimonian-Laird unmodeled spatial log-var variance
 
     def predict(self, Psi_v: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """Return (eta_mean, eta_var) for variance feature matrix Psi_v (K, M_v)."""
         k = Psi_v.shape[0]
         if not self.selected_cols or self.shrinkage_rho <= 1e-6:
             eta_m = np.full(k, self.pooled_eta + self.post_cal_shift, dtype=float)
-            eta_v = np.full(k, float(self.cov_beta[0, 0]), dtype=float)
-            return np.clip(eta_m, self.eta_clip[0], self.eta_clip[1]), np.maximum(eta_v, 1e-6)
+            eta_v = np.full(
+                k,
+                float(self.cov_beta[0, 0]) + max(float(self.unexplained_eta_var), 0.0),
+                dtype=float,
+            )
+            return np.clip(eta_m, self.eta_clip[0], self.eta_clip[1]), np.clip(eta_v, 1e-5, 2.5)
 
         H = np.column_stack([np.ones(k, dtype=float), Psi_v[:, self.selected_cols]])
         eta_het = H @ self.beta
@@ -191,12 +350,13 @@ class LogVarModel:
             self.eta_clip[1],
         )
         eta_m = np.clip(eta_blend + self.post_cal_shift, self.eta_clip[0], self.eta_clip[1])
-        # Epistemic variance of eta(x)
+        # Epistemic variance of eta(x) + DerSimonian-Laird unexplained spatial heterogeneity
         HC = H @ self.cov_beta
         v_het = np.sum(HC * H, axis=1)
         eta_v = (
             (1.0 - self.shrinkage_rho) ** 2 * float(self.cov_beta[0, 0])
             + (self.shrinkage_rho ** 2) * v_het
+            + max(float(self.unexplained_eta_var), 0.0)
         )
         eta_v = np.clip(eta_v, 1e-5, 2.5)
         return eta_m, eta_v
@@ -209,13 +369,13 @@ class MeanResidualGP:
     interaction_pairs: List[Tuple[int, int]]
     beta: np.ndarray                 # trunk coefficients [intercept, beta_sel...]
     cov_beta: np.ndarray             # trunk posterior covariance (for epistemic mean uncertainty)
-    active_z_dims: List[int]         # compressed subspace indices
+    active_z_dims: List[int]         # per-channel compressed mean subspace indices
     Z_train: np.ndarray              # shape (m, d_act)
     H_train: np.ndarray              # shape (m, 1 + len(selected_cols))
     y_train: np.ndarray              # replicate-averaged y_bar, shape (m,)
     noise_diag: np.ndarray           # sigma^2(x_i) / n_i, shape (m,)
     tau2: float                      # residual GP signal variance
-    lengthscale: float               # Matern-5/2 lengthscale on Z
+    lengthscale: Union[float, np.ndarray]  # Matern-5/2 isotropic or ARD lengthscale(s) on Z
     cho_K: Tuple[np.ndarray, bool]   # Cholesky factor of K_y = tau2 * R + diag(noise_diag)
     alpha_gp: np.ndarray             # K_y^{-1} (y_train - H_train @ beta)
     K_inv: np.ndarray                # explicit K_y^{-1} (m <= 400 -> fast Woodbury & LOO!)
@@ -408,11 +568,14 @@ class StructuredHetSurrogate:
                 mag = abs(float(beta_k[pos + 1])) if (pos + 1) < len(beta_k) else 0.5
                 active_scores[g] = active_scores.get(g, 0.0) + mag
 
-        max_valid_dim = (
-            self.skeleton.dim
-            if self.skeleton.domain_type == "box"
-            else Psi_v_s.shape[1]
-        )
+        if self.skeleton.domain_type == "box":
+            max_valid_dim = self.skeleton.dim
+        elif self.skeleton.domain_type == "profile":
+            max_valid_dim = 2 * self.skeleton.dim
+        elif self.skeleton.domain_type == "graph":
+            max_valid_dim = self.skeleton.k_g + self.skeleton.dim
+        else:
+            max_valid_dim = self.skeleton.dim
         ranked_g = [
             g for g, _ in sorted(active_scores.items(), key=lambda kv: -kv[1]) if g < max_valid_dim
         ]
@@ -618,7 +781,11 @@ class StructuredHetSurrogate:
                 w_t[clamped_mask] = np.log(max(s2_geom, 1e-8))
                 wt_k[clamped_mask] *= 0.15
             w_targets_pe[:, k] = w_t
-            weights_pe_mat[:, k] = wt_k
+            # Cap extreme high-replicate anchor weight dominance relative to typical pure-error
+            # anchors (never against singletons) so one high-n_i point cannot hijack sparse selection.
+            pos_wt = wt_k[~clamped_mask] if np.any(~clamped_mask) else wt_k
+            wt_pe_cap = 4.0 * max(float(np.median(pos_wt)), 1e-4)
+            weights_pe_mat[:, k] = np.minimum(wt_k, wt_pe_cap)
 
         # Strictly disjoint S -> R sample-split directional validation (on rescreen=True):
         # Fits auxiliary mean & variance directions strictly on singletons S (reading ZERO
@@ -732,15 +899,25 @@ class StructuredHetSurrogate:
 
         # Fit each output's sparse log-variance model with EBIC + multiplicity-adjusted null protection
         m_v = Psi_v_all.shape[1]
+        if self.skeleton.domain_type == "profile":
+            # [DCT_lin (d), coord_lin (d), DCT_quad (k_var_quad)]: linear blocks span rank d
+            p_eff_mult = float(self.skeleton.dim + getattr(self.skeleton, "k_var_quad", 0))
+        elif self.skeleton.domain_type == "graph":
+            p_eff_mult = float(self.skeleton.k_g + self.skeleton.dim)
+        else:
+            p_eff_mult = float(m_v)
+
         for k in range(3):
             Xk, yk, wk = X_comb_list[k], y_comb_list[k], w_comb_list[k]
             n_eff = len(yk)
+            wk_fit = wk
+
             if rescreen or self.var_models[k] is None:
                 gamma_ebic = 0.28 if used_singletons[k] else 0.38
                 sel_cols, _, bic_sel, bic_null = _weighted_bic_forward_select(
                     Xk,
                     yk,
-                    wk,
+                    wk_fit,
                     max_terms=self.max_var_terms,
                     bic_penalty_mult=1.0,
                     ebic_gamma=gamma_ebic,
@@ -760,14 +937,14 @@ class StructuredHetSurrogate:
             p_sel = H_k.shape[1]
             prior_prec = np.eye(p_sel, dtype=float) * 0.20
             prior_prec[0, 0] = 1e-4
-            Hw = H_k * np.sqrt(wk)[:, None]
+            Hw = H_k * np.sqrt(wk_fit)[:, None]
             prec = Hw.T @ Hw + prior_prec
             cov_b = np.linalg.inv(prec)
-            beta = cov_b @ (H_k.T @ (wk * yk))
+            beta = cov_b @ (H_k.T @ (wk_fit * yk))
 
             # Multiplicity-protected F-gate + LOO MSE check:
             # When singletons are fused, the strictly disjoint S -> R gate has ALREADY passed.
-            # When pure-error-only (no singletons fused), enforce combinatorial multiplicity
+            # When pure-error-only (no singletons fused), enforce effective multiplicity
             # correction so small n_rep with large p (e.g. p=100 in HD-Sparse-50) never
             # overfits spurious noise columns!
             if len(sel_cols) == 0 or n_eff <= p_sel + 2:
@@ -776,25 +953,23 @@ class StructuredHetSurrogate:
                 hat_diag = np.sum((Hw @ cov_b) * Hw, axis=1)
                 resid_het = yk - H_k @ beta
                 loo_het = resid_het / np.maximum(1.0 - hat_diag, 0.15)
-                loo_mse_het = float(np.sum(wk * (loo_het ** 2)))
+                loo_mse_het = float(np.sum(wk_fit * (loo_het ** 2)))
 
-                w_tot = float(np.sum(wk))
-                w_mean = w_tot / max(float(n_eff), 1.0)
-                y_bar_w = float(np.sum(wk * yk) / w_tot)
-                loo_null = (yk - y_bar_w) / np.maximum(1.0 - wk / w_tot, 0.15)
-                loo_mse_null = float(np.sum(wk * (loo_null ** 2)))
+                w_tot = float(np.sum(wk_fit))
+                y_bar_w = float(np.sum(wk_fit * yk) / w_tot)
+                loo_null = (yk - y_bar_w) / np.maximum(1.0 - wk_fit / w_tot, 0.15)
+                loo_mse_null = float(np.sum(wk_fit * (loo_null ** 2)))
 
-                rss_null = float(np.sum(wk * (yk - y_bar_w) ** 2))
-                rss_het = max(float(np.sum(wk * (resid_het ** 2))), 1e-9)
+                rss_null = float(np.sum(wk_fit * (yk - y_bar_w) ** 2))
+                rss_het = max(float(np.sum(wk_fit * (resid_het ** 2))), 1e-9)
                 df1 = float(len(sel_cols))
                 df2 = float(max(n_eff - p_sel, 1))
                 # Since w_i = 1 / Var(y_i), E[w_i * resid_i^2] == 1.0 under the true model;
-                # flooring denom_ms at 0.70 (rather than 0.35 * w_mean ~ 0.12) prevents
-                # small-sample outlier F-stat explosions on p > n pure-error-only fits!
+                # flooring denom_ms at 0.70 prevents small-sample outlier F-stat explosions!
                 denom_ms = max(rss_het / df2, 0.70)
                 f_stat = max((rss_null - rss_het) / df1, 0.0) / max(denom_ms, 1e-9)
                 p_raw = float(f_dist.sf(f_stat, df1, df2))
-                p_adj = min(1.0, p_raw * max(float(m_v), 1.0))
+                p_adj = min(1.0, p_raw * max(p_eff_mult, 1.0))
 
                 p_thresh = 0.10 if used_singletons[k] else 0.05
                 if loo_mse_het >= 0.992 * loo_mse_null or p_adj > p_thresh:
@@ -809,6 +984,7 @@ class StructuredHetSurrogate:
             # inequality downward bias so sum_{i in R} df_i * exp(eta_final(x_i)) == sum_{i in R} SSE_i
             # identically for every shrinkage weight rho in [0, 1] (interior unclipped regime)!
             post_cal_shift = 0.0
+            eta_rep_blend = np.full(n_rep_designs, float(pooled_etas[k]), dtype=float)
             if sel_cols and rho > 1e-6 and n_rep_designs >= 4:
                 H_rep_k = np.column_stack([np.ones(n_rep_designs), X_rep_psi[:, sel_cols]])
                 eta_rep_het = H_rep_k @ beta
@@ -820,6 +996,11 @@ class StructuredHetSurrogate:
                 if denom_sse_pred > 1e-12 and tot_sse_obs > 1e-12:
                     post_cal_shift = float(np.log(tot_sse_obs / denom_sse_pred))
 
+            # Keep unexplained_eta_var=0.0 (Gaussian fourth-cumulant DL inflation over-triggers
+            # under non-Gaussian right-censored clamping; within-design conjugate precision
+            # shrinkage in Stage 3 handles local variance heterogeneity without collapsing P_feas).
+            unexplained_eta_var = 0.0
+
             self.var_models[k] = LogVarModel(
                 selected_cols=sel_cols,
                 beta=beta,
@@ -827,6 +1008,7 @@ class StructuredHetSurrogate:
                 pooled_eta=float(pooled_etas[k]),
                 shrinkage_rho=rho,
                 post_cal_shift=post_cal_shift,
+                unexplained_eta_var=unexplained_eta_var,
             )
 
     def predict_log_var(self, X_int: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -879,25 +1061,41 @@ class StructuredHetSurrogate:
         Psi_main = self.skeleton.mean_features(X)  # (m, M_main)
 
         # Step A: Inverse-variance weighted sparse screening for each output k=0,1,2
-        # Only re-rank active_coord_dims on rescreen/init steps when (tau2, lengthscale)
-        # will also be re-optimized! Mutating active_coord_dims on rescreen=False steps
-        # applies cached (tau2, lengthscale) to a changed Z_train subspace.
+        # Decouple search_active_dims (union of mean + variance groups for TR candidate generation,
+        # stored in self.active_coord_dims) from per-channel mean_active_dims[k] (strictly
+        # mean-screened groups, NEVER polluted by pure-variance-only dimensions!).
+        # Both are strictly frozen on rescreen=False steps so cached (tau2, ARD lengthscale)
+        # apply to the exact same frozen subspace!
         do_subspace_update = (
             rescreen or (self.mean_models[0] is None) or (not self.active_coord_dims)
         )
+        if self.skeleton.domain_type == "box":
+            max_valid_dim = self.skeleton.dim
+        elif self.skeleton.domain_type == "profile":
+            max_valid_dim = 2 * self.skeleton.dim
+        elif self.skeleton.domain_type == "graph":
+            max_valid_dim = self.skeleton.k_g + self.skeleton.dim
+        else:
+            max_valid_dim = self.skeleton.dim
+
+        mean_active_dims_per_k: List[List[int]] = []
         if do_subspace_update:
             selected_main: List[List[int]] = []
-            active_groups_score: Dict[int, float] = {}
+            search_groups_score: Dict[int, float] = {}
+            all_mean_groups_score: Dict[int, float] = {}
+            per_k_mean_scores: List[Dict[int, float]] = [{}, {}, {}]
 
-            # Include active variance groups in subspace awareness!
+            # Include active variance groups ONLY in search_active_dims (for TR exploration),
+            # NOT in mean GP subspaces!
             for k in range(3):
                 vm = self.var_models[k]
                 if vm is not None and vm.shrinkage_rho > 0.1:
                     for pos, col in enumerate(vm.selected_cols):
                         g = self.skeleton.var_feature_groups[col]
-                        active_groups_score[g] = active_groups_score.get(g, 0.0) + (
-                            2.0 if k == 2 else 0.8
-                        ) * abs(float(vm.beta[pos + 1]))
+                        if g < max_valid_dim:
+                            search_groups_score[g] = search_groups_score.get(g, 0.0) + (
+                                2.0 if k == 2 else 0.8
+                            ) * abs(float(vm.beta[pos + 1]))
 
             for k in range(3):
                 w_inv = n_arr.astype(float) / np.maximum(sigma2_hat[:, k], 1e-6)
@@ -921,26 +1119,45 @@ class StructuredHetSurrogate:
                 selected_main.append(sel_k)
                 for pos, col in enumerate(sel_k):
                     g = self.skeleton.mean_feature_groups[col]
-                    mag = abs(float(beta_k[pos + 1])) if (pos + 1) < len(beta_k) else 0.5
-                    active_groups_score[g] = active_groups_score.get(g, 0.0) + mag
+                    if g < max_valid_dim:
+                        mag = abs(float(beta_k[pos + 1])) if (pos + 1) < len(beta_k) else 0.5
+                        per_k_mean_scores[k][g] = per_k_mean_scores[k].get(g, 0.0) + mag
+                        all_mean_groups_score[g] = all_mean_groups_score.get(g, 0.0) + mag
+                        search_groups_score[g] = search_groups_score.get(g, 0.0) + mag
 
-            # Determine compressed active subspace dims (cap at max_subspace_dims)
-            max_valid_dim = (
-                self.skeleton.dim
-                if self.skeleton.domain_type == "box"
-                else self.skeleton.var_features(X[:1]).shape[1]
-            )
-            ranked_groups = [
-                g for g, _ in sorted(active_groups_score.items(), key=lambda kv: -kv[1]) if g < max_valid_dim
+            # Union search active dims (mean + variance) for DiscreteTrustRegionBank
+            ranked_search = [
+                g for g, _ in sorted(search_groups_score.items(), key=lambda kv: -kv[1]) if g < max_valid_dim
             ]
-            if not ranked_groups:
-                ranked_groups = list(range(min(self.skeleton.dim, self.max_subspace_dims)))
-            self.active_coord_dims = ranked_groups[: self.max_subspace_dims]
-        Z_train = self._extract_subspace_coords(X, self.active_coord_dims)
+            if not ranked_search:
+                ranked_search = list(range(min(self.skeleton.dim, self.max_subspace_dims)))
+            self.active_coord_dims = ranked_search[: self.max_subspace_dims]
 
-        # Build hierarchical pairwise interaction candidates among top-5 active box/profile dims
-        if do_subspace_update:
-            top_inter_dims = [g for g in self.active_coord_dims[:5] if g < self.skeleton.dim]
+            # Per-channel mean active dims (strictly mean-screened; channel k's own groups first,
+            # padded only up to min(4, len(ranked_all_mean)) with cross-mean consensus groups so
+            # low-dimensional channels are not polluted by noise dims from other channels).
+            ranked_all_mean = [
+                g for g, _ in sorted(all_mean_groups_score.items(), key=lambda kv: -kv[1]) if g < max_valid_dim
+            ]
+            fallback_mean = list(range(min(self.skeleton.dim, self.max_subspace_dims)))
+            for k in range(3):
+                own_k = [
+                    g for g, _ in sorted(per_k_mean_scores[k].items(), key=lambda kv: -kv[1])
+                ]
+                merged_k = list(own_k)
+                pad_target = max(len(own_k), min(4, len(ranked_all_mean)))
+                for g in ranked_all_mean:
+                    if len(merged_k) >= pad_target:
+                        break
+                    if g not in merged_k:
+                        merged_k.append(g)
+                if not merged_k:
+                    merged_k = list(fallback_mean)
+                mean_active_dims_per_k.append(merged_k[: self.max_subspace_dims])
+
+            # Build hierarchical pairwise interaction candidates among top-5 mean-active dims
+            top_inter_source = ranked_all_mean if ranked_all_mean else self.active_coord_dims
+            top_inter_dims = [g for g in top_inter_source[:5] if g < self.skeleton.dim]
             cand_pairs = [
                 (top_inter_dims[a], top_inter_dims[b])
                 for a in range(len(top_inter_dims))
@@ -948,11 +1165,15 @@ class StructuredHetSurrogate:
             ]
             Psi_full = self.skeleton.mean_features(X, interaction_pairs=cand_pairs) if cand_pairs else Psi_main
         else:
+            for k in range(3):
+                mean_active_dims_per_k.append(list(self.mean_models[k].active_z_dims))
             cand_pairs = []
             Psi_full = Psi_main
 
-        # Step B: Fit Weighted Sparse-Trunk + Active-Subspace Matern-5/2 Residual GP for k=0,1,2
+        # Step B: Fit Weighted Sparse-Trunk + Per-Channel ARD Active-Subspace Matern-5/2 Residual GP
         for k in range(3):
+            z_dims_k = mean_active_dims_per_k[k]
+            Z_train_k = self._extract_subspace_coords(X, z_dims_k)
             noise_diag = np.maximum(sigma2_hat[:, k] / np.maximum(n_arr, 1), _MEAN_NOISE_FLOOR)
             w_inv = 1.0 / noise_diag
             w_med = float(np.median(w_inv))
@@ -992,53 +1213,34 @@ class StructuredHetSurrogate:
             beta_init = np.linalg.solve(Hw.T @ Hw + reg_b, Hw.T @ (Y[:, k] * np.sqrt(w_inv_clip)))
             resid = Y[:, k] - H_train @ beta_init
 
-            # Fast marginal log-likelihood fit of residual GP (tau2, lengthscale):
-            # Only perform full 2D MLL optimization on rescreen/init steps; reuse (tau2, ls)
-            # on intermediate steps for a ~15x speedup while keeping exact Cholesky & GLS updates!
+            # Analytic-gradient ARD MLL fit of residual GP (tau2, lengthscale_vec):
+            # Runs only on rescreen/init steps; strictly frozen on intermediate steps
+            # to preserve exact full-UK LOO and O(1) rank-1 Sherman-Morrison updates!
             if rescreen or self.mean_models[k] is None:
-                resid_var = float(np.var(resid)) if m > 2 else 0.05
-                mean_noise = float(np.mean(noise_diag))
-                excess_var = max(resid_var - mean_noise, 1e-4)
-
-                def neg_log_lik(log_ls: float, tau2_val: float) -> float:
-                    ls = float(np.exp(log_ls))
-                    K_mat = tau2_val * _matern52_kernel(Z_train, Z_train, ls)
-                    K_mat[np.diag_indices(m)] += noise_diag + _MEAN_GP_JITTER
-                    try:
-                        c_fac = cho_factor(K_mat, lower=True, check_finite=False)
-                    except np.linalg.LinAlgError:
-                        return 1e12
-                    logdet = 2.0 * float(np.sum(np.log(np.diag(c_fac[0]))))
-                    quad = float(np.dot(resid, cho_solve(c_fac, resid, check_finite=False)))
-                    return 0.5 * (logdet + quad)
-
-                best_nll = 1e18
-                best_ls = 1.0
-                best_tau2 = excess_var
-                tau2_grid = [max(excess_var * f, 1e-5) for f in (0.15, 0.5, 1.0, 2.0)]
-                ls_grid = [0.35, 0.7, 1.2, 2.2, 4.0]
-                for t2 in tau2_grid:
-                    for ls in ls_grid:
-                        val = neg_log_lik(np.log(ls), t2)
-                        if val < best_nll:
-                            best_nll = val
-                            best_ls = ls
-                            best_tau2 = t2
-
-                opt_res = minimize_scalar(
-                    lambda log_ls: neg_log_lik(log_ls, best_tau2),
-                    bounds=(np.log(max(best_ls * 0.4, 0.15)), np.log(min(best_ls * 2.5, 8.0))),
-                    method="bounded",
-                    options={"maxiter": 10},
+                prev_mm = self.mean_models[k]
+                prev_t2 = float(prev_mm.tau2) if prev_mm is not None else None
+                prev_ls = (
+                    prev_mm.lengthscale
+                    if (prev_mm is not None and list(prev_mm.active_z_dims) == z_dims_k)
+                    else None
                 )
-                if opt_res.success and opt_res.fun < best_nll:
-                    best_ls = float(np.exp(opt_res.x))
+                best_tau2, best_ls = _fit_ard_matern52_mll(
+                    Z_train_k,
+                    resid,
+                    noise_diag,
+                    prev_tau2=prev_t2,
+                    prev_ls=prev_ls,
+                )
             else:
                 best_tau2 = float(self.mean_models[k].tau2)
-                best_ls = float(self.mean_models[k].lengthscale)
+                best_ls = (
+                    self.mean_models[k].lengthscale.copy()
+                    if isinstance(self.mean_models[k].lengthscale, np.ndarray)
+                    else float(self.mean_models[k].lengthscale)
+                )
 
             # Final Universal Kriging exact Cholesky & GLS beta update
-            K_mat = best_tau2 * _matern52_kernel(Z_train, Z_train, best_ls)
+            K_mat = best_tau2 * _matern52_kernel(Z_train_k, Z_train_k, best_ls)
             K_mat[np.diag_indices(m)] += noise_diag + _MEAN_GP_JITTER
             cho_K = cho_factor(K_mat, lower=True, check_finite=False)
             K_inv = cho_solve(cho_K, np.eye(m, dtype=float), check_finite=False)
@@ -1056,8 +1258,8 @@ class StructuredHetSurrogate:
                 interaction_pairs=kept_pairs,
                 beta=beta_gls,
                 cov_beta=cov_beta,
-                active_z_dims=list(self.active_coord_dims),
-                Z_train=Z_train.copy(),
+                active_z_dims=list(z_dims_k),
+                Z_train=Z_train_k.copy(),
                 H_train=H_train.copy(),
                 y_train=Y[:, k].copy(),
                 noise_diag=noise_diag.copy(),
@@ -1160,16 +1362,16 @@ class StructuredHetSurrogate:
         mu_m = np.zeros((K, 3), dtype=float)
         mu_v = np.zeros((K, 3), dtype=float)
 
-        Z_test = self._extract_subspace_coords(X, self.active_coord_dims)
         for k in range(3):
             mm = self.mean_models[k]
+            Z_test_k = self._extract_subspace_coords(X, mm.active_z_dims)
             Psi_k = self.skeleton.mean_features(X, interaction_pairs=mm.interaction_pairs)
             H_test = (
                 np.column_stack([np.ones(K, dtype=float), Psi_k[:, mm.selected_cols]])
                 if mm.selected_cols
                 else np.ones((K, 1), dtype=float)
             )
-            mk, vk = mm.predict(H_test, Z_test)
+            mk, vk = mm.predict(H_test, Z_test_k)
             mu_m[:, k] = mk
             mu_v[:, k] = vk
         return mu_m, mu_v, eta_m, eta_v

@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Set, Tuple
 import numpy as np
 
 from benchmarks.synthetic_suite import build_synthetic_suite
-from phase0_tan_errata.problems import compute_hv_2d, compute_igd, pareto_nondominated_mask
+from phase0_tan_errata.problems import compute_gd, compute_hv_2d, compute_igd, pareto_nondominated_mask
 from s_hetmoo.optimizer import SHetMOOConfig, SHetMOOOptimizer
 
 
@@ -80,9 +80,11 @@ def _run_one(job: Tuple[str, str, str, int, int, Dict[str, Any]]) -> Dict[str, A
         f_nd = f_feas[nd]
         hv = compute_hv_2d(f_nd, prob.hv_ref)
         hv_ratio = hv / max(true_hv, 1e-12)
+        gd = compute_gd(f_nd, F_pf)
         igd = compute_igd(f_nd, F_pf)
     else:
         hv_ratio = 0.0
+        gd = float("inf")
         igd = float("inf")
 
     # Independent probe set log-variance RMSE
@@ -104,6 +106,7 @@ def _run_one(job: Tuple[str, str, str, int, int, Dict[str, Any]]) -> Dict[str, A
         "n_rec": int(len(rec_x)),
         "n_feas": int(np.sum(feas)),
         "hv_ratio": round(float(hv_ratio), 6),
+        "gd": round(float(gd), 6) if np.isfinite(gd) else None,
         "igd": round(float(igd), 6) if np.isfinite(igd) else None,
         "cvr": round(float(cvr), 6),
         "max_viol": round(float(max_viol), 6),

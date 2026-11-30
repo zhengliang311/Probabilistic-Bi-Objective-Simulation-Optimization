@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+from scipy.special import polygamma
 from scipy.stats import binom
 
 from benchmarks.synthetic_suite import HetDiscreteMOOProblem
@@ -51,6 +52,8 @@ class SHetMOOConfig:
     max_subspace_dims: int = 8
     replicate_boost: float = 1.0
     global_explore_prob: float = 0.0   # optional epsilon-global safeguard for asymptotic Theorem 3(iii)
+    record_trace: bool = False         # zero-leakage read-only iterative snapshot recording
+    trace_checkpoints: Optional[Tuple[int, ...]] = None
 
 
 @dataclass
@@ -72,6 +75,7 @@ class SHetMOOResult:
     shrinkage_rho3: float
     active_dims: List[int]
     surrogate: StructuredHetSurrogate = field(repr=False)
+    trace: List[Dict[str, Any]] = field(default_factory=list, repr=False)
 
 
 class SHetMOOOptimizer:
@@ -132,8 +136,8 @@ class SHetMOOOptimizer:
         # sigma^2(x_i)/n_i. Allowing lucky low draws (winner's curse / calm queueing days)
         # to pull mu3_hyb BELOW mu_obs or sig2_hyb BELOW sig2_surr double-counts optimistic
         # draws and causes false acceptances; moving ONLY UPWARD catches local surrogate
-        # underestimation (mean misspecification or local variance spikes) cleanly!
-        w_emp = np.where(n_obs >= 3, n_obs / (n_obs + 4.0), 0.0)
+        # underestimation (mean misspecification or local variance spikes) cleanly even at n_i=2!
+        w_emp = np.where(n_obs >= 2, n_obs / (n_obs + 4.0), 0.0)
         df_i = np.maximum(n_obs - 1, 1).astype(float)
         s2_within_mod = np.where(
             n_obs >= 2,
@@ -151,11 +155,15 @@ class SHetMOOOptimizer:
             (1.0 - w_emp) * var_mu_obs[:, 2] + w_emp * (s2_within_mod / np.maximum(n_obs, 1)),
             1e-10,
         )
-        var_eta3_hyb = np.where(
-            n_obs >= 3,
-            np.minimum(var_eta_obs[:, 2], 2.0 / np.maximum(df_i + 2.0, 1.0)),
-            var_eta_obs[:, 2],
+        # Smooth conjugate precision update combining spatial log-variance prior (including any
+        # DerSimonian-Laird unexplained heterogeneity) with within-design pure-error Fisher info.
+        prior_prec_eta = 1.0 / np.maximum(var_eta_obs[:, 2], 1e-6)
+        within_prec_eta = np.where(
+            n_obs >= 2,
+            1.0 / np.maximum(polygamma(1, 0.5 * df_i), 1e-6),
+            0.0,
         )
+        var_eta3_hyb = np.clip(1.0 / (prior_prec_eta + within_prec_eta), 1e-5, 2.5)
 
         log_p_hyb = self.surrogate.predict_log_chance_feasibility(
             mu3_hyb, var_mu3_hyb, eta3_hyb, var_eta3_hyb, tau_e=tau_e
@@ -304,10 +312,11 @@ class SHetMOOOptimizer:
 
         # Singletons already incur wider posterior variance var_mu3 (n_i=1) and must satisfy k_exc==0;
         # when Stage 3 is enabled and verified finalists exist, require a strict safety margin
-        # (+0.13, capped at 0.85) so unconfirmed boundary singletons do not leak onto the final front.
+        # (+0.16, capped at 0.88) so unconfirmed boundary singletons do not dominate verified finalists
+        # while deeply safe interior singletons remain eligible for dense Pareto coverage.
         rep_cert = (n_obs >= 2) & emp_gate & (p_feas >= self.cfg.terminal_pfeas_thresh)
         if self.cfg.use_stage3_ocba and np.any(rep_cert):
-            singleton_thresh = min(self.cfg.terminal_pfeas_thresh + 0.13, 0.85)
+            singleton_thresh = min(self.cfg.terminal_pfeas_thresh + 0.16, 0.88)
             admit = rep_cert | ((n_obs == 1) & emp_gate & (p_feas >= singleton_thresh))
         else:
             admit = emp_gate & (p_feas >= self.cfg.terminal_pfeas_thresh)
@@ -332,6 +341,40 @@ class SHetMOOOptimizer:
             adm_idx[nd], mu_obj, log_p_feas, n_obs
         )
         return X_obs[pf_idx].copy()
+
+    def _build_trace_snapshot(
+        self,
+        stage: str,
+        n_s2_new: int,
+        n_s2_rep: int,
+        n_s3_used: int,
+        rec_x: Optional[np.ndarray] = None,
+    ) -> Dict[str, Any]:
+        """Purely read-only snapshot of current recommended front & surrogate diagnostics.
+
+        Zero RNG calls, zero simulator calls, zero surrogate/TR mutations!
+        """
+        front_x = (
+            rec_x.copy()
+            if rec_x is not None
+            else self._recommend_final_front(self.problem.tau_e)
+        )
+        rho3_now = (
+            float(self.surrogate.var_models[2].shrinkage_rho)
+            if self.surrogate.var_models[2] is not None
+            else 0.0
+        )
+        return {
+            "evals": int(self.surrogate.total_evals),
+            "stage": stage,
+            "n_unique": int(len(self.surrogate.X_unique)),
+            "n_s2_new": int(n_s2_new),
+            "n_s2_rep": int(n_s2_rep),
+            "n_s3_used": int(n_s3_used),
+            "rho3": rho3_now,
+            "calibrated_q": float(self.surrogate.calibrated_q),
+            "recommended_x": front_x,
+        }
 
     def run(self, seed: int, initial_designs: Optional[np.ndarray] = None) -> SHetMOOResult:
         t_wall0 = time.perf_counter()
@@ -362,6 +405,19 @@ class SHetMOOOptimizer:
         n_stage3 = int(round(N_tot * self.cfg.stage3_frac)) if self.cfg.use_stage3_ocba else 0
         n_stage2 = max(0, N_tot - n_stage1 - n_stage3)
 
+        trace_records: List[Dict[str, Any]] = []
+        trace_eval_set: set = set()
+        if self.cfg.record_trace:
+            if self.cfg.trace_checkpoints is not None:
+                trace_eval_set = {int(c) for c in self.cfg.trace_checkpoints if 0 < int(c) <= N_tot}
+            else:
+                step_grid = 50 if N_tot >= 200 else max(25, N_tot // 6)
+                trace_eval_set = set(range(step_grid, N_tot, step_grid))
+            trace_eval_set.add(n_stage1)
+            if n_stage2 > 0:
+                trace_eval_set.add(n_stage1 + n_stage2)
+            trace_eval_set.add(N_tot)
+
         # =====================================================================
         # STAGE 1: Split-Plot Christoffel Pure-Error Core + Spatial Scouts
         # =====================================================================
@@ -384,6 +440,8 @@ class SHetMOOOptimizer:
 
         self.surrogate.fit(rescreen=True)
         prev_hv = 0.0
+        if self.cfg.record_trace and self.surrogate.total_evals in trace_eval_set:
+            trace_records.append(self._build_trace_snapshot("stage1", 0, 0, 0))
 
         # =====================================================================
         # STAGE 2: Compressed Trust-Region Explore-Replicate Main Loop
@@ -447,6 +505,8 @@ class SHetMOOOptimizer:
             # Refit surrogate (full sparse re-screen periodically, fast GP/var refresh every step)
             do_rescreen = (step % self.cfg.rescreen_every == 0) or (step == n_stage2)
             self.surrogate.fit(rescreen=do_rescreen)
+            if self.cfg.record_trace and self.surrogate.total_evals in trace_eval_set:
+                trace_records.append(self._build_trace_snapshot("stage2", n_s2_new, n_s2_rep, 0))
 
         # =====================================================================
         # STAGE 3: Closed-Loop Demand-Driven Binomial-Veto & OCBA Confirmation
@@ -548,14 +608,21 @@ class SHetMOOOptimizer:
                     np.maximum(var_mu_f[:, 2], 1e-10)
                     + (0.5 * q_c * sig3_f) ** 2 * np.maximum(var_eta_f[:, 2], 1e-10)
                 )
-                # OCBA-Feasibility priority: highest boundary uncertainty SE(c) / (|c| + eps),
-                # unlocking pure-error & empirical verification on under-replicated finalists
-                # while avoiding oversampling already strongly certified designs
+                # OCBA-Feasibility priority: highest boundary uncertainty SE(c) / (|c| + eps).
+                # Give borderline unconfirmed Pareto finalists (n_i == 1, p_feas < 0.96)
+                # their first confirmation replicate (n=1 -> n=2) before concentrating reps
+                # on already-replicated points, unlocking pure-error and binomial checks.
                 snr_ratio = se_c / (np.abs(margin_f) + 0.025)
                 under_rep_bonus = np.where(n_fin == 1, 2.2, np.where(n_fin < 4, 1.35, 1.0))
                 already_cert_damp = np.where((n_fin >= 8) & (p_fin >= 0.90) & emp_all[finalists], 0.20, 1.0)
                 priority = snr_ratio * under_rep_bonus * already_cert_damp / np.sqrt(np.maximum(n_fin, 1))
-                pick_local = int(np.argmax(priority))
+                unrep_borderline = [
+                    idx for idx in range(len(finalists)) if n_fin[idx] == 1 and p_fin[idx] < 0.90
+                ]
+                if unrep_borderline:
+                    pick_local = max(unrep_borderline, key=lambda idx: float(priority[idx]))
+                else:
+                    pick_local = int(np.argmax(priority))
                 pick_global = finalists[pick_local]
 
                 x_pick = self.surrogate._X_arr[pick_global]
@@ -596,11 +663,28 @@ class SHetMOOOptimizer:
                         )
                     else:
                         finalists = [f for f in finalists if f not in vetoed]
+                    if (
+                        self.cfg.record_trace
+                        and (do_mid_rescreen or self.surrogate.total_evals in trace_eval_set)
+                        and self.surrogate.total_evals < N_tot
+                    ):
+                        trace_records.append(
+                            self._build_trace_snapshot("stage3", n_s2_new, n_s2_rep, n_s3_used)
+                        )
 
             # Final fixed-support GLS & variance update after Stage 3 (no feature-support jump!)
             self.surrogate.fit(rescreen=False)
 
         rec_x = self._recommend_final_front(self.problem.tau_e)
+        if self.cfg.record_trace:
+            if not trace_records or trace_records[-1]["evals"] != int(self.surrogate.total_evals):
+                trace_records.append(
+                    self._build_trace_snapshot("final", n_s2_new, n_s2_rep, n_s3_used, rec_x=rec_x)
+                )
+            else:
+                trace_records[-1] = self._build_trace_snapshot(
+                    "final", n_s2_new, n_s2_rep, n_s3_used, rec_x=rec_x
+                )
         wall_sec = time.perf_counter() - t_wall0
         avg_dec_ms = 1000.0 * float(np.mean(decision_times)) if decision_times else 0.0
         rho3 = self.surrogate.var_models[2].shrinkage_rho if self.surrogate.var_models[2] is not None else 0.0
@@ -623,4 +707,5 @@ class SHetMOOOptimizer:
             shrinkage_rho3=rho3,
             active_dims=list(self.surrogate.active_coord_dims),
             surrogate=self.surrogate,
+            trace=trace_records,
         )

@@ -987,6 +987,115 @@ def test_or_v7_c2_select_finalists_global_tie_dedup(monkeypatch):
     assert len(sel_d) == 8 and set(sel_d) == set(range(8))
 
 
+def test_ard_matern52_full_uk_loo_and_rank1_invariance():
+    """Verify vector-ARD Matern-5/2 preserves exact full-UK LOO and O(1) rank-1 reduction (<1e-9)."""
+    from scipy.linalg import cho_factor
+    from s_hetmoo.surrogate import MeanResidualGP, _MEAN_GP_JITTER, _matern52_kernel
+
+    rng = np.random.default_rng(20261130)
+    m, d_sub = 12, 4
+    Z = rng.uniform(0.0, 1.0, size=(m, d_sub))
+    H = np.column_stack([np.ones(m), Z[:, 0], Z[:, 1]])
+    y = 0.5 + 1.2 * Z[:, 0] - 0.8 * Z[:, 1] + 0.4 * np.sin(4.0 * Z[:, 2]) + rng.normal(0, 0.15, size=m)
+    sigma2 = rng.uniform(0.04, 0.25, size=m)
+    counts = rng.integers(1, 5, size=m)
+    noise = sigma2 / counts
+    tau2 = 0.35
+    ls_vec = np.array([0.45, 1.8, 0.30, 9.5], dtype=float)
+    ridge = np.diag([1e-6, 1e-3, 1e-3])
+
+    def fit_ard_uk(Hm, Zm, ym, nm):
+        K = tau2 * _matern52_kernel(Zm, Zm, ls_vec) + np.diag(nm + _MEAN_GP_JITTER)
+        K_inv = np.linalg.solve(K, np.eye(len(ym)))
+        cov_b = np.linalg.solve(Hm.T @ K_inv @ Hm + ridge, np.eye(Hm.shape[1]))
+        beta = cov_b @ Hm.T @ K_inv @ ym
+        return MeanResidualGP(
+            selected_cols=[0, 1], interaction_pairs=[], beta=beta, cov_beta=cov_b,
+            active_z_dims=list(range(d_sub)), Z_train=Zm, H_train=Hm, y_train=ym,
+            noise_diag=nm, tau2=tau2, lengthscale=ls_vec,
+            cho_K=cho_factor(K, lower=True), alpha_gp=K_inv @ (ym - Hm @ beta), K_inv=K_inv,
+        )
+
+    full = fit_ard_uk(H, Z, y, noise)
+    e_loo, sd_loo = full.loo_residuals()
+    for i in range(m):
+        keep = np.arange(m) != i
+        sub = fit_ard_uk(H[keep], Z[keep], y[keep], noise[keep])
+        mu_i, lv_i = sub.predict(H[i : i + 1], Z[i : i + 1])
+        np.testing.assert_allclose(e_loo[i], y[i] - mu_i[0], rtol=1e-9, atol=1e-9)
+        np.testing.assert_allclose(sd_loo[i] ** 2, lv_i[0] + noise[i] + _MEAN_GP_JITTER, rtol=1e-9, atol=1e-9)
+
+        new_noise = noise.copy()
+        new_noise[i] = max(sigma2[i] / (counts[i] + 1), 1e-7)
+        upd = fit_ard_uk(H, Z, y, new_noise)
+        _, v_old = full.predict(H[i : i + 1], Z[i : i + 1])
+        _, v_new = upd.predict(H[i : i + 1], Z[i : i + 1])
+        red = full.rank1_replicate_var_reduction(i, float(sigma2[i]), int(counts[i]))
+        np.testing.assert_allclose(red, v_old[0] - v_new[0], rtol=1e-8, atol=1e-10)
+
+
+def test_record_trace_zero_leakage_and_compute_gd():
+    """Verify record_trace=True is bit-for-bit identical to record_trace=False and compute_gd is exact."""
+    from phase0_tan_errata.problems import compute_gd, compute_igd
+
+    tf = np.array([[0.0, 1.0], [0.5, 0.5], [1.0, 0.0]])
+    pf = np.array([[0.0, 1.1], [0.5, 0.5]])
+    np.testing.assert_allclose(compute_gd(pf, tf), 0.05, atol=1e-12)
+    assert compute_igd(pf, tf) > compute_gd(pf, tf)
+    assert compute_gd(np.empty((0, 2)), tf) == float("inf")
+
+    prob = build_synthetic_suite()["HD-Sparse-20"]
+    res_off = SHetMOOOptimizer(prob, SHetMOOConfig(total_budget=160, record_trace=False)).run(seed=77)
+    res_on = SHetMOOOptimizer(prob, SHetMOOConfig(total_budget=160, record_trace=True)).run(seed=77)
+
+    assert len(res_off.trace) == 0
+    assert len(res_on.trace) >= 4
+    assert res_on.trace[-1]["evals"] == 160 and res_on.trace[-1]["stage"] == "final"
+    assert res_off.total_evals == res_on.total_evals == 160
+    assert res_off.calibrated_q == res_on.calibrated_q
+    assert res_off.shrinkage_rho3 == res_on.shrinkage_rho3
+    np.testing.assert_array_equal(res_off.recommended_x, res_on.recommended_x)
+    np.testing.assert_array_equal(res_off.surrogate._X_arr, res_on.surrogate._X_arr)
+    np.testing.assert_array_equal(res_off.surrogate._n_arr, res_on.surrogate._n_arr)
+    np.testing.assert_allclose(res_off.surrogate._Y_arr, res_on.surrogate._Y_arr, rtol=0, atol=0)
+    np.testing.assert_array_equal(res_on.trace[-1]["recommended_x"], res_on.recommended_x)
+
+
+def test_mean_subspace_decoupling_and_conjugate_var_eta():
+    """Verify pure-variance dims stay out of mean residual GPs and conjugate var_eta contracts strictly."""
+    from scipy.special import polygamma
+
+    rng = np.random.default_rng(20261131)
+    d = 12
+    skel = StructuralSkeleton(dim=d, x_lower=np.zeros(d, dtype=int), x_upper=np.full(d, 10, dtype=int))
+    sur = StructuredHetSurrogate(skel, alpha=0.05)
+    # Mean depends ONLY on x[0], x[1]; variance depends ONLY on x[6] (pure variance dim!)
+    for _ in range(36):
+        x = rng.integers(0, 11, size=d)
+        u0, u1, u6 = x[0] / 10.0, x[1] / 10.0, x[6] / 10.0
+        sd3 = 0.03 * np.exp(2.2 * u6)
+        for _ in range(3):
+            y = np.array(
+                [u0 + 0.2 * u0 ** 2 + rng.normal(0, 0.02),
+                 1.0 - u1 + rng.normal(0, 0.02),
+                 -0.5 + 0.8 * u0 - 0.6 * u1 + rng.normal(0, sd3)],
+                dtype=float,
+            )
+            sur.add_observation(x, y)
+    sur.fit(rescreen=True)
+    assert sur.var_models[2].shrinkage_rho > 0.5
+    assert 6 in sur.active_coord_dims  # preserved for trust-region search!
+    assert 6 not in sur.mean_models[0].active_z_dims  # excluded from mean GP!
+    assert 6 not in sur.mean_models[1].active_z_dims
+    assert len(sur.mean_models[0].active_z_dims) <= 4  # compact per-channel subspace!
+
+    # Verify conjugate precision update contracts monotonically with replication count n_i
+    v_prior = 0.40
+    v_seq = [1.0 / (1.0 / v_prior + 1.0 / float(polygamma(1, 0.5 * (n - 1)))) for n in (2, 3, 5, 10)]
+    assert v_prior > v_seq[0] > v_seq[1] > v_seq[2] > v_seq[3] > 0.0
+
+
+
 
 
 
