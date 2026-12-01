@@ -1,4 +1,22 @@
-# 最新入口：OR-v11 投稿前零仿真终审收口定稿（2026-12-01）
+# 当前投稿入口：OR-v12 零仿真终审收口与全已发表文献纯净定稿（2026-12-01）
+
+基于 `9be3b7c`（`OR-v11`）及独立审阅（[交付总入口](../reviews/review_9be3b7c_20261201/DELIVERY_README.md) · [完整评审](../reviews/review_9be3b7c_20261201/Review_9be3b7c_20261201.md) · [改进方案](../reviews/review_9be3b7c_20261201/Improvement_Plan_9be3b7c_20261201.md)），完整吸纳第一类全部修订并**从主文、电子补充材料、全部图表、参考文献、投稿信与伴随文件中彻底清除未发表前身参考稿件的全部算法、比较器、缩略语、引文与命名痕迹**（仅将其作为写作范式参考）；**新增仿真与求解器逻辑改动均为 `0`**（`OR-v4..v11` 全部历史目录及原始实验结果只读保留）：
+
+- **最终洁净投稿主文与补充材料（[paper/or_v12_20261201/](paper/or_v12_20261201/)）**：[主文 PDF（35 页；正文含文末表 30 页 + 参考文献 5 页；70/70 100% 已发表文献双射）](paper/or_v12_20261201/S_HetMOO_Operations_Research_Manuscript.pdf) / [电子补充材料 PDF（34 页；Tables A.1 & C.1–C.21；13/13 100% 已发表文献双射）](paper/or_v12_20261201/S_HetMOO_Electronic_Companion.pdf) / [三层复现说明](paper/or_v12_20261201/REBUILD.md) / [*OR* 投稿信草稿（保留 4 处作者事实占位）](paper/or_v12_20261201/Cover_Letter_OR_Draft.md)
+- **可追溯修订、零仿真重算与自动对照账本**：[`9be3b7c → OR-v12` 逐项修改记录与零未发表残留收口报告](Revision_Report_9be3b7c_to_ORv12_20261201.md) / [机器生成零仿真对照、零泄露扫描与 SHA-256 账本](cluster/or_v12_20261201/comparison_9be3b7c_to_or_v12.md) / [5 项已发表外部基线零仿真重算与图表生成脚本](paper/generate_or_v12_assets.py) / [符号、公式与首现缩略语审计（37 记号组 / 388 语义对象族 / 78 显示块 / 53/53 简称 0 失败）](Symbol_Formula_Acronym_Audit_ORv12_20261201.md)
+- **同步核验回执（全部 `exit 0`）**：`pytest` **23/23**（`s_hetmoo/test_s_hetmoo.py`）· Lean 4.36.0 **9/9**（0 `sorry`）[S_HetMOO_Proofs.lean](paper/or_v12_20261201/S_HetMOO_Proofs.lean) · SymPy 7 类符号与特殊函数核对 + 25×8×8 ARD UK [SYMBOLIC_PROOF_AUDIT.json](paper/or_v12_20261201/SYMBOLIC_PROOF_AUDIT.json) · 13 项总检器 **`PASS`（0 issues，0 未发表残留）**[verify_or_v12_manuscript.py](paper/or_v12_20261201/verify_or_v12_manuscript.py)
+
+本轮核心收口：整合 EC 式 `(A.7)` 完整尾校准规则及第 4 信赖域标量化正常回退分支；补齐 EC Table A.1 `Tail calibration` 固定常数行并统一 EC §B.3 Proposition 2 标题；移除未发表比较器并收口为 5 项已发表同行评议外部基线（P1–P3 展示名规范为 `Het-ZDT1 / Het-ZDT2 / Het-ZDT5-Smooth`，汇报去重运行 `6,280` 次、部署调用 `11,447,000` + 轨迹诊断 `5,858,000` = `17,305,000` 总调用），基于全精度配对 Wilcoxon 记录重算 20 种子及 15 种子 Holm 校正 $p$ 值并 100% 诚实披露全部 3 处边界变化（含 2 处新增临界不利项）；同步修正 `OR-v11` 修订报告 4 处偏宽表述。投稿前尚余第二类 Stage E 作者事实项（投稿信 4 处方括号声明、代码/数据实际链接及 EC 模板版式确认）。
+
+---
+
+# 历史归档：9be3b7c 独立审阅副本与 OR-v11 提交入口（2026-12-01）
+
+以下保留 `9be3b7c` 独立审阅中间副本（`paper/review_revision_9be3b7c_20261201/`，已由 `paper/or_v12_20261201/` 完整收口替代）与原 `OR-v11` 及更早版本历史记录：
+
+- [9be3b7c 完整评审 MD](../reviews/review_9be3b7c_20261201/Review_9be3b7c_20261201.md) / [分阶段改进方案 MD](../reviews/review_9be3b7c_20261201/Improvement_Plan_9be3b7c_20261201.md) / [交付总入口](../reviews/review_9be3b7c_20261201/DELIVERY_README.md)
+
+# 保存的提交入口：OR-v11 投稿前零仿真终审收口定稿（2026-12-01）
 
 基于 `b72d1f1`（`OR-v10`）独立全面评审（[交付总入口](../reviews/review_b72d1f1_20261130/DELIVERY_README.md) · [完整评审](../reviews/review_b72d1f1_20261130/Review_b72d1f1_20261130.md) · [有界修订方案](../reviews/review_b72d1f1_20261130/Improvement_Plan_b72d1f1_20261130.md)）及投稿前视觉/脚本/文档全量收口，**新增仿真与算法逻辑改动均为 `0`**（所有 `OR-v4..v10` 历史目录及原 20 种子实验结果原样只读保留）：
 
