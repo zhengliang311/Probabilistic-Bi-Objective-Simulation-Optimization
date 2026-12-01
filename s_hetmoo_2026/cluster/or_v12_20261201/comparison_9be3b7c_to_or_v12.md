@@ -55,7 +55,7 @@
 | `bibliography_ec_or_v10.tex` | 53 | 44 | +0 | -9 | `cfe6469d991a2ba9` |
 | `S_HetMOO_Proofs.lean` | 311 | 311 | +0 | -0 | `9133ebeaa1d32392` |
 | `verify_symbolic_proofs.py` | 274 | 274 | +1 | -1 | `aa0fdc0ccecab6ab` |
-| `generate_sfa_audit.py` | 260 | 259 | +9 | -10 | `84950b483d0d44a0` |
+| `generate_sfa_audit.py` | 260 | 259 | +9 | -10 | `e121db5cf3ee5159` |
 | `Cover_Letter_OR_Draft.md` | 33 | 23 | +11 | -21 | `36d80474d2950e7e` |
 | `REBUILD.md` | 40 | 41 | +33 | -32 | `29115cfefdab41fc` |
 | `tables/lit_position.tex` | 23 | 23 | +2 | -2 | `a18fe952a971751d` |
@@ -73,7 +73,7 @@
 | `paper/or_v12_20261201/S_HetMOO_Proofs.lean` | 15,726 | `9133ebeaa1d32392` |
 | `paper/or_v12_20261201/SYMBOLIC_PROOF_AUDIT.json` | 4,163 | `5c98fdc6b16a2e2f` |
 | `paper/or_v12_20261201/verify_or_v12_manuscript.py` | 16,369 | `c92412df988c2caa` |
-| `paper/or_v12_20261201/NOTATION_AND_EQUATION_CATALOG.md` | 28,915 | `39a9dc9b6c7559f4` |
+| `paper/or_v12_20261201/NOTATION_AND_EQUATION_CATALOG.md` | 28,915 | `bc5820952abff20d` |
 | `paper/or_v12_20261201/SCOPED_SYMBOL_REGISTER.md` | 40,301 | `90516e62402cc88b` |
 | `paper/or_v12_20261201/figures/fig1_scaling_synthetic.pdf` | 55,147 | `439b44957fe82825` |
 | `paper/or_v12_20261201/figures/fig2_mechanism_diagnostics.pdf` | 45,586 | `c03fff406f6bdfe9` |

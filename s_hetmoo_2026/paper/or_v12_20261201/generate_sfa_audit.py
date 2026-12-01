@@ -1,4 +1,4 @@
-"""Registered Notation Groups, Displayed-Equation Catalog, and First-Use Acronym Scanner for OR-v10."""
+"""Registered Notation Groups, Displayed-Equation Catalog, and First-Use Acronym Scanner for OR-v12."""
 
 from __future__ import annotations
 
@@ -212,7 +212,7 @@ def main() -> int:
     acr_rows, acr_failures = scan_acronym_first_use(main_stream, ec_stream)
 
     lines = [
-        "# Registered Notation Groups, Displayed-Equation Catalog, and First-Use Acronym Scan (`OR-v11`)",
+        "# Registered Notation Groups, Displayed-Equation Catalog, and First-Use Acronym Scan (`OR-v12`)",
         "",
         "## Summary Counts",
         f"- **Registered notation groups (not individual symbols):** `{len(SYMBOL_REGISTRY)}` (manual reading aid; the scoped semantic-object register is separate).",

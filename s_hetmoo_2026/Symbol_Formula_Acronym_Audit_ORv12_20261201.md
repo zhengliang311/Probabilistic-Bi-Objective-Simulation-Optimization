@@ -1,4 +1,4 @@
-# Registered Notation Groups, Displayed-Equation Catalog, and First-Use Acronym Scan (`OR-v11`)
+# Registered Notation Groups, Displayed-Equation Catalog, and First-Use Acronym Scan (`OR-v12`)
 
 ## Summary Counts
 - **Registered notation groups (not individual symbols):** `37` (manual reading aid; the scoped semantic-object register is separate).
