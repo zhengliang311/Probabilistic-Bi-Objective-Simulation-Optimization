@@ -155,8 +155,8 @@ class SHetMOOOptimizer:
             (1.0 - w_emp) * var_mu_obs[:, 2] + w_emp * (s2_within_mod / np.maximum(n_obs, 1)),
             1e-10,
         )
-        # Smooth conjugate precision update combining spatial log-variance prior (including any
-        # DerSimonian-Laird unexplained heterogeneity) with within-design pure-error Fisher info.
+        # Working precision-combination rule combining spatial log-variance uncertainty with
+        # within-design Gaussian pure-error log-variance sampling variance psi_1((n_i - 1)/2).
         prior_prec_eta = 1.0 / np.maximum(var_eta_obs[:, 2], 1e-6)
         within_prec_eta = np.where(
             n_obs >= 2,
@@ -609,7 +609,7 @@ class SHetMOOOptimizer:
                     + (0.5 * q_c * sig3_f) ** 2 * np.maximum(var_eta_f[:, 2], 1e-10)
                 )
                 # OCBA-Feasibility priority: highest boundary uncertainty SE(c) / (|c| + eps).
-                # Give borderline unconfirmed Pareto finalists (n_i == 1, p_feas < 0.96)
+                # Give borderline unconfirmed Pareto finalists (n_i == 1, p_feas < 0.90)
                 # their first confirmation replicate (n=1 -> n=2) before concentrating reps
                 # on already-replicated points, unlocking pure-error and binomial checks.
                 snr_ratio = se_c / (np.abs(margin_f) + 0.025)

@@ -1,5 +1,11 @@
 # `8b40d06 (OR-v9) → OR-v10` 逐项修改记录、科学依据、全量对照与可追溯修订报告（2026-11-30）
 
+> **[2026-12-01 事后审阅勘误提示]** 经 `b72d1f1` 独立审阅与零仿真复核，本历史报告中存在四项口径/表述错误，已全部在后续定稿报告 [Revision_Report_b72d1f1_to_ORv11_20261201.md](Revision_Report_b72d1f1_to_ORv11_20261201.md) 与 `OR-v11` 定稿（[paper/or_v11_20261201/](paper/or_v11_20261201/)）中更正，请以 `OR-v11` 为准：  
+> 1. **Stage-0 先导实验口径（第三节）**：Iteration 1 实际为 **90 次运行 / 8 题**，Iteration 2 实际为 **70 次运行 / 6 题**（不含 `HD-Sparse-20` 与 `HD-Spectral-30`），并非“两轮各 70 次 / 全部通过门控”；第二轮在 `Homo-Null-20`（HV `0.9420 < 0.945`）、`ED-Staff-24`（$N=800$ Stage-2 reps `3.4 < 10`）与 `Microgrid-BESS-24` 未达预置阈值，且先导复用了最终 20 种子中的前 5 个种子（已在 EC Table C.21 补齐剔除该 5 种子后的 15 种子敏感性分析，主结论稳健）。  
+> 2. **理论与实现措辞（第二节）**：Stage-3 对数方差不确定性更新为工作精度组合规则（working precision-combination rule）而非严格共轭后验，ARD 超参拟合基于固定初始加权岭回归残差似然，均已于 `OR-v11` 与 `S_HetMOO_Proofs.lean` 中准确界定。  
+> 3. **工程轨迹诊断 OOS 成本口径**：7,000 个去重源运行中，优化与单次终态 OOS 部署成本为 `13,120,000` 次调用，轨迹检查点诊断 OOS 额外消耗 `5,858,000` 次（含 `842,000` 次终态重复），研究总调用为 `18,978,000` 次（见 EC Table C.20）。  
+> 4. **轨迹 $t=760$ 与 GD/IGD 有效样本量**：$N=800, t=760$ 处有 6 题为非完整子样本（$n=14\text{–}18$），`Het-RZDT2` $t=110$ 有限 GD/IGD 为 `19/20`，已在 `OR-v11` Fig. 3 与 EC Tables C.11–C.12 完整明示。
+
 > **基线提交**：`8b40d06`（`OR-v9`，分支 `codex/shetmoo-stage3-20261124`）  
 > **先导深度评审与预冻结方案**：[Comprehensive_Review_8b40d06_and_OR_Upgrade_Plan_20261130.md](Comprehensive_Review_8b40d06_and_OR_Upgrade_Plan_20261130.md)（执行**路线 A：核心代理/确认算法升级 + 零泄露迭代轨迹追踪 + 12 项 *Operations Research* 顶刊级全文重构**）  
 > **独立机器生成五版本对照与 SHA-256 账本**：[comparison_8b40d06_to_or_v10.md](results_or_v10_20261130/merged/publication_details/comparison_8b40d06_to_or_v10.md) / [LONGITUDINAL_COMPARISON_ORv4_to_ORv10.json](paper/or_v10_20261130/LONGITUDINAL_COMPARISON_ORv4_to_ORv10.json)  
@@ -65,9 +71,11 @@
 
 ---
 
-## 三、Stage-0 预实验两轮诊断与理性否决记录
+## 三、Stage-0 预实验两轮诊断与理性否决记录（含 2026-12-01 事实勘误）
 
-为杜绝盲目堆砌模块或引入负面复杂度，在启动 Stage-1 全量 20 种子算力前，我们在 HPC 上完成了两轮 5 种子配对 Stage-0 门控实验（每轮 70 次运行，覆盖 `HD-Sparse-50`、`HD-Nonlin-20`、`HD-Spectral-30`、`HD-Skewed-20`、`Homo-Null-20`、`ED-Staff-24`、`Microgrid-BESS-24`）：
+> **勘误说明**：以下原始记录中“每轮 70 次”“通过全部门控”与实际清单/回执不符，现更正如下——Iteration 1（`build_stage0_pilot.py`）实为 **90 次运行 / 8 题**，Iteration 2（`build_stage0_it2.py`）实为 **70 次运行 / 6 题**（`ED-Staff-24`、`HD-Nonlin-20`、`HD-Skewed-20`、`HD-Sparse-50`、`Homo-Null-20`、`Microgrid-BESS-24`，未包含 `HD-Sparse-20` 与 `HD-Spectral-30`）；Iteration 2 未满足全部预置阈值（如 `Homo-Null-20` HV `0.9420 < 0.945`、`ED-Staff-24` $N=800$ Stage-2 reps `3.4 < 10` 及 `Microgrid-BESS-24` 指标），且直接复用了最终 20 种子中的前 5 个种子。剔除该 5 种子后的 15 种子敏感性分析已完整报告于 `OR-v11` EC Table C.21。
+
+为杜绝盲目堆砌模块或引入负面复杂度，在启动 Stage-1 全量 20 种子算力前，我们在 HPC 上完成了两轮 5 种子配对 Stage-0 探索诊断实验（原记录误写作“每轮 70 次 / 通过全部门控”，详见上方勘误）：
 
 1. **Iteration 1 诊断并否决 `DerSimonian–Laird` 随机效应 $\tau^2$ 收缩**：实验显示该随机效应加权在强异方差非线性算例（`HD-Nonlin-20`）上过度抹平锚点权重差异，导致对数方差 RMSE 劣化与 HV 回落。Iteration 2 彻底移除该模块（并同步从 `S_HetMOO_Proofs.lean` 与两份参考文献中清除 `DerSimonianLaird1986`）。
 2. **明确否决全局二次方差交叉项（`C_quad_v`）**：在高维下大幅膨胀字典维数而未带来方差 RMSE 收益，未合入生产代码。

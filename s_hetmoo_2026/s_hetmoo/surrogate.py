@@ -327,8 +327,8 @@ class LogVarModel:
     pooled_eta: float          # homoscedastic constant log-variance estimate
     shrinkage_rho: float       # 0 = fully pooled homoscedastic, 1 = full heteroscedastic
     eta_clip: Tuple[float, float] = (-11.5, 4.0)
-    post_cal_shift: float = 0.0  # Exact post-pooling Total-SSE calibration shift
-    unexplained_eta_var: float = 0.0  # DerSimonian-Laird unmodeled spatial log-var variance
+    post_cal_shift: float = 0.0  # Post-pooling weighted within-design sum-of-squares calibration shift
+    unexplained_eta_var: float = 0.0  # Fixed at 0.0 in production (optional additive variance slot)
 
     def predict(self, Psi_v: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """Return (eta_mean, eta_var) for variance feature matrix Psi_v (K, M_v)."""
@@ -350,7 +350,7 @@ class LogVarModel:
             self.eta_clip[1],
         )
         eta_m = np.clip(eta_blend + self.post_cal_shift, self.eta_clip[0], self.eta_clip[1])
-        # Epistemic variance of eta(x) + DerSimonian-Laird unexplained spatial heterogeneity
+        # Epistemic variance of eta(x) plus optional additive variance slot (0.0 in production)
         HC = H @ self.cov_beta
         v_het = np.sum(HC * H, axis=1)
         eta_v = (
@@ -996,9 +996,9 @@ class StructuredHetSurrogate:
                 if denom_sse_pred > 1e-12 and tot_sse_obs > 1e-12:
                     post_cal_shift = float(np.log(tot_sse_obs / denom_sse_pred))
 
-            # Keep unexplained_eta_var=0.0 (Gaussian fourth-cumulant DL inflation over-triggers
-            # under non-Gaussian right-censored clamping; within-design conjugate precision
-            # shrinkage in Stage 3 handles local variance heterogeneity without collapsing P_feas).
+            # Keep unexplained_eta_var=0.0 (moment-based additive variance inflation over-triggers
+            # under non-Gaussian right-censored clamping; Stage 3 uses the working precision-combination
+            # rule to incorporate local pure-error variance information without collapsing P_feas).
             unexplained_eta_var = 0.0
 
             self.var_models[k] = LogVarModel(

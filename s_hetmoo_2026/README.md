@@ -1,4 +1,16 @@
-# 最新入口：OR-v10 路线 A 算法核心升级、零泄露迭代轨迹追踪与 *Operations Research* 顶刊级全文重构（2026-11-30）
+# 最新入口：OR-v11 投稿前零仿真终审收口定稿（2026-12-01）
+
+基于 `b72d1f1`（`OR-v10`）独立全面评审（[交付总入口](../reviews/review_b72d1f1_20261130/DELIVERY_README.md) · [完整评审](../reviews/review_b72d1f1_20261130/Review_b72d1f1_20261130.md) · [有界修订方案](../reviews/review_b72d1f1_20261130/Improvement_Plan_b72d1f1_20261130.md)）及投稿前视觉/脚本/文档全量收口，**新增仿真与算法逻辑改动均为 `0`**（所有 `OR-v4..v10` 历史目录及原 20 种子实验结果原样只读保留）：
+
+- **最终洁净投稿主文与补充材料（[paper/or_v11_20261201/](paper/or_v11_20261201/)）**：[主文 PDF（35 页；正文含文末表 30 页 + 参考文献 5 页；71/71 双射）](paper/or_v11_20261201/S_HetMOO_Operations_Research_Manuscript.pdf) / [电子补充材料 PDF（35 页；Tables A.1 & C.1–C.21；16/16 双射）](paper/or_v11_20261201/S_HetMOO_Electronic_Companion.pdf) / [复建说明](paper/or_v11_20261201/REBUILD.md) / [*OR* 投稿信草稿（双盲谱系披露）](paper/or_v11_20261201/Cover_Letter_OR_Draft.md)
+- **可追溯修订与审计文档**：[`b72d1f1 → OR-v11` 逐文件修改台账、科学依据与 SHA-256 核验报告](Revision_Report_b72d1f1_to_ORv11_20261201.md) / [符号、公式与简称全量扫描（37 组 / 76 显示块 / 55/55 简称 0 失败）](Symbol_Formula_Acronym_Audit_ORv11_20261201.md) / [无碰撞 Fig. 3 零仿真复现脚本](paper/generate_or_v11_closure_assets.py)
+- **同步核验回执（全部 `exit 0`）**：`pytest` **23/23**（`s_hetmoo/test_s_hetmoo.py`）· Lean 4.36.0 **9/9**（含 `working_precision_variance_contraction`，0 `sorry`）[S_HetMOO_Proofs.lean](paper/or_v11_20261201/S_HetMOO_Proofs.lean) · SymPy 7 项残差 `0` + 25×8×8 ARD UK [SYMBOLIC_PROOF_AUDIT.json](paper/or_v11_20261201/SYMBOLIC_PROOF_AUDIT.json) · 13 项总检器 **`PASS`（0 issues）**[verify_or_v11_manuscript.py](paper/or_v11_20261201/verify_or_v11_manuscript.py)
+
+本轮核心收口：更正 Stage-0 先导口径并新增 15 种子剔除敏感性（EC Table C.21）、补齐轨迹诊断 OOS 调用总账（`13,120,000 + 5,858,000 = 18,978,000`，EC Table C.20）、明确工作精度组合规则与 ARD 残差似然目标、补强 DKW/2D HV 证明、核对 71 条引文并恢复 `Anonymous2023Working`（VEPM 直接前身）、重绘无图例碰撞与标准 en-dash 的 Fig. 3、拆正 EC Table C.11/C.12 表注与 Table C.21 小数精度、清除正文残余套话并同步源码 6 行过时注释与全部伴随核验脚本。中间外部审稿副本 `paper/review_revision_b72d1f1_20261130/` 已由 `paper/or_v11_20261201/` 完整收口替代。
+
+以下保留原 `b72d1f1`（`OR-v10`）及更早版本入口作为历史记录；原 `OR-v10` 报告中的先导门控与成本口径已附加勘误说明，统一以 `OR-v11` 为准。
+
+# 历史入口：OR-v10 路线 A 算法核心升级、零泄露迭代轨迹追踪与 *Operations Research* 顶刊级全文重构（2026-11-30）
 
 基于 `8b40d06`（`OR-v9`，分支 `codex/shetmoo-stage3-20261124`）执行预冻结路线 A；全部外部基线（`baselines/`）、全部 12 个测试问题与运营仿真器（`benchmarks/`、`ed_staffing_24.py`、`microgrid_bess_24.py`）、公开字典与 EHVI 核心（`skeleton.py`、`acquisition.py`）保持 **0 行改动**，历史目录（`OR-v4..v9`）完整只读保留。
 
