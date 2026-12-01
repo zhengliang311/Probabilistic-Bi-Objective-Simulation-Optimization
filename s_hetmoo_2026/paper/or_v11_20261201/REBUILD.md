@@ -12,8 +12,10 @@ This directory (`s_hetmoo_2026/paper/or_v11_20261201/`) is the self-contained, z
 - **Automated Manuscript & Notation Audits**:
   - `verify_or_v11_manuscript.py` (13-point semantic, structural, bibliography, zero-cheating Git diff, Lean 4, SymPy, and `pdflatex` log audit).
   - `generate_sfa_audit.py` -> `../../Symbol_Formula_Acronym_Audit_ORv11_20261201.md` (37 notation groups, 76 displayed math blocks, 55/55 first-use acronym scan).
+- **Zero-Simulation Recomputation & Comparison Ledger**:
+  - `../../cluster/or_v11_20261201/` (`audit_trace_costs.py`, `redraw_figure3.py`, `TRACE_COST_AUDIT.json`, `PILOT_IT2_EXISTING_EVIDENCE.json`, `sensitivity_summary.csv`, `sensitivity_wilcoxon_holm.csv`, `SENSITIVITY_HIGHLIGHTS.json`, `TASK_RECEIPTS.md`, `compare_revisions_b72d1f1_to_or_v11.py`, `COMPARISON_b72d1f1_to_ORv11.json`, `comparison_b72d1f1_to_or_v11.md`).
 - **Figure & Table Reproducibility**:
-  - `../generate_or_v10_figures.py`, `../generate_or_v10_tables.py`, and `../generate_or_v11_closure_assets.py` (collision-free Fig. 3 redraw & `figures/FIGURE_INPUT_AND_COVERAGE.json` trace metadata sync).
+  - `../generate_or_v10_figures.py`, `../generate_or_v10_tables.py`, and `../generate_or_v11_closure_assets.py` (collision-free Fig. 3 redraw & `figures/FIGURE_INPUT_AND_COVERAGE.json` trace metadata sync, reading self-contained inputs from `../../cluster/or_v11_20261201/TRACE_COST_AUDIT.json`).
 - **Submission Support**: `Cover_Letter_OR_Draft.md` (transparent disclosure of `Anonymous2023Working` lineage under double-blind review).
 
 ## Exact Rebuild Commands

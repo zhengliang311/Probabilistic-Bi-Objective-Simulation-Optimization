@@ -293,7 +293,7 @@ def main() -> None:
     parser.add_argument(
         "--audit-json",
         type=Path,
-        default=Path(__file__).resolve().parents[2] / "reviews" / "review_b72d1f1_20261130" / "server_audit" / "TRACE_COST_AUDIT.json",
+        default=Path(__file__).resolve().parents[1] / "cluster" / "or_v11_20261201" / "TRACE_COST_AUDIT.json",
     )
     parser.add_argument(
         "--paper-dir",
