@@ -1,0 +1,210 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,array,multirow,tabularx,longtable}
+\usepackage{graphicx,xcolor}
+\usepackage[authoryear,round]{natbib}
+\usepackage{xr-hyper}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype,setspace,enumitem,caption,placeins,flafter}
+\externaldocument[][nocite]{S_HetMOO_Electronic_Companion}
+\onehalfspacing
+\setlength{\emergencystretch}{1.8em}
+\numberwithin{equation}{section}
+
+\newtheorem{assumption}{Assumption}
+\newtheorem{lemma}{Lemma}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+\newtheorem{example}{Example}
+\newcounter{algbox}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\HV}{\mathrm{HV}}
+\newcommand{\EHVI}{\mathrm{EHVI}}
+\newcommand{\Xcal}{\mathcal{X}}
+\newcommand{\Fcal}{\mathcal{F}}
+\newcommand{\SHetMOO}{\texttt{S-HetMOO}}
+
+\title{\textbf{Structured Heteroscedastic Multi-Objective Simulation Optimization\\
+with Chance Constraints over High-Dimensional Discrete Spaces}}
+\author{Anonymous Authors}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Operational planning often requires balancing two expected performance measures while limiting the probability of a physical constraint violation. Over a large discrete decision space, a limited simulation budget must support both discovery of new trade-offs and estimation of design-dependent noise. We develop Structured Heteroscedastic Multi-Objective Optimization, a sequential procedure that combines sparse variance learning from replicated pure-error anchors with response-specific anisotropic universal kriging. A frontier-oriented replication score competes with constrained expected hypervolume improvement; terminal confirmation combines empirical and surrogate predictions, tail calibration, and exceedance screening. Conditional prediction identities and fixed-sample results explain the estimation and allocation components. In ten synthetic problems with up to fifty discrete dimensions, the method improves feasible hypervolume over pooled variance on eight of nine heteroscedastic problems after multiplicity adjustment and achieves the lowest problem-averaged infeasible recommendation rate. Comparisons with five published-method adaptations identify structure-dependent frontier gains and improved average recommendation reliability. Emergency-department staffing illustrates improved frontier quality and reliable return sets; battery-microgrid dispatch exposes sensitivity to threshold-clamped responses. Intermediate recommendations and separate optimization and validation accounts clarify how these outcomes develop as evaluations accumulate.
+\end{abstract}
+
+\noindent\textbf{Area of review:} Simulation.\\
+\noindent\textbf{Subject classifications:} Simulation: design of experiments, efficiency, optimization; Programming: stochastic, multiple criteria; Healthcare: capacity planning.\\
+\noindent\textbf{Keywords:} multi-objective simulation optimization; probabilistic constraints; heteroscedastic Gaussian processes; high-dimensional discrete optimization; sequential replication.
+
+\input{main_sec1_to_4}
+
+% =============================================================================
+% 5. NUMERICAL EXPERIMENTS
+% =============================================================================
+\section{Numerical Experiments}
+\label{sec:experiments}
+
+The numerical study asks whether structured variance sharing improves feasible frontier quality, how replication changes the coverage--reliability trade-off, and where these benefits depend on response structure. Ten synthetic problems provide controlled variation in dimension, mean and variance supports, tail shape, and coordinate ordering. Two operational simulators examine staffing and dispatch decisions with different response distributions. We first compare terminal recommendations at common optimization budgets, then examine intermediate recommendations and component ablations. This order separates comparative performance from descriptive interpretation of the search stages. Algorithmic settings are given in EC Table~\ref{ec:tab:params}.
+
+\subsection{Synthetic Benchmarks, Iterative Trajectories, and Component Analysis}
+\label{sec:exp_synth}
+
+We first evaluate \SHetMOO{} on ten controlled synthetic benchmarks covering setup and protocol (Section~\ref{sec:exp_synth_setup}), multi-budget comparative performance (Section~\ref{sec:exp_synth_main}), intermediate recommendation trajectories (Section~\ref{sec:exp_trajectories}), and component ablations (Section~\ref{sec:exp_ablation}).
+
+\subsubsection{Benchmark Suite and Experimental Protocol}
+\label{sec:exp_synth_setup}
+
+The synthetic suite disentangles heteroscedastic noise scaling, response nonlinearity, tail skewness, and structural alignment. Its ten discrete problems, specified in EC Table~\ref{ec:tab:bench}, use chance level $\alpha=0.05$. Three five-dimensional tests combine objective trade-offs inspired by the Zitzler--Deb--Thiele (ZDT) family \citep{Zitzler2000} with discrete lattices, multiplicative heteroscedasticity, and physical chance constraints. \texttt{Het-ZDT1} and \texttt{Het-ZDT2} retain the ZDT1 and ZDT2 objective shapes; the latter has a disconnected chance-feasible frontier. \texttt{Het-ZDT5-Smooth} uses a smooth hyperbolic trade-off on an integer lattice, replacing the binary deceptive construction of classical ZDT5. EC Section~\ref{ec:sec:benchmarks} gives their actual response functions. Five high-dimensional heteroscedastic benchmarks introduce misaligned mean--variance coordinate supports (\texttt{HD-Sparse-20} and \texttt{HD-Sparse-50}, with $|\Xcal|=11^{50}$), nonlinear congestion-kink and sinusoidal means (\texttt{HD-Nonlin-20}), an ordered diurnal profile aligned with DCT-II harmonics (\texttt{HD-Spectral-30}), and right-skewed shifted-exponential constraint noise with standardized 95th percentile $q_{0.95}=1.996$ (\texttt{HD-Skewed-20}). Two stress controls test failure modes directly: \texttt{HD-Spectral-30-Permuted} applies a fixed coordinate permutation to break temporal ordering while sharing the exact same deterministic approximate reference front (hypervolume $1.46359$, mapped identically under the inverse permutation; EC Section~\ref{ec:sec:benchmarks}), and \texttt{Homo-Null-20} enforces constant constraint noise $\sigma_3(x)\equiv 0.08$.
+
+We benchmark eight policies at total optimization budgets $N\in\{300,500,800\}$ across $20$ paired macroreplications indexed by common seeds. Two internal benchmarks isolate homoscedastic pooling (\texttt{Hom-S-MOO}, setting $\rho_k\equiv 0$) and unreplicated search (\texttt{Unrep-HetMOO}, allocating all $N$ calls to distinct designs without replication or Stage~3). Five comparator implementations adapted from published methods span the streams of Section~\ref{sec:lit}: \texttt{BoTorch-qLogNEHVI} \citep{Balandat2020,Daulton2021,Ament2023}, \texttt{SAASBO-cMOO} \citep{Eriksson2021}, \texttt{MORBO-c} \citep{Daulton2022,ErikssonPoloczek2021}, \texttt{hetGP-cParEGO} \citep{Binois2018,Binois2019,Knowles2006}, and \texttt{SK-EHVI-Rep} \citep{Ankenman2010,Lee2010,RojasGonzalezJalali2020}. All comparators operate on the same discrete lattices, chance constraints, and total budget $N$ while retaining method-specific initialization and acquisition rules (EC Table~\ref{ec:tab:baselines}).
+
+We evaluate frontier quality and reliability separately. Feasible hypervolume (HV) is the objective-space volume dominated by the truly feasible returned designs, divided by reference feasible hypervolume for each synthetic problem. It rewards both proximity to the frontier and coverage of different trade-offs. Generational distance (GD) averages distances from feasible returned objective vectors to the reference frontier; inverted generational distance (IGD) averages distances in the reverse direction and therefore detects gaps in coverage. Distances use each problem's objective coordinates and are interpreted within that problem. GD is available for the three structural policies and IGD for all eight policies. Constraint violation rate (CVR) is the macroreplication mean percentage of returned designs that violate $p(x)\le\alpha$. Constraint log-variance root mean squared error (RMSE) is evaluated on an independent $1{,}000$-point probe set. The EC defines these quantities, including empty-set handling and the reference sets. Pairwise HV comparisons use two-sided paired Wilcoxon signed-rank tests with Holm adjustment across comparators within each problem--budget block.
+
+\subsubsection{Comparative Performance Across Simulation Budgets}
+\label{sec:exp_synth_main}
+
+Table~\ref{tab:main_synthetic} reports problem-specific feasible HV and CVR at $N=800$, while Figures~\ref{fig:scaling} and~\ref{fig:diagnostics} display multi-budget scaling and aggregate risk--quality trade-offs. Complete $N\in\{300,500,800\}$ summaries, standard deviations (SD), GD, IGD, and adjusted $p$-values appear in EC Appendix~C.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/fig1_scaling_synthetic.pdf}
+\caption{Feasible hypervolume ratio across optimization budgets $N\in\{300,500,800\}$ in six representative synthetic regimes. Points and error bars report means $\pm$ one standard error (SE) over 20 paired macroreplications.}
+\label{fig:scaling}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/fig2_mechanism_diagnostics.pdf}
+\caption{Aggregate synthetic trade-offs across all ten benchmarks at $N=800$: (a) ten-problem mean feasible hypervolume ratio versus mean infeasible recommendation rate (CVR); (b) mean constraint log-variance RMSE versus optimization wall-clock time (log scale). The 5\% CVR line is a descriptive reference for the fraction of infeasible recommendations, distinct from the 5\% physical exceedance limit at an individual design.}
+\label{fig:diagnostics}
+\end{figure}
+
+Structured heteroscedastic learning improves the results relative to pooled variance. At $N=800$, \SHetMOO{} attains ten-problem mean feasible HV of $93.76\%$, compared with $89.58\%$ for \texttt{Hom-S-MOO}, and mean CVR of $0.77\%$, compared with $4.27\%$. HV gains are significant after Holm adjustment on eight of the nine heteroscedastic problems, with no significant loss on the ninth. The disconnected \texttt{Het-ZDT2} problem illustrates why distance and reliability complement HV: its HV difference is not significant ($87.32\%$ versus $85.40\%$, adjusted $p=0.9899$), but its mean IGD is $0.0566$ rather than $0.2400$, and CVR is $0.2\%$ rather than $8.4\%$. On the constant-variance control, the policies have similar HV ($92.85\%$ versus $93.20\%$, adjusted $p=0.5547$). The complete problem-specific GD and IGD results are in the EC.
+
+Unreplicated search exposes a different trade-off. At $N=800$, \texttt{Unrep-HetMOO} attains higher ten-problem mean HV ($95.58\%$), with significant gains over \SHetMOO{} on \texttt{Het-ZDT1}, \texttt{HD-Spectral-30}, and its permuted counterpart. Mean CVR is also higher: $2.03\%$ versus $0.77\%$. Across the three budgets, \SHetMOO{} has the lowest ten-problem mean CVR among all eight policies ($2.10\%$, $0.98\%$, and $0.77\%$). Replication and confirmation thus improve reliability in these comparisons while using evaluations that could otherwise discover additional designs. On \texttt{Het-ZDT2}, the resulting frontier is also better covered: IGD is $0.0566$ versus $0.1025$ for unreplicated search.
+
+Across all ten problems and five published-method adaptations at $N=800$, \SHetMOO{} records 14 Holm-significant HV wins, seven losses, and 29 non-significant comparisons ($7/0/3$ against \texttt{MORBO-c}, $3/1/6$ against \texttt{hetGP-cParEGO}, $2/3/5$ against \texttt{BoTorch-qLogNEHVI}, $1/1/8$ against \texttt{SK-EHVI-Rep}, and $1/2/7$ against \texttt{SAASBO-cMOO}). Its problem-averaged HV is $93.76\%$ versus $88.58\%$--$93.38\%$ for these five comparators, while mean CVR is $0.77\%$ versus $2.98\%$--$10.75\%$. Six of the seven HV losses occur on the permuted-structure and constant-variance controls, and the seventh is a $-0.39$ percentage-point difference against \texttt{BoTorch-qLogNEHVI} on \texttt{Het-ZDT5-Smooth} (adjusted $p=0.0498$, with CVR $0.0\%$ versus $2.0\%$). Thus, across the synthetic suite, \SHetMOO{} delivers lower average violation rates alongside structure-dependent frontier gains.
+
+The ordered versus permuted spectral contrast isolates sensitivity to dictionary alignment. On ordered \texttt{HD-Spectral-30} at $N=800$, \SHetMOO{} attains $96.34\%$ HV, $0.0198$ GD, $0.0235$ IGD, and $0.05\%$ CVR, significantly outperforming all five published-method adaptations ($p\le 4.01\times 10^{-5}$). Randomly permuting the coordinates breaks diurnal smoothness and lowers \SHetMOO{}'s HV to $89.11\%$ (CVR $0.86\%$), placing it below permutation-invariant \texttt{SK-EHVI-Rep} ($93.08\%$), \texttt{BoTorch-qLogNEHVI} ($92.55\%$), and \texttt{SAASBO-cMOO} ($92.09\%$), while still significantly exceeding \texttt{Hom-S-MOO}, \texttt{hetGP-cParEGO}, and \texttt{MORBO-c} ($p\le 0.00065$).
+
+Optimization wall-clock times reflect covariance-matrix size and hyperparameter inference overhead. At $N=800$, \SHetMOO{} averages $600.4$\,s across the ten synthetic problems---faster than \texttt{Unrep-HetMOO} ($765.5$\,s), \texttt{hetGP-cParEGO} ($730.5$\,s), \texttt{BoTorch-qLogNEHVI} ($1{,}011.0$\,s), and \texttt{SAASBO-cMOO} ($3{,}121.7$\,s) because replication keeps the number of unique covariance rows $m$ smaller---while simpler local or auxiliary surrogates (\texttt{SK-EHVI-Rep}, $115.0$\,s; \texttt{MORBO-c}, $216.8$\,s) require less surrogate-fitting overhead.
+
+\subsubsection{Evolution of Intermediate Recommendations}
+\label{sec:exp_trajectories}
+
+Figure~\ref{fig:trajectories} tracks how intermediate recommendations from \SHetMOO{} evolve across the three algorithmic stages under a fixed budget of $N=800$. Each checkpoint uses only observations accumulated up to that evaluation count, with analytical synthetic metrics and independent operational out-of-sample (OOS) evaluations computed afterward; the horizontal axis counts optimization calls (including replications) and excludes diagnostic OOS calls.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/fig3_iterative_trajectories.pdf}
+\caption{Intermediate recommendation quality of \SHetMOO{} at $N=800$ (up to 20 macroreplications per checkpoint; Stage~1$\to$2 at $t=110$, Stage~2$\to$3 at $t=720$): (a)--(c) feasible HV, GD, and IGD across five high-dimensional regimes ($\pm 1$ SE); (d) ten-problem mean synthetic HV and CVR; (e)--(f) strict out-of-sample (OOS) HV ($\pm 1$ SE) and OOS CVR on \texttt{ED-Staff-24} and \texttt{Microgrid-BESS-24}. Optimization evaluations exclude independent diagnostic OOS calls. At $t=760$, five synthetic problems have only 14--18 observations and the microgrid has 17; incomplete-cohort points are marked separately. The ten-problem mean at that checkpoint combines these unequal cohorts. GD and IGD summarize nonempty feasible returns, with the effective count used for SE.}
+\label{fig:trajectories}
+\end{figure}
+
+Most synthetic HV improvement occurs early in adaptive search: the ten-problem mean rises from $39.09\%$ at $t=110$ to $84.97\%$ at $t=150$ and reaches $92.27\%$ at $t=720$, while problem-specific GD and IGD fall concurrently. During Stage~3 ($t=720\to 800$), mean HV advances to $93.76\%$ and mean CVR drops from $1.01\%$ to $0.77\%$, reflecting targeted confirmation of borderline finalists.
+
+Operational trajectories diverge according to constraint geometry. On \texttt{ED-Staff-24}, Stage~3 lifts mean strict OOS HV from $0.5537$ ($t=720$) to $0.5717$ ($t=760$) and $0.6005$ ($t=800$) while cutting OOS CVR from $35.33\%$ to $20.76\%$ and $15.27\%$. On \texttt{Microgrid-BESS-24}, mean strict HV reaches $0.00944$ at $t=720$ and finishes at $0.00842$ ($0.01034$ over the $17$ runs recorded at $t=760$), reflecting threshold clamping in the feeder-import distribution examined in Section~\ref{sec:exp_mg24}.
+
+\subsubsection{Component Ablation and Hyperparameter Sensitivity}
+\label{sec:exp_ablation}
+
+Component ablations at $N=500$ compare the specified components across nonlinear, right-skewed, and ordered spectral regimes (Table~\ref{tab:main_ablation}, Figure~\ref{fig:ablation}, and EC Tables~\ref{ec:tab:sensitivity}--\ref{ec:tab:ablation}).
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/fig4_ablation_sensitivity.pdf}
+\caption{Component ablation and hyperparameter sensitivity at $N=500$ (20 paired macroreplications): (a) feasible HV ratio (annotated with CVR) across nonlinear, right-skewed, and spectral benchmarks; (b) sensitivity to initial anchor replication $r_0$, stage budget split, and terminal threshold $\gamma_{\mathrm{term}}$.}
+\label{fig:ablation}
+\end{figure}
+
+Replacing heteroscedastic variance learning with pooled variance (\texttt{Hom-S-MOO}) degrades all three diagnostics: feasible HV falls by $4.86$ percentage points on \texttt{HD-Nonlin-20} (Holm $p<10^{-4}$), $8.39$ percentage points on \texttt{HD-Skewed-20} ($p<10^{-4}$), and $3.63$ percentage points on \texttt{HD-Spectral-30} ($p=0.00102$), while log-variance RMSE climbs $51\%$--$97\%$ and CVR rises on all three benchmarks (Table~\ref{tab:main_ablation}). Disabling Stage-2 adaptive replication and Stage-3 confirmation together lowers HV by $2.33$ percentage points on \texttt{HD-Nonlin-20} and $1.39$ percentage points on \texttt{HD-Skewed-20} while inflating CVR $2.74$-fold ($1.48\%\to 4.06\%$). Substituting Gaussian $z_{0.95}=1.645$ for calibrated $\hat q_{0.95}=1.940$ on \texttt{HD-Skewed-20} inflates CVR $3.60$-fold ($1.48\%\to 5.33\%$) for a $+0.42$ percentage-point HV gain, and replacing DCT-II harmonics with box polynomials on \texttt{HD-Spectral-30} cuts HV by $17.30$ percentage points ($94.71\%\to 77.41\%$) while increasing CVR $5.28$-fold.
+
+Hyperparameter perturbations span a far narrower envelope than component removals (Figure~\ref{fig:ablation}(b), EC Table~\ref{ec:tab:sensitivity}): across seven perturbations of $r_0$, stage split, and $\gamma_{\mathrm{term}}$, mean HV stays within $[90.39\%,91.61\%]$ on \texttt{HD-Sparse-50} and $[94.32\%,95.81\%]$ on \texttt{HD-Nonlin-20}, with default $r_0=3$ ($0.00\%$ CVR on both) outperforming both $r_0=2$ and $r_0=4$.
+
+\subsection{Operational Case Studies}
+\label{sec:exp_operational}
+
+The operational case studies evaluate all eight synthetic policies plus the Gaussian quantile ablation \texttt{S-HetMOO} (Gauss.) on two twenty-four-dimensional simulators ($|\Xcal|=11^{24}$) across $N\in\{300,500,800\}$ and $20$ paired macroreplications. Every returned plan $x\in\widehat{\mathcal{P}}$ is validated independently on $1{,}000$ fresh OOS scenarios, yielding sample objective means $\hat\mu_k^{\mathrm{OOS}}(x)$ and physical exceedance estimates $\hat p_{\mathrm{OOS}}(x)$. The prespecified strict feasibility rule requires $\hat p_{\mathrm{OOS}}(x)\le 0.05$. Table~\ref{tab:operational_quality} summarizes strict feasible HV and $\mathrm{CVR}_{5\%}$ at $N\in\{500,800\}$; EC Appendix~C reports $N=300$, all-feasible run rates, run-maximum exceedances, $6.5\%$ threshold sensitivity, and complete validation-cost ledgers.
+
+\subsubsection{Emergency-Department Nurse-Shift Staffing (\texttt{ED-Staff-24})}
+\label{sec:exp_ed24}
+
+Following nonstationary healthcare staffing studies \citep{GreenSoares2006,GreenKolesarWhitt2007}, \texttt{ED-Staff-24} simulates a 24-hour $M_t/G/s_t$ discrete-event simulation (DES) queue governed by hourly nurse staffing levels $x_\iota\in\{4,\ldots,14\}$ ($\iota\in\{1,\ldots,24\}$). Diurnal arrivals span $6$--$29$ patients/hr, modulated by a unit-mean lognormal daily surge multiplier $\Upsilon_{\mathrm{day}}$. Service times follow a lognormal distribution with mean $21.6$\,min and coefficient of variation $\mathrm{CV}=0.65$ after a four-hour cyclic warm-up. Objectives are deterministic normalized daily payroll $\mu_1(x)$ and expected patient waiting time $\mu_2(x)$, subject to requiring the daily 90th-percentile delay $W_{90}(x,\xi)$ to remain at or below $0.75$\,hr on at least $95\%$ of days. Optimization models the event-preserving transformation $Y_3=\log(W_{90}+0.05)$ with threshold $\log(0.80)$ (Lemma~\ref{lem:chance_reform}); independent validation evaluates the raw waiting-delay exceedance event directly.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/fig5_ed24_operational.pdf}
+\caption{Emergency-department staffing (\texttt{ED-Staff-24}) at $N=800$ (20 macroreplications per policy; $1{,}000$ independent OOS days per returned schedule): (a) pooled strictly feasible non-dominated OOS plans ($\hat p_{\mathrm{OOS}}(x)\le 0.05$) plotted descriptively across runs; (b) plan-level empirical CDF of OOS reliability $100(1-\hat p_{\mathrm{OOS}}(x))$ across the $70$--$100\%$ range containing all observations, with a $90$--$100\%$ inset around the $95\%$ target.}
+\label{fig:ed24_op}
+\end{figure}
+
+Mean strict feasible HV of \SHetMOO{} scales monotonically across budgets from $0.3465$ ($N=300$) to $0.4598$ ($N=500$) and $0.6005$ ($N=800$, $\mathrm{SD}=0.0910$; Table~\ref{tab:operational_quality}). At $N=800$, \SHetMOO{} significantly outperforms three of the five published-method adaptations after Holm adjustment---\texttt{MORBO-c} ($0.1470$), \texttt{SK-EHVI-Rep} ($0.1771$), and \texttt{hetGP-cParEGO} ($0.3856$), all with adjusted $p\le 0.00194$---and maintains significant gains over the same three comparators at $N=300$ and $N=500$. Mean strict HV also exceeds \texttt{BoTorch-qLogNEHVI} ($0.5478$, adjusted $p=0.8321$) and \texttt{SAASBO-cMOO} ($0.4818$, raw $p=0.0266$, adjusted $p=0.1332$) with lower CVR by $25.9$--$26.0$ percentage points ($15.27\%$ versus $41.21\%$--$41.30\%$).
+
+Internal comparisons at $N=800$ highlight the reliability gain of confirmation: \SHetMOO{} achieves $15.4\%$ higher mean strict HV than \texttt{Hom-S-MOO} ($0.6005$ versus $0.5202$, adjusted $p=0.3588$) with lower CVR ($15.27\%$ versus $21.98\%$), edges past \texttt{S-HetMOO} (Gauss.) ($0.5826$), and closely tracks \texttt{Unrep-HetMOO} ($0.6245$, adjusted $p=0.8321$) while delivering the highest all-feasible run rate across all nine policies ($60.0\%$, tied with the Gaussian variant, versus $45.0\%$ for \texttt{Unrep-HetMOO}, $40.0\%$ for \texttt{Hom-S-MOO}, and $0\%$--$40\%$ across external adaptations). At $N\in\{300,500\}$, \texttt{Hom-S-MOO} and \texttt{Unrep-HetMOO} post non-significantly higher mean HV because confirmation claims a larger share of smaller budgets. Raising $\gamma_{\mathrm{term}}$ from $0.45$ to $0.82$ at $N=500$ (EC Table~\ref{ec:tab:threshold}) cuts CVR from $38.47\%$ to $29.14\%$ and lifts all-feasible runs from $10\%$ to $40\%$ while keeping strict HV within $[0.4588,0.4650]$ for $\gamma_{\mathrm{term}}\ge 0.65$.
+
+\subsubsection{California ISO Data-Driven Battery-Microgrid Dispatch (\texttt{Microgrid-BESS-24})}
+\label{sec:exp_mg24}
+
+In \texttt{Microgrid-BESS-24}, a $1.50$\,MW/$4.5$\,MWh battery energy storage system (BESS) executes $24$ hourly power commands $x_\iota\in\{0,\ldots,10\}$ ($\iota\in\{1,\ldots,24\}$), mapped linearly to $[-1.0,+1.0]$\,MW. Exogenous inputs combine 2024 California Independent System Operator (CAISO) hourly load, solar generation, locational marginal prices, and emission factors with site photovoltaic (PV) scaling, stochastic electric-vehicle (EV) charging surges, battery degradation, and a terminal state-of-charge carbon proxy (EC Section~\ref{ec:sec:benchmarks}). Even-indexed days ($183$) drive optimization, while disjoint odd-indexed days ($183$) resampled with load and EV perturbations provide independent OOS scenarios. Inverter droop control shaves feeder import above $3.10$\,MW by up to $0.90$\,MW whenever battery state of charge allows, creating a point mass at $3.10$\,MW alongside unshaved upper-tail excursions. Objectives are normalized operating cost $\mu_1(x)$ and Scope-2 emissions $\mu_2(x)$, subject to keeping daily peak feeder import $\max_\iota G_{\mathrm{grid},\iota}(x,\xi)\le 3.65$\,MW with $95\%$ reliability.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/fig6_microgrid24_operational.pdf}
+\caption{CAISO data-driven microgrid dispatch (\texttt{Microgrid-BESS-24}) at $N=800$ (20 macroreplications per policy; $1{,}000$ independent OOS scenarios per returned plan): (a) pooled strictly feasible non-dominated OOS plans ($\hat p_{\mathrm{OOS}}(x)\le 0.05$); (b) plan-level empirical CDF of OOS reliability $100(1-\hat p_{\mathrm{OOS}}(x))$ across the $75$--$100\%$ range containing all observations.}
+\label{fig:mg24_op}
+\end{figure}
+
+At $N=300$, \SHetMOO{} ranks first among all nine policies on strict feasible HV ($0.00979$), strict CVR ($41.44\%$), and all-feasible run rate ($50.0\%$), ahead of \texttt{Hom-S-MOO} ($0.00951$), \texttt{Unrep-HetMOO} ($0.00729$), \texttt{S-HetMOO} (Gauss.) ($0.00689$), and all five published-method adaptations ($0.00251$--$0.00554$, CVR $66.50\%$--$84.61\%$). At $N=800$, \SHetMOO{} attains $0.00842$ mean strict feasible HV---$49\%$ to $110\%$ above every external comparator ($0.00401$--$0.00564$)---and contributes low-cost, low-emission schedules to the pooled frontier (Figure~\ref{fig:mg24_op}(a)), although high run-to-run dispersion leaves all pairwise HV comparisons at $N=800$ non-significant after Holm adjustment ($p\in[0.6750,1.0]$).
+
+At larger budgets, however, inverter droop clamping exposes a concrete boundary of the location--scale variance model. Across $N\in\{300,500,800\}$, \SHetMOO{}'s mean strict HV moves non-monotonically ($0.00979\to 0.00469\to 0.00842$; CVR $41.44\%$, $77.50\%$, $63.83\%$), trailing \texttt{Hom-S-MOO}, \texttt{Unrep-HetMOO}, and (at $N=800$) \texttt{S-HetMOO} (Gauss.) in mean strict HV and CVR (Table~\ref{tab:operational_quality}). At $N=500$, \texttt{Unrep-HetMOO} achieves a significant advantage over \SHetMOO{} (adjusted $p=0.0491$), while all other internal and external comparisons remain non-significant. Because droop clamping produces zero within-design variance at some schedules and abrupt upper-tail excursions at others, a single pooled standardized-residual tail quantile misaligns local exceedance risk; consequently, structured heteroscedastic sharing does not improve on pooled or unreplicated variants under point-mass constraint clamping.
+
+\subsubsection{Sample Allocation and Independent Validation Cost}
+\label{sec:exp_costs}
+
+Terminal confirmation shapes both internal budget usage and downstream validation cost (EC Tables~\ref{ec:tab:allocation}--\ref{ec:tab:cost}). At $N=800$, Stage~1 uses $110$ calls on both operational simulators. On \texttt{ED-Staff-24}, \SHetMOO{} spends $604.75$ Stage-2 exploration calls, $5.25$ adaptive replications, and all $80.00$ confirmation calls (mean optimization time $673.9$\,s); on \texttt{Microgrid-BESS-24}, early confirmation completion redirects $8.85$ spare calls back to Stage~2 ($618.50$ exploration, $0.35$ adaptive replication, $71.15$ confirmation; $325.7$\,s).
+
+Because final-set validation consumes $1{,}000|\widehat{\mathcal{P}}|$ independent scenarios, compact return sets directly reduce deployment validation cost. At $N=800$ on \texttt{ED-Staff-24}, \SHetMOO{} returns $10.40$ schedules on average (requiring $10{,}400$ OOS calls, or $11{,}200$ combined optimization-plus-validation calls)---reducing validation calls by $39.0\%$ relative to \texttt{Unrep-HetMOO} ($17.05$ plans) and by $41.4\%$ relative to \texttt{Hom-S-MOO} ($17.75$ plans) while delivering the highest all-feasible rate ($60.0\%$). On \texttt{Microgrid-BESS-24} at $N=800$, \SHetMOO{} returns $8.75$ plans on average ($8{,}750$ OOS calls), $52.4\%$ fewer than \texttt{Unrep-HetMOO} ($18.40$ plans) and $5.9\%$ fewer than \texttt{hetGP-cParEGO} ($9.30$ plans), versus $1.65$ plans for \texttt{Hom-S-MOO}.
+
+\subsection{Operational Implications and Scope}
+\label{sec:exp_insights}
+
+Structured variance learning yields its largest gains when intrinsic noise varies strongly across decisions and known domain geometry supplies informative features. On ordered diurnal schedules (\texttt{HD-Spectral-30} and \texttt{ED-Staff-24}), DCT-II harmonics align with temporal load waves and deliver decisive frontier and reliability improvements, whereas breaking that ordering (\texttt{HD-Spectral-30-Permuted}) removes the structural advantage; practitioners should therefore match the dictionary to known temporal or network structure.
+
+Replication and confirmation govern a joint quality--reliability--validation trade-off. In \texttt{ED-Staff-24}, terminal screening cuts independent validation cost by $39.0\%$ relative to unreplicated search while achieving the highest all-feasible rate ($60.0\%$); in \texttt{Microgrid-BESS-24}, smaller returned sets coincide with elevated violation rates under droop clamping, so validation savings must be weighed alongside feasibility and coverage. Diagnostic OOS evaluations of intermediate snapshots are reported separately in EC Table~\ref{ec:tab:trace_validation_cost}.
+
+Distributional tail shape directly controls physical reliability. Empirical tail calibration reduces violations $3.60$-fold on right-skewed noise (\texttt{HD-Skewed-20}), and raising $\gamma_{\mathrm{term}}$ monotonically improves all-feasible rates in \texttt{ED-Staff-24} at fixed $\alpha=0.05$, whereas point-mass responses (\texttt{Microgrid-BESS-24}) call for censored or regime-specific tail models. Finally, because the first five seeds overlapped with initial calibration, EC Table~\ref{ec:tab:pilot_sensitivity} reports a 15-seed sensitivity check excluding them: at $N=800$, all primary findings persist (eight of nine heteroscedastic gains over pooled variance, all five gains on \texttt{HD-Spectral-30}, and three external gains on \texttt{ED-Staff-24}), while \texttt{Microgrid-BESS-24} remains adverse.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+We develop \SHetMOO{}, a structured heteroscedastic framework for chance-constrained bi-objective simulation optimization over high-dimensional discrete domains. Pure-error anchors and public structural dictionaries support sparse cross-design variance sharing, response-specific anisotropic universal kriging decouples mean and noise supports, and a unified budget coordinates exploration, replication, and demand-driven confirmation.
+
+Across ten synthetic benchmarks and two 24-dimensional operational simulators at $N=800$, \SHetMOO{} significantly improves feasible hypervolume over pooled variance on eight of nine heteroscedastic benchmarks, achieves the lowest average infeasible recommendation rate, records 14 significant wins, seven losses, and 29 non-significant comparisons across five published-method adaptations, and delivers strong staffing reliability alongside clear boundaries under constant noise, broken ordering, and threshold-clamped microgrid responses. Promising extensions include censored or mixture tail models for point-mass constraints and joint allocation under multiple correlated chance constraints.
+
+\medskip
+Replication materials include the solver, simulators, compact results, figure and table scripts, and selected algebraic verification files.
+
+\clearpage
+\label{bib:start}
+\input{bibliography_or_v10}
+
+\clearpage
+\section*{Tables}
+
+\input{tables/lit_position.tex}
+\input{tables/main_synthetic.tex}
+\input{tables/main_ablation.tex}
+\input{tables/main_engineering.tex}
+
+\end{document}

@@ -1,3 +1,21 @@
+# 当前投稿入口：OR-v13 零仿真全量统计修正与 *Operations Research* 终稿精修（2026-12-25）
+
+基于 `30f27f0`（`OR-v12`）与独立审阅（[交付总入口](../reviews/review_30f27f0_20261201/DELIVERY_README.md) · [完整评审](../reviews/review_30f27f0_20261201/Review_30f27f0_20261201.md) · [改进方案](../reviews/review_30f27f0_20261201/Improvement_Plan_30f27f0_20261201.md) · GPU2 `t43832` 回执），制定并落地六阶段零仿真精修管线（[研究修订方案与执行管线](Research_Plan_and_Pipeline_ORv13_20261225.md)）：**新增仿真与求解器逻辑改动均为 `0`**（`OR-v4..v12` 全部历史目录及原始实验结果只读保留），主文与 EC 不含任何未发表参考稿件的引文、算法、比较器或实验结果：
+
+- **最终投稿主文与补充材料（[paper/or_v13_20261225/](paper/or_v13_20261225/)）**：[主文 PDF（35 页；正文 27 页 + 文末表 3 页 = 非文献 30 页 + 参考文献 5 页；73/73 精确双射）](paper/or_v13_20261225/S_HetMOO_Operations_Research_Manuscript.pdf) / [电子补充材料 PDF（35 页；编号 A.1–A.4 / B.1–B.6 / C.1–C.2；Tables A.1 & C.1–C.21；14/14 精确双射）](paper/or_v13_20261225/S_HetMOO_Electronic_Companion.pdf) / [三层复现说明](paper/or_v13_20261225/REBUILD.md) / [*OR* 投稿信草稿（保留 4 处作者事实占位）](paper/or_v13_20261225/Cover_Letter_OR_Draft.md)
+- **可追溯修订、零硬编码 Holm 全量审计与端到端重建脚本**：[`30f27f0 → OR-v13` 逐项修改报告与审阅研判](Revision_Report_30f27f0_to_ORv13_20261225.md) / [机器生成零仿真对照、全量 11 项 Holm 变化与 SHA-256 账本](cluster/or_v13_20261225/comparison_30f27f0_to_or_v13.md) / [端到端零仿真资产与 Holm 审计脚本](paper/generate_or_v13_assets.py) / [符号、公式与首现缩略语审计（37 组 / 390 对象族 / 94 显示块 / 54/54 简称 0 失败）](Symbol_Formula_Acronym_Audit_ORv13_20261225.md)
+- **同步核验回执（全部 `exit 0`）**：Lean 4.36.0 **9/9**（0 `sorry`）[S_HetMOO_Proofs.lean](paper/or_v13_20261225/S_HetMOO_Proofs.lean) · SymPy 7 类符号与特殊函数核对 + 25×8×8 ARD UK [SYMBOLIC_PROOF_AUDIT.json](paper/or_v13_20261225/SYMBOLIC_PROOF_AUDIT.json) · 14 项总检器 **`PASS`（0 issues，0 未发表残留，0 工程日志词）**[verify_or_v13_manuscript.py](paper/or_v13_20261225/verify_or_v13_manuscript.py) · 自动对照器 **`PASS`（11/11 Holm 变化与 GPU2 `t43832` 误差 `0.0`）**
+
+本轮核心升级：(1) 端到端修复 `DISPLAY_PROB` 并以全自动 588→516 项 Holm 审计（全部 11 项状态变化，含 6 项不利变化）取代旧硬编码 3 项列表，配对表升级 4 位小数 $p$ 值并同步正文严格上界；(2) 补引 `Zitzler2000`、`Herzel2021`（*IJOC*）、`MullerDay2019`（*IJOC*），EC §C.1 采用零冲突归一化坐标 $\check{x}_j$ 分通道逐行给出 P1–P3 真实响应定义，Table A.1 改写为 `Tail-rule constants` 并逐行显示四项尾校准条件；(3) 主文补齐 §§3–4 及 §5.1 引领段、拆出六处逐行公式与机理阐释，EC Appendix A 升级正式编号 `A.1–A.4`，按 4 条去防御化铁律全面精炼正文与 EC 叙事并完成 `OR-v12` 报告 4 项勘误。投稿前尚余 Stage E 作者事实项（投稿信 4 处方括号声明、代码/数据实际链接、EC 适用版式及作者据实确认的历史来源说明）。
+
+---
+
+# 历史归档：30f27f0 独立审阅副本与 OR-v12 提交入口（2026-12-01）
+
+以下保留 `30f27f0` 独立审阅副本（`paper/review_revision_30f27f0_20261201/`，已由 `paper/or_v13_20261225/` 完整吸纳并进一步升级替代）与原 `OR-v12` 及更早版本历史记录；原 `OR-v12` 报告统计变化与两处源码定位已补充勘误，统一以 `OR-v13` 为准。
+
+---
+
 # 当前投稿入口：OR-v12 零仿真终审收口与全已发表文献纯净定稿（2026-12-01）
 
 基于 `9be3b7c`（`OR-v11`）及独立审阅（[交付总入口](../reviews/review_9be3b7c_20261201/DELIVERY_README.md) · [完整评审](../reviews/review_9be3b7c_20261201/Review_9be3b7c_20261201.md) · [改进方案](../reviews/review_9be3b7c_20261201/Improvement_Plan_9be3b7c_20261201.md)），完整吸纳第一类全部修订并**从主文、电子补充材料、全部图表、参考文献、投稿信与伴随文件中彻底清除未发表前身参考稿件的全部算法、比较器、缩略语、引文与命名痕迹**（仅将其作为写作范式参考）；**新增仿真与求解器逻辑改动均为 `0`**（`OR-v4..v11` 全部历史目录及原始实验结果只读保留）：
