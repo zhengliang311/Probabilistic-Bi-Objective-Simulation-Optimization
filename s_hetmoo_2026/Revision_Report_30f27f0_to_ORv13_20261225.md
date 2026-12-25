@@ -91,3 +91,35 @@
 1. 填实 [Cover_Letter_OR_Draft.md](paper/or_v13_20261225/Cover_Letter_OR_Draft.md) 中 4 处方括号作者事实声明（署名与单位、未一稿多投、全体作者同意、资助与利益冲突声明），并由作者据实决定是否向编辑部附带任何历史来源说明；
 2. 确定 ScholarOne 附件或公开代码仓链接并填入主文末尾 *Replication materials* 段落；
 3. 按拟套用的官方 INFORMS *Operations Research* 模板确认 EC 页边距与行距要求（当前主文已严格满足 `11pt / 1in / 1.5 倍行距 / 非文献含表 30 页`）。
+
+
+---
+
+## 五、追加修订（2026-12-25）：对标已发表 *Operations Research* / *IJOC* 语料的图表重构与正文统一字体精进
+
+### 1. *OR* / *IJOC* 实刊范例锚定（`E:\从Dell移动到X1\OR-JOC文献`）
+对语料库 167 份 PDF 逐一筛查，隔离并精读 **12 篇已发表 *Operations Research*** 及 **27 篇已发表 *INFORMS Journal on Computing*** 论文，并直接视觉剖析代表性实刊图表与 EC 版式（Zhang, Zheng, & Lavaei *OR* 2025；Salemi et al. *OR* 2019；Lu et al. *OR* 2019；Lam & Zhang *OR* 2024；Wang et al. *OR* 2020；Eckman, Henderson, & Shashaani *IJOC* 2023；Wang, Ng, & Haskell *IJOC* Online Supplement），提炼并落实 4 条硬规范：
+1. **全稿正文字体统一**：主文、补充材料（含全部正文字段、图题、表题、表内单元与表注）中所有方法名及基准名全面去除 `\texttt{}` 等宽打字机字体（`\SHetMOO` 改为 `S-HetMOO`），PyMuPDF 字体审计确认两份 35 页 PDF 嵌入等宽字体数均为 `mono_fonts = []`；
+2. **INFORMS *OR* 图表标题与分层表头规范**：主文与 EC 统一启用 `\captionsetup{labelfont=bf,labelsep=period,font=small}`（粗体 **`Table N.`** / **`Figure N.`** + 英文句点），表注统一为斜体 *\textit{Notes.}*，并在 Main Table 2、Table 4 及 EC Tables C.6–C.10、C.13–C.15 采用分层跨列标题（`Proposed | Internal variants | Published-method adaptations` 与 `Strict 5% criterion | 6.5% sensitivity`）；
+3. **重塑 6 张核心矢量图的视觉层级与叙事焦点（零新增仿真、全诚实保留不利边界）**：
+   - 统一采用 **STIXGeneral** 学术衬线体与克制配色（主推 `S-HetMOO` 深海牛津蓝 `#0B3C5D` 粗实线 + 置信带，内部对照变体 `Hom-S-MOO` / `Unrep-HetMOO` 柔化虚线/空心点并在两行分组图例中明确标注为 `Proposed & internal` vs `Published adaptations`，彻底消除 `Unrep-HetMOO` 视觉遮盖）；
+   - **Fig. 1**：聚焦 6 个异方差结构基准（`Het-ZDT1`, `Het-ZDT2`, `HD-Sparse-50`, `HD-Nonlin-20`, `HD-Spectral-30`, `HD-Skewed-20`；全部 10 题含控制组完整见 Table 2 与 Fig. 2），每子图嵌入 `$N=800$ CVR` 风险铭牌，直观呈现 `S-HetMOO` 对 5 个外部基线的质量–可靠性双优；
+   - **Fig. 2**：(a) 添加安全区阴影、帕累托支配虚线与全 8 法无遮挡直标，一眼揭示 `S-HetMOO` 对 `Hom-S-MOO` 与全部 5 个已发表方法适配基线的严格帕累托支配；(b) 分层对比异方差学习簇与同方差/无结构 GP 簇的误差–耗时优势；
+   - **Fig. 3**：引入三阶段浅色背景分区（高亮 Stage 3 确认段），(a) 增加 `$t\ge 300$` 局部放大插图，(b)–(c) 采用对数纵轴清晰展示 GD/IGD 几何收敛，(d)–(f) 加入由冻结数据机算的 `$N=800$` 终端基线参考线（`Hom-S-MOO` 与最优外部基线），在不新增任何仿真的前提下直观展现收敛领先与 `Microgrid-BESS-24` 诚实边界；
+   - **Fig. 4–6**：统一纳入 [generate_or_v13_assets.py](paper/generate_or_v13_assets.py) 确定性重绘，新增默认 `±1 SE` 稳健阴影带、方向指引箭头及 `≥95%` 目标可行区阴影。
+4. **补充材料全 22 张表（Table A.1, C.1–C.21）彻底规范化**：
+   - 废除错位 `\shortstack`，Tables C.6–C.10 改为规范双行 `\multirow{2}{*}{...}` 配对表（上行显著差异加粗 `$\mathbf{\Delta}$`，下行括号四位小数 $p$ 值）；
+   - 所有跨页 `longtable` 配备 `Table C.X (Continued)` / `Continued on next page` 表头尾、块首唯一标识与组间留白，彻底消除 1–2 行孤行断页；
+   - Tables C.11–C.12 将原始代码词 `stage1/stage2/stage3/final` 规范为 `Stage 1 / Stage 2 / Stage 3 / Final`；
+   - Tables C.19–C.20 全部仿真次数补齐千位分隔逗号，修复 Table C.19 中 4 行 `ED-Staff-24` $\gamma_{\mathrm{term}}$ 灵敏度行排序错位；
+   - Table C.16 拓宽配置列消除单行孤词换行；Table C.21 按论文规范顺序拆分为 `Panel A (Synthetic, %)` 与 `Panel B (Operational, raw scale)`；全部 EC 表配齐自洽 *\textit{Notes.}*。
+
+### 2. 追加修订后最终核验回执与更新指纹
+- `python paper/generate_or_v13_assets.py`：`OK`（全部 6 图 + 13 表确定性生成，`holm_shifts = 11`, `max_old_family_discrepancy = 0.0`）；
+- `pdflatex` 6 遍交叉编译：**Main 35 页**（非文献含表 **30 页** $\le 30$）、**EC 35 页**（$\le 35$），两份均 `overfull > 3pt = 0 (max = 0.00pt)`、`undef = False`、`mono_fonts = []`；
+- `verify_or_v13_manuscript.py` **`PASS`（`n_issues = 0`）**；`generate_sfa_audit.py` **54/54 简称 0 失败**；`compare_revisions_30f27f0_to_or_v13.py` **`PASS`**（`new_simulations_run = 0`, `protected_diff = 0`, `unpublished_leakage_hits = 0`, `max_gpu2_t43832_diff = 0.0`）。
+
+| 最终交付 PDF（更新后） | 页数 | Bytes | SHA-256（前 16 位） | 嵌入等宽字体 |
+|---|---:|---:|---|---|
+| `paper/or_v13_20261225/S_HetMOO_Operations_Research_Manuscript.pdf` | 35（非文献 30） | 972,431 | `fa35ceb14b07f9a8` | `[]`（0） |
+| `paper/or_v13_20261225/S_HetMOO_Electronic_Companion.pdf` | 35 | 699,586 | `cabffba47c513236` | `[]`（0） |

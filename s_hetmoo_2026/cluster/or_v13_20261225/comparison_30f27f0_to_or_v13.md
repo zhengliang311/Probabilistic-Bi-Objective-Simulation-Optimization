@@ -29,13 +29,13 @@
 
 | 文件（相对 `paper/or_v13_20261225/`） | v12 行数 | v13 行数 | +行 | -行 | v13 SHA-256（前 16 位） |
 |---|---:|---:|---:|---:|---|
-| `S_HetMOO_Operations_Research_Manuscript.tex` | 214 | 210 | +33 | -37 | `8daac0f81a91131c` |
-| `main_sec1_to_4.tex` | 354 | 390 | +57 | -21 | `0d62133bb00f7534` |
-| `S_HetMOO_Electronic_Companion.tex` | 57 | 57 | +0 | -0 | `679a72d9e68e3c14` |
-| `ec_appendix_a_algorithms.tex` | 295 | 316 | +29 | -8 | `d5779bdafa214cfc` |
+| `S_HetMOO_Operations_Research_Manuscript.tex` | 214 | 211 | +69 | -72 | `faa30d52680e3448` |
+| `main_sec1_to_4.tex` | 354 | 390 | +61 | -25 | `24465513f532daed` |
+| `S_HetMOO_Electronic_Companion.tex` | 57 | 62 | +9 | -4 | `8cc5dda7eaeda2df` |
+| `ec_appendix_a_algorithms.tex` | 295 | 320 | +36 | -11 | `b0e8d136c9f28238` |
 | `ec_appendix_b_proofs.tex` | 211 | 211 | +0 | -0 | `4d7f998f83ce3d75` |
-| `ec_appendix_c_specs.tex` | 79 | 118 | +39 | -0 | `6a37b47c5be73b7c` |
-| `ec_appendix_c_tables.tex` | 64 | 64 | +8 | -8 | `269dff28afe36ee5` |
+| `ec_appendix_c_specs.tex` | 79 | 134 | +83 | -28 | `231748e0999f97cd` |
+| `ec_appendix_c_tables.tex` | 64 | 65 | +9 | -8 | `c8543a349a0b20db` |
 | `bibliography_or_v10.tex` | 215 | 224 | +9 | -0 | `c14b88fa7a860144` |
 | `bibliography_ec_or_v10.tex` | 44 | 47 | +3 | -0 | `3d9d9475c5211ceb` |
 | `S_HetMOO_Proofs.lean` | 311 | 311 | +0 | -0 | `9133ebeaa1d32392` |
@@ -44,26 +44,26 @@
 | `Cover_Letter_OR_Draft.md` | 23 | 23 | +0 | -0 | `36d80474d2950e7e` |
 | `REBUILD.md` | 41 | 40 | +16 | -17 | `9319f0b93cbee814` |
 | `SCOPED_SYMBOL_REGISTER.md` | 404 | 414 | +10 | -0 | `eb11cf6c7c37a3e7` |
-| `tables/ec_pairwise.tex` | 105 | 105 | +36 | -36 | `b4e17eaebbe3bdb0` |
+| `tables/ec_pairwise.tex` | 105 | 177 | +164 | -92 | `4140bef383ea5a1a` |
 
 ## 4. `OR-v13` 核心交付物 SHA-256 指纹账本
 | 交付文件 | Bytes | SHA-256（前 16 位） |
 |---|---:|---|
-| `paper/or_v13_20261225/S_HetMOO_Operations_Research_Manuscript.pdf` | 1,184,102 | `3ce07256b3231566` |
-| `paper/or_v13_20261225/S_HetMOO_Electronic_Companion.pdf` | 680,641 | `110ee5c1489ca110` |
+| `paper/or_v13_20261225/S_HetMOO_Operations_Research_Manuscript.pdf` | 972,431 | `fa35ceb14b07f9a8` |
+| `paper/or_v13_20261225/S_HetMOO_Electronic_Companion.pdf` | 699,586 | `cabffba47c513236` |
 | `paper/or_v13_20261225/S_HetMOO_Proofs.lean` | 15,726 | `9133ebeaa1d32392` |
 | `paper/or_v13_20261225/SYMBOLIC_PROOF_AUDIT.json` | 4,163 | `5c98fdc6b16a2e2f` |
 | `paper/or_v13_20261225/verify_or_v13_manuscript.py` | 16,976 | `22c00f62a2e6554c` |
 | `paper/or_v13_20261225/generate_sfa_audit.py` | 20,177 | `fc132df095fa98ca` |
 | `paper/or_v13_20261225/NOTATION_AND_EQUATION_CATALOG.md` | 32,089 | `bbe0a4598fb60966` |
 | `paper/or_v13_20261225/SCOPED_SYMBOL_REGISTER.md` | 41,057 | `eb11cf6c7c37a3e7` |
-| `paper/or_v13_20261225/figures/fig1_scaling_synthetic.pdf` | 55,147 | `4cb5bb1b1fa0a25a` |
-| `paper/or_v13_20261225/figures/fig2_mechanism_diagnostics.pdf` | 45,586 | `4ba1a70cd9e634ae` |
-| `paper/or_v13_20261225/figures/fig3_iterative_trajectories.pdf` | 78,482 | `8ea1e3b4c7cd59bc` |
-| `paper/or_v13_20261225/figures/fig4_ablation_sensitivity.pdf` | 49,028 | `6d1dc48b0eb38130` |
-| `paper/or_v13_20261225/figures/fig5_ed24_operational.pdf` | 66,312 | `b5ebc98e53bcef01` |
-| `paper/or_v13_20261225/figures/fig6_microgrid24_operational.pdf` | 55,363 | `b1e166a3631a6007` |
+| `paper/or_v13_20261225/figures/fig1_scaling_synthetic.pdf` | 46,151 | `2ef53337bf04eb5c` |
+| `paper/or_v13_20261225/figures/fig2_mechanism_diagnostics.pdf` | 29,446 | `352c5af284e990f4` |
+| `paper/or_v13_20261225/figures/fig3_iterative_trajectories.pdf` | 60,652 | `7f0ab91b6e611bb2` |
+| `paper/or_v13_20261225/figures/fig4_ablation_sensitivity.pdf` | 25,220 | `d80d6055a0560db3` |
+| `paper/or_v13_20261225/figures/fig5_ed24_operational.pdf` | 44,548 | `df9735a85ba9769e` |
+| `paper/or_v13_20261225/figures/fig6_microgrid24_operational.pdf` | 35,421 | `56b6a22a56c0e831` |
 | `paper/or_v13_20261225/figures/FIGURE_INPUT_AND_COVERAGE.json` | 8,579 | `975cc307b54b162d` |
-| `paper/or_v13_20261225/tables/ec_pairwise.tex` | 11,858 | `b4e17eaebbe3bdb0` |
+| `paper/or_v13_20261225/tables/ec_pairwise.tex` | 16,422 | `4140bef383ea5a1a` |
 | `paper/or_v13_20261225/Cover_Letter_OR_Draft.md` | 2,291 | `36d80474d2950e7e` |
 | `paper/or_v13_20261225/REBUILD.md` | 5,165 | `9319f0b93cbee814` |
