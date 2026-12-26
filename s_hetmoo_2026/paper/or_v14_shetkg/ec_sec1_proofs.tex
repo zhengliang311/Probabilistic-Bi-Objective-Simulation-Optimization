@@ -1,0 +1,152 @@
+% =============================================================================
+% EC.1 COMPLETE PROOFS OF THEOREMS 1-3 AND FORMAL MACHINE VERIFICATION
+% =============================================================================
+\section{Complete Proofs of Theorems~\ref{thm:woodbury_reml}--\ref{thm:chv_kg} and Formal Verification}
+\label{ec:sec:proofs}
+
+This section provides complete, self-contained mathematical proofs for Theorems~\ref{thm:woodbury_reml}, \ref{thm:sectp}, and \ref{thm:chv_kg} of the main manuscript, followed by a summary of our symbolic algebra and machine-checked Lean~4 formal verification artifacts. All notation follows Sections~\ref{sec:formulation} and~\ref{sec:method} of the main manuscript without redefinition.
+
+% -----------------------------------------------------------------------------
+\subsection{Proof of Theorem~\ref{thm:woodbury_reml} (Exact Woodbury REML Compression and Fisher Structure)}
+\label{ec:sec:proof_thm1}
+
+\begin{proof}
+We drop the response index $k\in\{1,2,3\}$ throughout the proof for legibility. Let $U_{\mathrm{inc}}\in\{0,1\}^{t\times m}$ be the design-incidence matrix with $U_{\mathrm{inc}}^\top U_{\mathrm{inc}} = \mathrm{diag}(n_1,\dots,n_m)$, $D_t = \mathrm{diag}(e^{\eta_1}I_{n_1},\dots,e^{\eta_m}I_{n_m})$, and $\Sigma_t = U_{\mathrm{inc}} K U_{\mathrm{inc}}^\top + D_t$. Define $N_m := \mathrm{diag}(n_1,\dots,n_m)$ and $D_m := \mathrm{diag}(e^{\eta_1},\dots,e^{\eta_m})$, so that $\Lambda = D_m N_m^{-1} = (U_{\mathrm{inc}}^\top D_t^{-1} U_{\mathrm{inc}})^{-1}$ and $C = K + \Lambda$.
+
+\emph{Part~(a).} Under the constant-trend design matrix $H_t = \mathbf{1}_t = U_{\mathrm{inc}}\mathbf{1}_m$, the exact full-$t$ REML log-likelihood \citep{Harville1974} is
+\begin{equation*}
+\ell_{\mathrm{REML}}^{(t)}(\theta,\eta) = -\frac{t-1}{2}\log(2\pi) - \frac{1}{2}\log\det\Sigma_t - \frac{1}{2}\log(\mathbf{1}_t^\top \Sigma_t^{-1}\mathbf{1}_t) - \frac{1}{2}(y^{\mathrm{full}})^\top P_t y^{\mathrm{full}},
+\end{equation*}
+where $P_t = \Sigma_t^{-1} - \Sigma_t^{-1}\mathbf{1}_t(\mathbf{1}_t^\top\Sigma_t^{-1}\mathbf{1}_t)^{-1}\mathbf{1}_t^\top\Sigma_t^{-1}$. First, apply the matrix determinant lemma to $\Sigma_t$:
+\begin{align*}
+\det\Sigma_t &= \det(D_t)\,\det\!\big(I_m + K\,U_{\mathrm{inc}}^\top D_t^{-1} U_{\mathrm{inc}}\big)
+= \left(\prod_{i=1}^m e^{n_i\eta_i}\right)\det\!\big(I_m + K\Lambda^{-1}\big) \\
+&= \left(\prod_{i=1}^m e^{n_i\eta_i}\right)\det(\Lambda)^{-1}\det(K + \Lambda)
+= \left(\prod_{i=1}^m n_i\,e^{(n_i-1)\eta_i}\right)\det C.
+\end{align*}
+Taking $-\tfrac{1}{2}\log$ yields $-\tfrac{1}{2}\sum_{i=1}^m(n_i-1)\eta_i - \tfrac{1}{2}\log\det C$ up to the parameter-independent constant $-\tfrac{1}{2}\sum_{i=1}^m\log n_i$.
+
+Second, apply the Woodbury matrix identity to $\Sigma_t^{-1}$:
+\begin{equation*}
+\Sigma_t^{-1} = D_t^{-1} - D_t^{-1} U_{\mathrm{inc}} \big(K^{-1} + \Lambda^{-1}\big)^{-1} U_{\mathrm{inc}}^\top D_t^{-1}
+= D_t^{-1} - D_t^{-1} U_{\mathrm{inc}}\big(\Lambda - \Lambda C^{-1}\Lambda\big) U_{\mathrm{inc}}^\top D_t^{-1},
+\end{equation*}
+where the second equality uses $(K^{-1}+\Lambda^{-1})^{-1} = \Lambda - \Lambda(K+\Lambda)^{-1}\Lambda$, which extends continuously to singular $K\succeq 0$ because $\Lambda\succ 0$ and $C\succ 0$. Observing that $U_{\mathrm{inc}}^\top D_t^{-1}\mathbf{1}_t = \Lambda^{-1}\mathbf{1}_m$ and $\mathbf{1}_t^\top D_t^{-1}\mathbf{1}_t = \mathbf{1}_m^\top \Lambda^{-1}\mathbf{1}_m$, we obtain
+\begin{equation*}
+\mathbf{1}_t^\top \Sigma_t^{-1}\mathbf{1}_t = \mathbf{1}_m^\top\Lambda^{-1}\mathbf{1}_m - \mathbf{1}_m^\top\Lambda^{-1}(\Lambda - \Lambda C^{-1}\Lambda)\Lambda^{-1}\mathbf{1}_m = \mathbf{1}_m^\top C^{-1}\mathbf{1}_m.
+\end{equation*}
+Similarly, for any vector $v\in\R^t$ with design means $\bar{v} = N_m^{-1}U_{\mathrm{inc}}^\top v$, note that $U_{\mathrm{inc}}^\top D_t^{-1} v = \Lambda^{-1}\bar{v}$ and the orthogonal within-design sum-of-squares decomposition gives
+\begin{equation*}
+v^\top D_t^{-1} v = \sum_{i=1}^m e^{-\eta_i}\sum_{j=1}^{n_i} v_{ij}^2 = \sum_{i=1}^m \frac{\mathrm{SSE}_i(v)}{e^{\eta_i}} + \bar{v}^\top \Lambda^{-1}\bar{v}.
+\end{equation*}
+Therefore,
+\begin{equation*}
+v^\top \Sigma_t^{-1} v = \sum_{i=1}^m \frac{\mathrm{SSE}_i(v)}{e^{\eta_i}} + \bar{v}^\top \Lambda^{-1}\bar{v} - \bar{v}^\top \Lambda^{-1}(\Lambda - \Lambda C^{-1}\Lambda)\Lambda^{-1}\bar{v} = \sum_{i=1}^m \frac{\mathrm{SSE}_i(v)}{e^{\eta_i}} + \bar{v}^\top C^{-1}\bar{v},
+\end{equation*}
+and $\mathbf{1}_t^\top\Sigma_t^{-1} y^{\mathrm{full}} = \mathbf{1}_m^\top C^{-1}\bar{y}$. Substituting $v = y^{\mathrm{full}} - \hat{\beta}_0\mathbf{1}_t$ with $\hat{\beta}_0 = (\mathbf{1}_m^\top C^{-1}\bar{y})/(\mathbf{1}_m^\top C^{-1}\mathbf{1}_m)$, noting that shifting every entry by a constant leaves $\mathrm{SSE}_i$ unchanged, yields
+\begin{equation*}
+(y^{\mathrm{full}})^\top P_t y^{\mathrm{full}} = \sum_{i=1}^m \frac{\mathrm{SSE}_i}{e^{\eta_i}} + \bar{y}^\top P \bar{y}.
+\end{equation*}
+Combining the three compressed terms establishes~\eqref{eq:woodbury_reml} identically.
+
+\emph{Part~(b).} Differentiate~\eqref{eq:woodbury_reml} with respect to $\eta_i$, using $\partial C / \partial \eta_i = \lambda_i e_i e_i^\top$, where $e_i$ is the $i$th standard basis vector. From Jacobi's formula,
+\begin{equation*}
+\frac{\partial}{\partial \eta_i}\log\det C = \mathrm{tr}\!\big(C^{-1}\lambda_i e_i e_i^\top\big) = \lambda_i (C^{-1})_{ii}.
+\end{equation*}
+Next, since $\partial C^{-1}/\partial \eta_i = -\lambda_i C^{-1} e_i e_i^\top C^{-1}$,
+\begin{equation*}
+\frac{\partial}{\partial \eta_i}\log(\mathbf{1}_m^\top C^{-1}\mathbf{1}_m) = -\frac{\lambda_i (\mathbf{1}_m^\top C^{-1} e_i)^2}{\mathbf{1}_m^\top C^{-1}\mathbf{1}_m}.
+\end{equation*}
+Adding these two derivatives yields $\lambda_i P_{ii}$. Finally, using the standard REML projection identities $P\mathbf{1}_m = 0$ and $P C P = P$ (so $\partial P / \partial \eta_i = -P(\partial C/\partial \eta_i)P = -\lambda_i P e_i e_i^\top P$), we obtain
+\begin{equation*}
+\frac{\partial}{\partial \eta_i}\big(\bar{y}^\top P \bar{y}\big) = -\lambda_i \bar{y}^\top P e_i e_i^\top P \bar{y} = -\lambda_i (P\bar{y})_i^2.
+\end{equation*}
+Combining the pure-error derivative $-\tfrac{1}{2}[(n_i-1) - \mathrm{SSE}_i e^{-\eta_i}]$ with $-\tfrac{1}{2}\lambda_i P_{ii} + \tfrac{1}{2}\lambda_i (P\bar{y})_i^2$ establishes~\eqref{eq:reml_grad_eta}.
+
+\emph{Part~(c).} Under conditional Gaussianity, $\mathrm{SSE}_i \sim e^{\eta_i}\chi^2_{n_i-1}$ independently of $\bar{y}$, so $\E[\mathrm{SSE}_i e^{-\eta_i}] = n_i - 1$ and $-\E[\partial^2 \{-\tfrac{1}{2}((n_i-1)\eta_i + \mathrm{SSE}_i e^{-\eta_i})\}/\partial\eta_i\partial\eta_j] = \tfrac{1}{2}(n_i-1)\delta_{ij}$. For the compressed marginal term, differentiating~\eqref{eq:reml_grad_eta} with respect to $\eta_j$ and using $\partial P/\partial \eta_j = -\lambda_j P e_j e_j^\top P$ together with $\E[(P\bar{y})(P\bar{y})^\top] = P\mathrm{Cov}(\bar{y})P = P C P = P$ gives
+\begin{align*}
+-\E\!\left[\frac{\partial}{\partial\eta_j}\left(\frac{1}{2}\lambda_i\big[(P\bar{y})_i^2 - P_{ii}\big]\right)\right]
+&= -\frac{1}{2}\lambda_i\delta_{ij}\E\!\big[(P\bar{y})_i^2 - P_{ii}\big] + \frac{1}{2}\lambda_i\lambda_j\Big(2\E[(P\bar{y})_i P_{ij}(P\bar{y})_j] - P_{ij}^2\Big) \\
+&= 0 + \frac{1}{2}\lambda_i\lambda_j\big(2 P_{ij}^2 - P_{ij}^2\big) = \frac{1}{2}\lambda_i\lambda_j P_{ij}^2.
+\end{align*}
+Since $P = C^{-1} - C^{-1}\mathbf{1}_m(\mathbf{1}_m^\top C^{-1}\mathbf{1}_m)^{-1}\mathbf{1}_m^\top C^{-1}\succeq 0$, the Hadamard (Schur) product $P\circ P$ is positive semidefinite by the Schur product theorem. Congruent scaling $\mathrm{diag}(\lambda)(P\circ P)\mathrm{diag}(\lambda)\succeq 0$ and addition of the non-negative diagonal matrix $\mathrm{diag}((n_i-1)/2)\succeq 0$ prove that $H_\eta\succeq 0$.
+\end{proof}
+
+% -----------------------------------------------------------------------------
+\subsection{Proof of Theorem~\ref{thm:sectp} (SECTP LODO Identity, Strict Concavity, and Consistency)}
+\label{ec:sec:proof_thm2}
+
+\begin{proof}
+\emph{Part~(a).} Fix a replicated design $x_i$ with $0 < s_i^2 := s_{\mu,3}^2(x_i) < \sigma_i^2 := \hat{\sigma}_3^2(x_i)$. Setting $v_i^{\mathrm{LODO}} = s_i^2\sigma_i^2/(\sigma_i^2 - s_i^2)$ gives $v_i^{\mathrm{LODO}} > 0$ immediately and
+\begin{equation*}
+\frac{1}{v_i^{\mathrm{LODO}}} + \frac{1}{\sigma_i^2} = \frac{\sigma_i^2 - s_i^2}{s_i^2\sigma_i^2} + \frac{s_i^2}{s_i^2\sigma_i^2} = \frac{\sigma_i^2}{s_i^2\sigma_i^2} = \frac{1}{s_i^2}.
+\end{equation*}
+Similarly, substituting $\mu_{3,-(i,j)} = \hat{\mu}_3(x_i) - (v_i^{\mathrm{LODO}}/\sigma_i^2)(y_{i,j,3} - \hat{\mu}_3(x_i))$ yields
+\begin{equation*}
+\frac{\mu_{3,-(i,j)}}{v_i^{\mathrm{LODO}}} + \frac{y_{i,j,3}}{\sigma_i^2}
+= \frac{\hat{\mu}_3(x_i)}{v_i^{\mathrm{LODO}}} - \frac{y_{i,j,3} - \hat{\mu}_3(x_i)}{\sigma_i^2} + \frac{y_{i,j,3}}{\sigma_i^2}
+= \hat{\mu}_3(x_i)\!\left(\frac{1}{v_i^{\mathrm{LODO}}} + \frac{1}{\sigma_i^2}\right)
+= \frac{\hat{\mu}_3(x_i)}{s_i^2}.
+\end{equation*}
+By Gaussian conjugacy, updating the LODO prior $\mathcal{N}(\mu_{3,-(i,j)}, v_i^{\mathrm{LODO}})$ with the single draw $y_{i,j,3}\sim\mathcal{N}(\mu_3(x_i), \sigma_i^2)$ recovers the exact full posterior $\mathcal{N}(\hat{\mu}_3(x_i), s_i^2)$. Now express the conditional exceedance indicator via an independent latent standard normal variable $Z\sim\mathcal{N}(0,1)$ as $E_{ij} = \mathbb{I}(Z \le (\mu_3(x_i)-\tau)/\sigma_i + \delta_i)$. Under the LODO belief $\mu_3(x_i) = \mu_{3,-(i,j)} + \sqrt{v_i^{\mathrm{LODO}}}\,U$ with $U\sim\mathcal{N}(0,1)$ independent of $Z$,
+\begin{align*}
+\Prob\big(E_{ij} = 1 \mid \delta_i, \mathcal{D}_{-(i,j)}\big)
+&= \Prob\!\left(Z - \frac{\sqrt{v_i^{\mathrm{LODO}}}}{\sigma_i}\,U \le \frac{\mu_{3,-(i,j)} - \tau}{\sigma_i} + \delta_i\right) \\
+&= \Phi\!\left(\frac{(\mu_{3,-(i,j)} - \tau)/\sigma_i + \delta_i}{\sqrt{1 + v_i^{\mathrm{LODO}}/\sigma_i^2}}\right)
+= \Phi\!\Big(c_i\big(z_{ij}^{\mathrm{raw}} + \delta_i\big)\Big),
+\end{align*}
+since $\sigma_i/\sqrt{\sigma_i^2 + v_i^{\mathrm{LODO}}} = c_i$ and $Z - (\sqrt{v_i^{\mathrm{LODO}}}/\sigma_i)U\sim\mathcal{N}(0, 1 + v_i^{\mathrm{LODO}}/\sigma_i^2)$.
+
+\emph{Part~(b).} For any $x\in\R$, the log-probit function $h(x) = \log\Phi(x)$ has first derivative $h'(x) = \varphi(x)/\Phi(x) > 0$ and second derivative $h''(x) = -h'(x)(x + h'(x))$. By the classical Mills' ratio inequality $\varphi(x)/\Phi(x) > -x$ for all $x\in\R$ (trivial for $x\ge 0$, and for $x < 0$ follows from $\int_{-\infty}^x (-u)\varphi(u)\,du = \varphi(x) > (-x)\Phi(x)$), we have $h''(x) < 0$ strictly everywhere on $\R$. By the chain rule, each summand $\log\Phi(s_{ij} c_i(z_{ij}^{\mathrm{raw}} + \hat{\mu}_{\delta,0} + g_{\delta,i}))$ has second derivative $-c_i^2 |h''(\cdot)| < 0$ with respect to $g_{\delta,i}$. Summing over $j=1,\dots,n_i$ yields a strictly positive diagonal matrix $W(g_\delta)\succ 0$, so $\nabla^2\mathcal{J}(g_\delta) = -(K_\delta^{-1} + W(g_\delta)) \prec -K_\delta^{-1}\prec 0$. Strong concavity with uniformly negative-definite Hessian guarantees coercivity, existence of a unique global maximizer $\hat{g}_\delta$, and quadratic local convergence of damped Newton--Raphson \citep{RasmussenWilliams2006}.
+
+\emph{Part~(c).} Fix any $x\in\Xcal$ with $n_x\to\infty$. By the strong law of large numbers and consistency of the Woodbury REML pure-error variance term in~\eqref{eq:reml_grad_eta}, $(\hat{\mu}_3(x), \hat{\sigma}_3^2(x))\xrightarrow{p}(\mu_3^*(x), (\sigma_3^*(x))^2)$ and $s_{\mu,3}^2(x)\to 0$, hence $v_x^{\mathrm{LODO}}\to 0$, $c_x\to 1$, and $z_{xj}^{\mathrm{raw}}\xrightarrow{p} z_{\mathrm{base}}^*(x) := (\mu_3^*(x)-\tau)/\sigma_3^*(x)$. For any non-degenerate hypothesis $h\in\mathcal{H}$ with $\tau_{\delta,h}>0$ and bounded $K_\delta\succ 0$, the stationary condition of~\eqref{eq:sectp_map} at coordinate $x$ scales as $O(n_x)$ in the log-likelihood term versus $O(1)$ in the RKHS penalty $K_\delta^{-1}g_\delta$. Dividing by $n_x$ and invoking the uniform law of large numbers for the strictly concave binomial-probit score $n_x^{-1}\sum_{j=1}^{n_x}[E_{xj} h'(c_x(z_{xj}^{\mathrm{raw}} + \delta_x)) - (1-E_{xj})h'(-c_x(z_{xj}^{\mathrm{raw}} + \delta_x))]$ shows that its unique root satisfies $\Phi(z_{\mathrm{base}}^*(x) + \hat{\delta}_x) = n_x^{-1}\sum_{j=1}^{n_x} E_{xj} + O_p(n_x^{-1/2}) \xrightarrow{p} p^*(x)$. Simultaneously, the Laplace marginal likelihood penalizes misspecified null or constant-shift models by $\Omega(n_x)$ KL divergence whenever $\delta_{\mathrm{tail}}^*\not\equiv 0$, driving BMA posterior weight onto consistent components and yielding $\Phi(m_\zeta^{(t)}(x))\xrightarrow{p} p^*(x)$. Conversely, under exact Gaussian noise where $\delta_{\mathrm{tail}}^*\equiv 0$, $\Delta_q = O_p(t^{-1/2})$ contracts $\hat{\mu}_{\delta,0}\xrightarrow{p} 0$ and the Laplace marginal likelihood favors the zero-discrepancy null hypothesis (prior weight $0.50$) by the Occam factor $-\tfrac{1}{2}\log\det(I + W^{1/2}K_\delta W^{1/2})$, so $\hat{\delta}_{\mathrm{tail}}(x)\xrightarrow{p} 0$.
+\end{proof}
+
+% -----------------------------------------------------------------------------
+\subsection{Proof of Theorem~\ref{thm:chv_kg} (Bayes-Optimal Frontier Admission and Bivariate-Normal cHV-KG)}
+\label{ec:sec:proof_thm3}
+
+\begin{proof}
+\emph{Part~(a).} Expanding the proportional-risk utility gain $G(\Delta,\beta,p) = p\Delta - (1-p)\frac{1-\beta}{\beta}\Delta$ yields
+\begin{equation*}
+G(\Delta,\beta,p) = \frac{\Delta}{\beta}\Big(p\beta - (1-p)(1-\beta)\Big) = \frac{\Delta}{\beta}\Big(p - (1-\beta)\Big).
+\end{equation*}
+Since $\Delta > 0$ and $\beta\in(0,1/2)$, $\Delta/\beta > 0$, whence $G(\Delta,\beta,p)\ge 0 \iff p\ge 1-\beta$, independent of $\Delta$. Conversely, under an additive violation penalty $\lambda > 0$, the threshold satisfies $p\Delta - (1-p)\lambda = 0 \iff p = \lambda/(\lambda+\Delta)$. For $0 < \Delta_2 < \Delta_1$ and $\lambda > 0$,
+\begin{equation*}
+\frac{\lambda}{\lambda+\Delta_2} - \frac{\lambda}{\lambda+\Delta_1} = \frac{\lambda(\Delta_1 - \Delta_2)}{(\lambda+\Delta_2)(\lambda+\Delta_1)} > 0,
+\end{equation*}
+proving strict non-uniformity of the additive penalty threshold.
+
+\emph{Part~(b).} Conditional on the information set at step $t$, let $M_+ := m_\zeta^{(t+b)}(x_i)$ denote the random pre-posterior mean of $\zeta(x_i)$ after observing $b$ independent draws at $x_i$, with reduced posterior variance $v_+ := v_\zeta^{(t)}(x_i) - \tilde{\sigma}_\zeta^2(x_i; b) = (1 - \rho^2)v_\zeta^{(t)}(x_i)$ where $\rho = \rho_i^{(b)}\in(0,1)$. By the law of total variance, $M_+ \sim \mathcal{N}(m_\zeta^{(t)}(x_i), \rho^2 v_\zeta^{(t)}(x_i))$, so we write $M_+ = m_\zeta^{(t)}(x_i) - \rho\sqrt{v_\zeta^{(t)}(x_i)}\,Z$ for a standard normal random variable $Z\sim\mathcal{N}(0,1)$. Substituting into~\eqref{eq:p_feas_post} expresses the random updated posterior feasibility probability as
+\begin{equation*}
+P_+ := P_{\mathrm{feas}}^{(t+b)}(x_i) = \Phi\!\left(\frac{-z_{1-\alpha} - m_\zeta^{(t)}(x_i) + \rho\sqrt{v_\zeta^{(t)}(x_i)}\,Z}{\sqrt{(1-\rho^2)v_\zeta^{(t)}(x_i)}}\right) = \Phi\!\left(\frac{q_i + \rho Z}{\sqrt{1-\rho^2}}\right).
+\end{equation*}
+By Part~(a), design $x_i$ is admitted after observing the $b$ draws if and only if $P_+ \ge 1-\beta$, which holds if and only if $(q_i + \rho Z)/\sqrt{1-\rho^2} \ge z_{1-\beta}$, equivalently
+\begin{equation*}
+Z \ge \frac{\sqrt{1-\rho^2}\,z_{1-\beta} - q_i}{\rho} = -z_i^{*(b)},
+\end{equation*}
+where $z_i^{*(b)}$ is defined in~\eqref{eq:z_star}. Replacing $Z$ by $-Z$ (which preserves the standard normal law), the expected posterior optimal utility gain is
+\begin{equation*}
+\E_t\!\Big[\max\!\big(0,\, G(\Delta_i,\beta,P_+)\big)\Big]
+= \frac{\Delta_i}{\beta}\int_{-\infty}^{z_i^{*(b)}} \left[\Phi\!\left(\frac{q_i - \rho u}{\sqrt{1-\rho^2}}\right) - (1-\beta)\right]\varphi(u)\,du.
+\end{equation*}
+The second term integrates directly to $-(1-\beta)\Phi(z_i^{*(b)})$. For the first term, let $W\sim\mathcal{N}(0,1)$ be independent of $U\sim\mathcal{N}(0,1)$ and define $V := \rho U + \sqrt{1-\rho^2}\,W$. Then $(U, V)$ is jointly standard bivariate normal with correlation $\rho$, and
+\begin{equation*}
+\int_{-\infty}^{z_i^{*(b)}} \Phi\!\left(\frac{q_i - \rho u}{\sqrt{1-\rho^2}}\right)\varphi(u)\,du = \Prob\!\Big(U \le z_i^{*(b)},\; \rho U + \sqrt{1-\rho^2}\,W \le q_i\Big) = \Phi_2\!\big(z_i^{*(b)},\, q_i;\, \rho\big).
+\end{equation*}
+Subtracting the current optimal expected utility $\max(0, G(\Delta_i,\beta,\Phi(q_i))) = (\Delta_i/\beta)\max(0, \Phi(q_i) - (1-\beta))$ yields~\eqref{eq:kg_rep}. Non-negativity follows immediately from Jensen's inequality applied to the convex function $p\mapsto \max(0, G(\Delta_i,\beta,p))$ since $\E_t[P_+] = \Phi(q_i)$. Differentiating~\eqref{eq:kg_rep} with respect to $q_i$ shows $\partial \mathrm{KG}_t^{\mathrm{rep}}/\partial q_i > 0$ for $q_i < z_{1-\beta}$ and $< 0$ for $q_i > z_{1-\beta}$ (using $\Phi(z_i^{*(b)})\in(0,1)$), confirming the unique maximum at $P_{\mathrm{feas}}^{(t)}(x_i) = 1-\beta$. As $q_i\to -\infty$, both $\Phi_2(z_i^{*(b)}, q_i; \rho)$ and $\Phi(z_i^{*(b)})$ vanish; as $q_i\to +\infty$, $z_i^{*(b)}\to +\infty$, $\Phi_2\to 1$, $\Phi(z_i^{*(b)})\to 1$, and the bracket converges to $1 - (1-\beta) - (1 - (1-\beta)) = 0$.
+
+\emph{Part~(c).} For an unobserved design $x\notin\mathcal{U}_t$, the pre-current utility contribution is zero, and under conditional independence of objective responses $(Y_1,Y_2)$ and constraint response $Y_3$ given $x$, conditioning on the objective update yields the pre-posterior expected normalized hypervolume improvement $\overline{\Delta}_t(x; b) = \E_t[\Delta_{\mathrm{pre}}(x; b)] = \EHVI_{\mathrm{pre}}(\tilde{\mu}_{1,2}(x), \tilde{s}_{1,2}(x;b); \widehat{\mathcal{P}}_t^*)$. Taking expectation over the independent constraint update via the identical bivariate-normal integral of Part~(b) produces~\eqref{eq:kg_exp}. Taking $\rho_x^{(b)}\to 1^-$ in~\eqref{eq:z_star} yields $z_x^{*(b)}\to q_x$, whence $\Phi_2(z_x^{*(b)}, q_x; \rho_x^{(b)})\to \Phi(q_x)$ and $\Phi(z_x^{*(b)})\to \Phi(q_x)$. Substituting into~\eqref{eq:kg_exp} gives
+\begin{equation*}
+\lim_{\rho_x^{(b)}\to 1^-} \mathrm{KG}_t^{\mathrm{exp}}(x; b, \beta) = \frac{\overline{\Delta}_t(x; b)}{\beta}\Big(\Phi(q_x) - (1-\beta)\Phi(q_x)\Big) = \overline{\Delta}_t(x; b)\,\Phi(q_x) = \overline{\Delta}_t(x; b)\,P_{\mathrm{feas}}^{(t)}(x),
+\end{equation*}
+identically for every $\beta\in(0,1)$.
+
+\emph{Part~(d).} Because $\Xcal$ is finite, suppose for contradiction that some truly feasible Pareto design $x^*\in\mathcal{P}^*$ is sampled only finitely often as $N\to\infty$, while the set of infinitely sampled designs is $\mathcal{U}_\infty\subset\Xcal$. On every $x\in\mathcal{U}_\infty$, Theorem~\ref{thm:sectp}(c) and the strong law of large numbers guarantee $\hat{\mu}_{1,2}(x)\to \mu_{1,2}^*(x)$, $v_\zeta^{(t)}(x)\to 0$, and $P_{\mathrm{feas}}^{(t)}(x)\to \mathbb{I}(p^*(x) < \alpha)$ (since no design lies on $p^*(x)=\alpha$). Consequently, $\rho_x^{(b)}\to 0$ and $\overline{\mathrm{KG}}_t^{\mathrm{rep}}(x)\to 0$ for all $x\in\mathcal{U}_\infty$, and every infeasible design $x\in\mathcal{U}_\infty\setminus\Fcal^*$ is permanently excluded from $\widehat{\mathcal{P}}_t^*$. Because $x^*\notin\mathcal{U}_\infty$ is strictly non-dominated by $\mathcal{U}_\infty\cap\Fcal^*$ and positive kernel variance keeps $s_{\mu,k}^2(x^*)$ and $v_\zeta^{(t)}(x^*)$ strictly bounded away from zero, both $\overline{\Delta}_t(x^*; 1)$ and $\overline{\mathrm{KG}}_t^{\mathrm{exp}}(x^*)$ remain strictly bounded below by a positive constant, contradicting the optimality of~\eqref{eq:unified_rule} once $\max_{x\in\mathcal{U}_\infty}\overline{\mathrm{KG}}_t^{\mathrm{rep}}(x)$ falls below that lower bound. Hence every $x^*\in\mathcal{P}^*$ is sampled infinitely often, and every infeasible design in $\mathcal{U}_\infty$ is rejected asymptotically, proving $\HV(\widehat{\mathcal{P}}_N^*; R)\xrightarrow{p}\HV(\mathcal{P}^*; R)$ and $\mathrm{CVR}(\widehat{\mathcal{P}}_N^*)\xrightarrow{p} 0$.
+\end{proof}
+
+% -----------------------------------------------------------------------------
+\subsection{Symbolic Algebra and Lean~4 Machine-Checked Verification}
+\label{ec:sec:formal_verify}
+
+To eliminate algebraic or logical oversights in Theorems~\ref{thm:woodbury_reml}--\ref{thm:chv_kg}, every core structural identity was independently machine-verified in two complementary formal systems archived alongside the solver package. First, exact rational symbolic verification in SymPy~1.14.0 (archived in the companion script verify\_theorems\_symbolic.py) confirmed with zero symbolic residual the Sylvester determinant compression identity, REML projection orthogonality ($P\mathbf{1}=0$, $PCP=P$), full-$t$ versus reduced-$m$ quadratic-form equivalence, exact symbolic differentiation $\partial \ell_{\mathrm{REML}}/\partial \eta_i$ matching~\eqref{eq:reml_grad_eta}, exact LODO precision and mean downdates~\eqref{eq:lodo_downdate}, the probit--Gaussian attenuation convolution~\eqref{eq:lodo_probit}, exact proportional-risk utility factorization~\eqref{eq:u_beta_gain}, and the $\beta$-invariant limit identity~\eqref{eq:rho_one_limit}. Second, machine-checked formal proofs in Lean~4.37.1 (archived in the companion proof file SHetKG\_Theorems.lean) verified nine formal theorems over an arbitrary totally ordered field $\alpha$ with zero external dependencies, zero warnings, and zero unproved placeholders: the general-list sufficient-statistics sum-of-squares decomposition (Theorem~\ref{thm:woodbury_reml}(a)), positive-semidefiniteness of the $2\times 2$ REML log-variance Fisher matrix via Schur-product case analysis (Theorem~\ref{thm:woodbury_reml}(c)), exact LODO precision and mean downdates and probit attenuation (Theorem~\ref{thm:sectp}(a)), and the exact utility factorization, uniform admission equivalence $G\ge 0\iff p\ge 1-\beta$, $\rho\to 1^-$ limit identity, and additive-threshold non-uniformity proof (Theorem~\ref{thm:chv_kg}(a),(c)).

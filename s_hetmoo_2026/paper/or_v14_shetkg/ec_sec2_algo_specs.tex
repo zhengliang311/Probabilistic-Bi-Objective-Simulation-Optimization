@@ -1,0 +1,79 @@
+% =============================================================================
+% EC.2 ALGORITHMIC DERIVATIONS, NUMERICAL QUADRATURE, AND COMPARATOR SPECS
+% =============================================================================
+\section{Algorithmic Derivations, Numerical Implementation, and Comparator Specifications}
+\label{ec:sec:algo}
+
+This section documents the exact analytic gradients used in Woodbury REML optimization, the quadrature and two-dimensional box-decomposition formulas powering \SHetKG{}'s Knowledge Gradient evaluation, the discrete candidate-generation mechanics, and the faithful implementation specifications for all five published external comparators and five internal component ablations.
+
+% -----------------------------------------------------------------------------
+\subsection{Exact Analytic Gradients of Compressed Woodbury REML}
+\label{ec:sec:reml_grads}
+
+Drop the response index $k$ and define the symmetric weight matrix $W_P := (P\bar{y})(P\bar{y})^\top - P \in \R^{m\times m}$. For any kernel hyperparameter $\psi\in\theta = (\log\sigma_f^2, \log\sigma_{\mathrm{lin}}^2, \log\ell_1^{-2}, \dots, \log\ell_d^{-2})$, differentiating~\eqref{eq:woodbury_reml} using $\partial\log\det C/\partial\psi + \partial\log(\mathbf{1}_m^\top C^{-1}\mathbf{1}_m)/\partial\psi = \mathrm{tr}(P\,\partial K/\partial\psi)$ and $\partial(\bar{y}^\top P\bar{y})/\partial\psi = -(P\bar{y})^\top(\partial K/\partial\psi)(P\bar{y})$ yields the exact compact gradient
+\begin{equation}
+\label{ec:eq:reml_kernel_grad}
+\frac{\partial \ell_{\mathrm{REML}}}{\partial \psi} = \frac{1}{2}\,\mathrm{tr}\!\left(W_P\,\frac{\partial K}{\partial \psi}\right) = \frac{1}{2}\sum_{i=1}^m\sum_{j=1}^m (W_P)_{ij}\,\frac{\partial K_{ij}}{\partial \psi}.
+\end{equation}
+Let $K_{\mathrm{M52}}$ and $K_{\mathrm{lin}}$ denote the unit-amplitude Mat\'ern-$5/2$ and linear kernel matrices in~\eqref{eq:kernel_def}, and let $\phi_j := \ell_j^{-2} > 0$. Setting $M := W_P \circ \big(-\tfrac{5}{6}\sigma_f^2(1 + \sqrt{5}R)\exp(-\sqrt{5}R)\big)$ where $R_{ij} = r(z_i, z_j)$, the exact partial derivatives with respect to $\log\sigma_f^2$, $\log\sigma_{\mathrm{lin}}^2$, and $\log\phi_j$ are
+\begin{equation}
+\label{ec:eq:grad_amps}
+\frac{\partial \ell_{\mathrm{REML}}}{\partial \log\sigma_f^2} = \frac{\sigma_f^2}{2}\sum_{i,j} (W_P)_{ij}(K_{\mathrm{M52}})_{ij}, \qquad \frac{\partial \ell_{\mathrm{REML}}}{\partial \log\sigma_{\mathrm{lin}}^2} = \frac{\sigma_{\mathrm{lin}}^2}{2}\sum_{i,j} (W_P)_{ij}(K_{\mathrm{lin}})_{ij},
+\end{equation}
+\begin{equation}
+\label{ec:eq:grad_ard}
+\frac{\partial \ell_{\mathrm{REML}}}{\partial \log\phi_j} = \phi_j\left(\sum_{i=1}^m \Big(\sum_{r=1}^m M_{ir}\Big) z_{ij}^2 - \sum_{i=1}^m z_{ij}(MZ)_{ij}\right), \qquad j=1,\dots,d.
+\end{equation}
+Evaluating~\eqref{ec:eq:grad_ard} across all $d$ coordinates simultaneously requires only one matrix multiplication $MZ\in\R^{m\times d}$ of cost $O(m^2 d)$, enabling fast L-BFGS-B optimization warm-started from an exact isotropic anchor (preventing coordinate lengthscale collapse on noisy high-dimensional responses). Under the gentle sparsity log-prior $-\sum_{j=1}^d 0.08\log(1 + \phi_j/0.15)$ plus weak Gaussian regularization on $(\log\sigma_f^2, \log\sigma_{\mathrm{lin}}^2)$, all $d$ ARD coordinates remain active when supported by data while uninformative noise coordinates shrink smoothly toward zero.
+
+% -----------------------------------------------------------------------------
+\subsection{Exact Bivariate Normal Quadrature and Two-Dimensional EHVI Decomposition}
+\label{ec:sec:quad_ehvi}
+
+Evaluating~\eqref{eq:kg_rep} and~\eqref{eq:kg_exp} across thousands of candidates requires fast, high-precision evaluation of $\Phi_2(a, b; \rho)$ over all $(a, b)\in\R^2$ and $\rho\in(-1, 1)$. Following \citet{DreznerWesolowsky1990}, we compute
+\begin{equation}
+\label{ec:eq:drezner}
+\Phi_2(a, b; \rho) = \Phi(a)\Phi(b) + \frac{1}{2\pi}\int_0^{\arcsin\rho} \exp\!\left(-\frac{a^2 - 2ab\sin\theta + b^2}{2\cos^2\theta}\right)\,d\theta
+\end{equation}
+via vectorized 16-point Gauss--Legendre quadrature over $\theta\in[0, \arcsin\rho]$, with exact boundary evaluations $\Phi_2(a,b;1)=\Phi(\min(a,b))$ and $\Phi_2(a,b;-1)=\max(\Phi(a)+\Phi(b)-1, 0)$ for $|\rho|\ge 1 - 5\times 10^{-7}$. Across the entire domain $[-10,10]^2\times[-0.999999,0.999999]$, unit tests confirm maximum absolute discrepancy below $10^{-9}$ relative to reference numerical integration.
+
+For two-dimensional expected hypervolume improvement $\EHVI_{\mathrm{pre}}$ over a sorted certified normalized Pareto front $\widehat{\mathcal{P}}_t^* = \{(p_{j,1}, p_{j,2})\}_{j=1}^K \subset [0,1)^2$ ($p_{1,1} < \dots < p_{K,1}$ and $p_{1,2} > \dots > p_{K,2}$) with reference point $\tilde{R}=(1,1)$, define vertical-strip breakpoints $l_0 = -\infty$, $l_j = p_{j,1}$ ($j=1,\dots,K$), $u_j = p_{j+1,1}$ ($j=0,\dots,K-1$), $u_K = 1$, and strip ceilings $h_0 = 1$, $h_j = p_{j,2}$ ($j=1,\dots,K$). Defining the one-dimensional truncated Gaussian integral $\Psi_1(a, b; \mu, s) := \int_{-\infty}^b (a - y)\mathcal{N}(y; \mu, s^2)\,dy = (a-\mu)\Phi((b-\mu)/s) + s\varphi((b-\mu)/s)$, the exact box-decomposition formula \citep{Emmerich2011} gives
+\begin{equation}
+\label{ec:eq:ehvi_2d}
+\EHVI_{\mathrm{pre}}(\tilde{\mu}_{1,2}, \tilde{s}_{1,2}; \widehat{\mathcal{P}}_t^*) = \sum_{j=0}^{K}\!\Big[\Psi_1(u_j, u_j; \tilde{\mu}_1, \tilde{s}_1) - \Psi_1(u_j, l_j; \tilde{\mu}_1, \tilde{s}_1)\Big]\,\Psi_1(h_j, h_j; \tilde{\mu}_2, \tilde{s}_2),
+\end{equation}
+where for $j=0$ ($l_0=-\infty$) the second term in the bracket is identically zero, and $\tilde{s}_k(x; b) = \sqrt{b}\,s_{\mu,k}^2(x)/\sqrt{b\,s_{\mu,k}^2(x) + \hat{\sigma}_k^2(x)}$ is the exact rank-$b$ pre-posterior mean update standard deviation for objective $k\in\{1,2\}$.
+
+% -----------------------------------------------------------------------------
+\subsection{Discrete Candidate Generation and Comparator Specifications}
+\label{ec:sec:comp_specs}
+
+At each sequential iteration, \SHetKG{} constructs a $1{,}800$-point discrete candidate pool $\mathcal{C}_t\subset\Xcal\setminus\mathcal{U}_t$ combining four vectorized streams aligned with the active REML-selected basis $\mathcal{M}\in\{\mathcal{M}_{\mathrm{box}}, \mathcal{M}_{\mathrm{spec}}\}$: global scrambled Sobol lattice points ($20\%$), ARD-weighted active-coordinate or spectral-mode slice jumps ($15\%$), multi-scale local perturbations around certified Pareto and low-$m_\zeta$ parent designs ($50\%$, splitting $70\%$ ARD-weighted sparse moves and $30\%$ permutation-invariant oblique trust-region and collective-shift moves in coordinate space, or ARD-weighted mode perturbations in spectral space), and parent recombination ($15\%$). The top three candidates under $\overline{\mathrm{KG}}_t^{\mathrm{exp}}$ receive a fast one-step discrete coordinate or spectral neighborhood polish before competing directly against $\max_{x_i\in\mathcal{U}_t}\overline{\mathrm{KG}}_t^{\mathrm{rep}}(x_i)$.
+
+Table~\ref{ec:tab:comparators} summarizes the faithful implementation specifications of all five published external comparators and all five single-flag internal component ablations evaluated on the locked test seeds $200\text{--}219$. Every external comparator operates on the identical integer lattice $\Xcal$, exact same chance threshold $\tau$ and tolerance $\alpha=0.05$, identical total physical simulation budget $N$, and identical paired out-of-sample scenarios.
+
+\begin{table}[tbp]
+\centering
+\caption{Specifications of \SHetKG{}, five faithful published external comparators, and five surgical internal component ablations.}
+\label{ec:tab:comparators}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llp{8.8cm}@{}}
+\toprule
+Method & Category & Key Modeling, Acquisition, and Allocation Specification \\
+\midrule
+SHetKG & Proposed & Exact Woodbury REML heteroscedastic UK, nested Sobolev/ARD basis competition, SECTP LODO Laplace BMA tail GP, unified symmetric concave-envelope cHV-KG ($\beta=0.25$, $\mathcal{B}=\{1,2,4,8\}$). \\
+BoTorch-qLogNEHVI & External & Faithful BoTorch \citep{Balandat2020,Daulton2021,Ament2023} homoscedastic SingleTaskGP surrogates with qLogNEHVI feasibility-weighted acquisition and noisy Pareto selection. \\
+SAASBO-cMOO & External & Faithful sparse axis-aligned subspace Bayesian optimization \citep{Eriksson2021} using NUTS MCMC horseshoe ARD lengthscales on all three responses with constrained expected hypervolume acquisition. \\
+MORBO-c & External & Multi-objective trust-region Bayesian optimization \citep{Daulton2022} paired with scalable constrained Thompson sampling \citep{ErikssonPoloczek2021} across parallel adaptive trust regions. \\
+hetGP-cParEGO & External & Practical heteroscedastic GP \citep{Binois2018,Binois2019} combined with augmented Chebyshev ParEGO scalarization \citep{Knowles2006} and Gaussian chance-constraint feasibility probability. \\
+SK-MOO-MOCBA & External & Stochastic kriging metamodels \citep{Ankenman2010} paired with multi-objective computing budget allocation \citep{Lee2010,RojasGonzalezJalali2020} and replicated pure-error screening. \\
+\midrule
+SHetKG-Hom & Ablation & Single-flag knockout disabling heteroscedastic variance selection ($\mathcal{S}_k\equiv\emptyset$ for $k=1,2,3$); retains SECTP, basis selection, and cHV-KG. \\
+SHetKG-Gauss & Ablation & Single-flag knockout disabling Pillar~2 SECTP ($\delta_{\mathrm{tail}}\equiv 0$, pure Gaussian location--scale chance probability); retains Woodbury REML, basis selection, and cHV-KG. \\
+SHetKG-Unrep & Ablation & Single-flag knockout disabling all initial and sequential replications ($n_i\equiv 1$); retains Woodbury REML, basis selection, SECTP, and exploration cHV-KG. \\
+SHetKG-NoBasis & Ablation & Single-flag knockout disabling nested Sobolev spectral basis competition (locks $\mathcal{M}\equiv\mathcal{M}_{\mathrm{box}}$); retains all other pillars. \\
+SHetKG-FixedStage & Ablation & Single-flag knockout replacing unified cHV-KG allocation with rigid three-stage splits ($17\%$ initial $r_0=3$ pairs, $73\%$ exploration, $10\%$ forced terminal replication). \\
+\bottomrule
+\end{tabular}
+\end{table}

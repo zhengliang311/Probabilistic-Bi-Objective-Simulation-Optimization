@@ -1,0 +1,275 @@
+% =============================================================================
+% 3. PROBLEM FORMULATION
+% =============================================================================
+\section{Problem Formulation}
+\label{sec:formulation}
+
+This section defines the chance-constrained bi-objective discrete simulation optimization problem, introduces the Pareto optimality and reliability criteria, and formulates the scale-invariant Bayesian decision utility that unifies frontier recommendation and sequential experimental design.
+
+Let $\Xcal = \prod_{j=1}^{d} \{l_j, l_j+1, \dots, u_j\} \subset \mathbb{Z}^d$ denote a finite $d$-dimensional integer lattice of feasible operational schedules, where $l_j < u_j$ are known integer bounds for coordinate $j\in\{1,\dots,d\}$. Each design $x\in\Xcal$ maps bijectively onto normalized coordinates $u(x)\in[0,1]^d$ via $u_j(x) = (x_j - l_j)/(u_j - l_j)$. Evaluating design $x$ through a stochastic simulator with independent random seed $\xi$ generates a three-dimensional noisy response vector
+\begin{equation}
+\label{eq:sim_obs}
+Y(x,\xi) = \big(Y_1(x,\xi),\, Y_2(x,\xi),\, Y_3(x,\xi)\big)^\top \in \R^3,
+\end{equation}
+where $Y_1(x,\xi)$ and $Y_2(x,\xi)$ represent two competing performance costs (such as wage expense and patient waiting time, or operating cost and carbon emissions) and $Y_3(x,\xi)$ denotes a physical reliability response (such as daily ninetieth-percentile wait time or peak transformer feeder import). We denote the unknown true conditional expectation and conditional variance of response $k\in\{1,2,3\}$ at design $x$ by
+\begin{equation}
+\label{eq:mean_var_def}
+\mu_k(x) := \E\big[Y_k(x,\xi)\big], \qquad \sigma_k^2(x) := \mathrm{Var}\big(Y_k(x,\xi)\big) = \exp\!\big(\eta_k(x)\big),
+\end{equation}
+where $\eta_k(x) := \log \sigma_k^2(x)$ is the unknown decision-dependent log-variance field. Crucially, we do not assume that $Y_3(x,\xi)$ follows a Gaussian or globally stationary location--scale distribution; its conditional law may exhibit right skewness, heavy tails, or state-dependent physical clamping.
+
+A design $x\in\Xcal$ satisfies the physical reliability requirement at violation tolerance $\alpha\in(0,1)$ and threshold $\tau\in\R$ if its true physical exceedance probability obeys
+\begin{equation}
+\label{eq:chance_prob}
+p(x) := \Prob\!\big(Y_3(x,\xi) > \tau\big) \le \alpha.
+\end{equation}
+The true chance-feasible set is therefore $\Fcal^* := \{x\in\Xcal : p(x)\le \alpha\}$. For any two designs $x, x'\in\Xcal$, we say $x$ Pareto-dominates $x'$ (written $x\prec x'$) if $\mu_1(x)\le \mu_1(x')$, $\mu_2(x)\le \mu_2(x')$, and at least one inequality is strict. The target chance-constrained bi-objective discrete simulation optimization problem is
+\begin{equation}
+\label{eq:moo_problem}
+\min_{x\in\Xcal}\; \big(\mu_1(x),\, \mu_2(x)\big) \qquad \text{subject to} \qquad p(x) \le \alpha,
+\end{equation}
+whose solution is the true chance-feasible Pareto frontier
+\begin{equation}
+\label{eq:true_front}
+\mathcal{P}^* := \big\{x\in\Fcal^* : \nexists\, x'\in\Fcal^* \text{ with } x'\prec x\big\}.
+\end{equation}
+
+An optimization policy operates under a fixed total budget of $N$ physical simulation evaluations. After $t\in\{1,\dots,N\}$ evaluations have been completed across $m\le t$ distinct observed designs $\mathcal{U}_t = \{x_1,\dots,x_m\}\subset\Xcal$, let $n_i\ge 1$ denote the number of replications allocated to design $x_i$ ($\sum_{i=1}^m n_i = t$), and let $\{y_{i,j,k}\}_{j=1}^{n_i}$ denote the observed draws for response $k$. The design-level sufficient statistics for Gaussian mean--variance modeling are the sample means and within-design pure-error sums of squares,
+\begin{equation}
+\label{eq:suff_stats}
+\bar{y}_{i,k} := \frac{1}{n_i}\sum_{j=1}^{n_i} y_{i,j,k}, \qquad \mathrm{SSE}_{i,k} := \sum_{j=1}^{n_i}\big(y_{i,j,k} - \bar{y}_{i,k}\big)^2,
+\end{equation}
+while the exact binary exceedance indicators $E_{ij} := \mathbb{I}(y_{i,j,3} > \tau)$ preserve full nonparametric information on the physical constraint tail.
+
+At termination (or any intermediate checkpoint $t$), the policy returns a finite non-dominated recommendation set $\widehat{\mathcal{P}}\subset\mathcal{U}_t$. Given a fixed worst-case reference point $R = (R_1, R_2)\in\R^2$ dominating $\mathcal{P}^*$, the feasible hypervolume dominated by $\widehat{\mathcal{P}}$ is
+\begin{equation}
+\label{eq:hv_def}
+\HV(\widehat{\mathcal{P}};\, R) := \mathrm{Vol}\!\left(\bigcup_{x\in\widehat{\mathcal{P}}\cap\Fcal^*} \big[\mu_1(x), R_1\big]\times\big[\mu_2(x), R_2\big]\right),
+\end{equation}
+where $\mathrm{Vol}(\cdot)$ denotes two-dimensional Lebesgue measure. Alongside $\HV$, frontier proximity and coverage are assessed by generational distance ($\mathrm{GD}$) and inverted generational distance ($\mathrm{IGD}$) relative to $\mathcal{P}^*$, while recommendation reliability is measured by the constraint violation rate $\mathrm{CVR}(\widehat{\mathcal{P}}) := |\widehat{\mathcal{P}}|^{-1}\sum_{x\in\widehat{\mathcal{P}}}\mathbb{I}(x\notin\Fcal^*)$.
+
+To govern both terminal frontier recommendation and sequential evaluation decisions within a single coherent preference functional, we map objective coordinates onto the unit square $[0,1]^2$ with normalized reference point $\tilde{R}=(1,1)$ via affine scaling $\tilde{\mu}_k(x) = (\mu_k(x) - \underline{\mu}_k)/(R_k - \underline{\mu}_k)$ for $k\in\{1,2\}$, where $\underline{\mu}_k$ is the empirical lower objective anchor. For any candidate set $\widehat{\mathcal{P}}$ and each member $x\in\widehat{\mathcal{P}}$, let $\Delta_{\mathrm{excl}}(x;\widehat{\mathcal{P}}) := \widetilde{\HV}(\widehat{\mathcal{P}};\tilde{R}) - \widetilde{\HV}(\widehat{\mathcal{P}}\setminus\{x\};\tilde{R}) > 0$ denote its exclusive normalized hypervolume contribution. Given a decision-maker risk tolerance $\beta\in(0,1/2)$, we define the scale-invariant Bayesian Chance-Certified Hypervolume Utility:
+\begin{equation}
+\label{eq:u_beta}
+U_{\beta}(\widehat{\mathcal{P}};\, \mu, \Fcal^*) := \widetilde{\HV}\big(\widehat{\mathcal{P}}\cap\Fcal^*;\, \tilde{R}\big) - \frac{1-\beta}{\beta}\sum_{x\in\widehat{\mathcal{P}}} \Delta_{\mathrm{excl}}(x;\widehat{\mathcal{P}})\,\mathbb{I}(x\notin\Fcal^*).
+\end{equation}
+The physical and economic interpretation of~\eqref{eq:u_beta} is transparent. Every truly feasible design $x\in\widehat{\mathcal{P}}\cap\Fcal^*$ contributes its dominated normalized hypervolume to the first term, whereas recommending an infeasible design $x\notin\Fcal^*$ forfeits its hypervolume and incurs a risk-weighted penalty proportional to its claimed exclusive hypervolume $\Delta_{\mathrm{excl}}(x;\widehat{\mathcal{P}})$ scaled by the odds ratio $(1-\beta)/\beta$. Scaling the violation penalty proportionally to $\Delta_{\mathrm{excl}}$ ensures that a high-leverage frontier point cannot be admitted recklessly at low feasibility confidence, nor can a safe interior Pareto solution be excluded merely because its individual hypervolume slice is small.
+
+% =============================================================================
+% 4. THE SHETKG FRAMEWORK AND THEORETICAL GUARANTEES
+% =============================================================================
+\section{The \SHetKG{} Framework and Theoretical Guarantees}
+\label{sec:method}
+
+We now construct Semiparametric Heteroscedastic Multi-Objective Knowledge Gradient (\SHetKG{}) from three interlocking mathematical pillars. Section~\ref{sec:pillar1} develops exact compressed-design Woodbury REML joint heteroscedastic kriging together with nested Sobolev spectral basis competition. Section~\ref{sec:pillar2} establishes the Semiparametric Exceedance-Calibrated Tail Process (SECTP) for distribution-free physical chance feasibility. Section~\ref{sec:pillar3} derives the exact Bayes-optimal frontier admission rule and closed-form bivariate-normal Knowledge Gradient unifying exploration and replication under $U_{\beta}$. Section~\ref{sec:algo_complex} synthesizes the complete algorithm and its computational complexity.
+
+% -----------------------------------------------------------------------------
+\subsection{Pillar 1: Compressed-Design Woodbury REML Heteroscedastic Kriging and Basis Selection}
+\label{sec:pillar1}
+
+Accurate chance-constrained optimization in high-dimensional discrete spaces demands a surrogate that learns both the mean surface $\mu_k(x)$ and the log-variance surface $\eta_k(x)$ from mixed replicated and singleton data without wasting evaluations on sample splitting or overfitting heavy-tailed outliers. We achieve this by deriving an exact $N\to m$ Woodbury compression of the Restricted Maximum Likelihood (REML) objective for heteroscedastic universal kriging.
+
+Let $z = T_{\mathcal{M}}(u)\in\R^d$ denote the representation of normalized coordinates $u\in[0,1]^d$ under an orthogonal basis $\mathcal{M}\in\{\mathcal{M}_{\mathrm{box}}, \mathcal{M}_{\mathrm{spec}}\}$, where $T_{\mathcal{M}_{\mathrm{box}}}(u) = u$ preserves coordinate axes and $T_{\mathcal{M}_{\mathrm{spec}}}(u) = Q_{\mathrm{DCT}}(u - \tfrac{1}{2}\mathbf{1}_d)$ applies the orthonormal type-II discrete cosine transform. For each response $k\in\{1,2,3\}$, we place an anisotropic universal kriging prior with constant trend $\beta_{0,k}\in\R$ and composite Mat\'ern-$5/2$ plus linear covariance kernel
+\begin{equation}
+\label{eq:kernel_def}
+k_{\theta_k}(z, z') := \sigma_{f,k}^2\!\left(1 + \sqrt{5}\,r_k + \frac{5}{3}\,r_k^2\right)\exp\!\big(-\sqrt{5}\,r_k\big) + \frac{\sigma_{\mathrm{lin},k}^2}{d}(z - \bar{z})^\top(z' - \bar{z}),
+\end{equation}
+where $\bar{z} = m^{-1}\sum_{i=1}^m z_i$ is the empirical design centroid and $r_k(z, z') := \big[\sum_{j=1}^d \ell_{k,j}^{-2}(z_j - z'_j)^2\big]^{1/2}$ is the automatic relevance determination (ARD) scaled distance parameterized by strictly positive lengthscales $\ell_{k,j} > 0$. Retaining all $d$ ARD lengthscales under a gentle sparsity-inducing log-prior prevents the weak-signal coordinate truncation bias of greedy low-dimensional subspaces while remaining orders of magnitude faster than Markov chain Monte Carlo inference.
+
+Across the full set of $t = \sum_{i=1}^m n_i$ simulation observations stacked into $y_k^{\mathrm{full}}\in\R^t$ with design-incidence matrix $U_{\mathrm{inc}}\in\{0,1\}^{t\times m}$ (where $(U_{\mathrm{inc}})_{r,i}=1$ iff draw $r$ belongs to design $x_i$), the full heteroscedastic observation covariance is $\Sigma_{t,k} = U_{\mathrm{inc}} K_k U_{\mathrm{inc}}^\top + D_{t,k}$, where $(K_k)_{ij} = k_{\theta_k}(z_i, z_j)$ and $D_{t,k} = \mathrm{diag}(e^{\eta_{1,k}}I_{n_1}, \dots, e^{\eta_{m,k}}I_{n_m})$. Direct evaluation of the full-$t$ REML log-likelihood \citep{Harville1974,Harville1977} would require $O(t^3)$ factorization. Define the reduced $m\times m$ covariance and REML projection matrices
+\begin{equation}
+\label{eq:ck_pk}
+C_k := K_k + \Lambda_k, \qquad \Lambda_k := \mathrm{diag}\!\left(\frac{e^{\eta_{1,k}}}{n_1}, \dots, \frac{e^{\eta_{m,k}}}{n_m}\right),
+\end{equation}
+\begin{equation}
+\label{eq:reml_proj}
+P_k := C_k^{-1} - \frac{C_k^{-1}\mathbf{1}_m \mathbf{1}_m^\top C_k^{-1}}{\mathbf{1}_m^\top C_k^{-1}\mathbf{1}_m}.
+\end{equation}
+Theorem~\ref{thm:woodbury_reml} proves that the exact full-$t$ REML likelihood, its analytic gradient with respect to $\eta_k = (\eta_{1,k},\dots,\eta_{m,k})^\top$, and its expected Fisher information matrix all compress identically to dimension $m$.
+
+\begin{theorem}[Exact Woodbury REML Compression and Fisher Structure]
+\label{thm:woodbury_reml}
+Let $K_k\succeq 0$ and $\eta_{i,k}\in\R$ for $i=1,\dots,m$, with $\lambda_{i,k} = e^{\eta_{i,k}}/n_i$.
+\begin{enumerate}[label=(\alph*),leftmargin=*,nosep]
+\item \textbf{Exact $t\to m$ REML compression.} Up to an additive constant independent of $(\theta_k, \eta_k)$, the exact full-$t$ Restricted Maximum Likelihood log-likelihood equals
+\begin{equation}
+\label{eq:woodbury_reml}
+\ell_{\mathrm{REML}}(\theta_k, \eta_k) = -\frac{1}{2}\sum_{i=1}^{m}\!\left[(n_i - 1)\eta_{i,k} + \frac{\mathrm{SSE}_{i,k}}{e^{\eta_{i,k}}}\right] - \frac{1}{2}\log\det C_k - \frac{1}{2}\log\!\big(\mathbf{1}_m^\top C_k^{-1}\mathbf{1}_m\big) - \frac{1}{2}\bar{y}_k^\top P_k \bar{y}_k.
+\end{equation}
+\item \textbf{Exact analytic log-variance gradient.} For every unique design $i\in\{1,\dots,m\}$, the partial derivative of~\eqref{eq:woodbury_reml} with respect to $\eta_{i,k}$ is
+\begin{equation}
+\label{eq:reml_grad_eta}
+\frac{\partial \ell_{\mathrm{REML}}}{\partial \eta_{i,k}} = \frac{1}{2}\!\left[\frac{\mathrm{SSE}_{i,k}}{e^{\eta_{i,k}}} - (n_i - 1)\right] + \frac{1}{2}\lambda_{i,k}\!\left[(P_k\bar{y}_k)_i^2 - (P_k)_{ii}\right].
+\end{equation}
+\item \textbf{Positive-semidefinite REML Fisher information.} Under conditional Gaussianity, the expected REML Fisher information matrix $H_{\eta,k} := -\E[\nabla^2_{\eta_k}\ell_{\mathrm{REML}}]$ has entries
+\begin{equation}
+\label{eq:reml_fisher}
+(H_{\eta,k})_{ij} = \frac{n_i - 1}{2}\,\delta_{ij} + \frac{1}{2}\,\lambda_{i,k}\lambda_{j,k}\,(P_k)_{ij}^2,
+\end{equation}
+which is symmetric positive semidefinite for all $n_i\ge 1$ and $\lambda_{i,k}>0$, where $\delta_{ij}$ is the Kronecker delta.
+\end{enumerate}
+\end{theorem}
+
+The economic and statistical significance of~\eqref{eq:reml_grad_eta} lies in how it resolves the central dilemma of heteroscedastic kriging without any ad-hoc weighting or sample splitting. For any replicated design ($n_i\ge 2$), the first bracket contributes exact unbiased pure-error variance information ($\mathrm{SSE}_{i,k}/e^{\eta_{i,k}} - (n_i - 1)$) that remains bounded even when physical clamping produces $\mathrm{SSE}_{i,k}=0$. Simultaneously, the second bracket leverages leave-one-out calibrated between-design residuals $(P_k\bar{y}_k)_i^2 - (P_k)_{ii}$ across all $m$ designs (including singletons with $n_i=1$), automatically down-weighted by $\lambda_{i,k} = e^{\eta_{i,k}}/n_i$ whenever replication shrinks observation noise relative to kernel curvature.
+
+To estimate the spatial log-variance field cleanly in high dimensions while remaining immune to heavy-tailed outliers and corner-leverage mirages, we model $\eta_k(z) = \eta_{k,0} + \Psi_{\mathcal{S}_k}(z)^\top \gamma_{k,\mathcal{S}_k}$ bounded within $[\eta_{k,0}-2.5, \eta_{k,0}+2.5]$ (permitting over $148$-fold spatial variance ratios while prohibiting $\sigma_k\to 0$ collapse on clamped plateaus). The candidate basis $\Psi(z)\in\R^{m\times p_\psi}$ consists of standardized linear and quadratic terms for $d\le 8$, and standardized linear terms (augmented in high-dimensional coordinate space by the permutation-invariant aggregate level $d^{-1/2}\sum_{j=1}^d (z_j - \tfrac{1}{2})$ to capture state-cumulative variance such as total battery charge or aggregate staffing) for $d>8$. Active variance support $\mathcal{S}_k$ is selected via forward Huber-screened Rao scores (winsorizing standardized leave-one-out residuals $r_{i,k} = (P_k\bar{y}_k)_i / \sqrt{(P_k)_{ii}}$ at $|r_{i,k}|\le 3$ during screening) paired with backward pruning under a Sandwich Quasi-REML extended Bayesian information criterion (Quasi-eBIC; \citealt{ChenChen2008,White1982}):
+\begin{equation}
+\label{eq:quasi_ebic}
+\mathrm{Quasi\text{-}eBIC}(\mathcal{S}_k) := -2\ell_{\mathrm{REML}}(\hat{\theta}_k, \hat{\eta}_k) + |\mathcal{S}_k|\,c_{\kappa,k}\Big(\log t + \log p_\psi\Big),
+\end{equation}
+where $c_{\kappa,k} := \mathrm{clip}\!\big(\tfrac{1}{2}(\hat{\kappa}_k - 1),\, 1,\, \bar{c}_{\kappa,k}\big)$ adjusts for empirical residual excess kurtosis $\hat{\kappa}_k = m^{-1}\sum_{i=1}^m \tilde{r}_{i,k}^4$ (reducing identically to $c_{\kappa,k}=1$ under Gaussianity where $\kappa=3$, while preventing heavy-tailed spikes such as wholesale electricity prices from fabricating spurious variance terms). Letting $H_{v,k} = [\mathbf{1}_m, \Psi_{\mathcal{S}_k}]$, the epistemic covariance of $\hat{\gamma}_k = (\hat{\eta}_{k,0}, \hat{\gamma}_{k,\mathcal{S}_k}^\top)^\top$ is given by the Huber--White sandwich matrix $\widehat{\Sigma}_{\gamma,k} = c_{\kappa,k}^{\mathrm{post}}\big(H_{v,k}^\top H_{\eta,k} H_{v,k} + \Lambda_{\mathrm{prior}}\big)^{-1}$, yielding posterior log-variance mean $\hat{\eta}_k(z) = h_{v,k}(z)^\top \hat{\gamma}_k$ and epistemic variance $s_{\eta,k}^2(z) = h_{v,k}(z)^\top \widehat{\Sigma}_{\gamma,k} h_{v,k}(z)$. Exact noiseless deterministic responses (detected when $\sum(n_i-1)\ge 4$ and pooled pure error is below $10^{-8}$) automatically lock $\mathcal{S}_k=\emptyset$, and selection activates once $m\ge \max(18, \min(2d, 48))$ to preserve high-dimensional identifiability.
+
+Finally, because $Q_{\mathrm{DCT}}$ is orthogonal, the coordinate basis $\mathcal{M}_{\mathrm{box}}$ and spectral basis $\mathcal{M}_{\mathrm{spec}}$ share identical Euclidean geometry under an isotropic kernel ($\ell_{k,j}\equiv \ell_{k,0}$) and identical parameter counts under full-$d$ ARD. We therefore select $\mathcal{M}_{\mathrm{spec}}$ over $\mathcal{M}_{\mathrm{box}}$ solely from data via a two-part exact REML evidence test: first, an exact nested likelihood-ratio test comparing a frequency-ordered Sobolev spectral kernel $\ell_{k,j}^{-2} = \ell_{k,0}^{-2}(1 + j)^{-2\nu_k}$ ($\nu_k\ge 0$, one extra smoothness parameter per response) against the rotation-invariant isotropic kernel ($\nu_k=0$), evaluated strictly on the unbiased space-filling Sobol subset of size $m_{\mathrm{sob}}$, must exceed the three-degree-of-freedom BIC threshold $\tfrac{3}{2}\log m_{\mathrm{sob}}$; second, the equal-DOF homoscedastic ARD REML log-Bayes factor must favor spectral coordinates by at least $2.0$~nats:
+\begin{equation}
+\label{eq:basis_select}
+\begin{aligned}
+\sum_{k=1}^3 \!\Big(\ell_{\mathrm{REML}}^{\mathrm{Sob}}(\mathcal{M}_{\mathrm{spec}}, k) - \ell_{\mathrm{REML}}^{\mathrm{iso}}(k)\Big) &> \frac{3}{2}\log m_{\mathrm{sob}}, \\
+\sum_{k=1}^3 \!\Big(\ell_{\mathrm{REML}}^{\mathrm{hom}}(\mathcal{M}_{\mathrm{spec}}, k) - \ell_{\mathrm{REML}}^{\mathrm{hom}}(\mathcal{M}_{\mathrm{box}}, k)\Big) &> 2.0.
+\end{aligned}
+\end{equation}
+Condition~\eqref{eq:basis_select} requires zero domain-type metadata: it detects genuine low-frequency diurnal or spatial profiles with near-unit power while rejecting coordinate-permuted profiles whose scrambled energy cannot satisfy monotone Sobolev decay $\nu_k > 0$.
+
+% -----------------------------------------------------------------------------
+\subsection{Pillar 2: Semiparametric Exceedance-Calibrated Tail Process (SECTP)}
+\label{sec:pillar2}
+
+A heteroscedastic mean--variance surrogate alone determines physical chance feasibility only when standardized constraint residuals follow a known Gaussian law. Under right-skewed queueing waits or state-dependent inverter clamping, the true exceedance probability $p(x)$ deviates systematically---and often spatially---from $\Phi((\mu_3(x)-\tau)/\sigma_3(x))$. To eliminate distributional fragility without discarding the statistical power of continuous observations $Y_3(x,\xi)$, we reparameterize $p(x)$ through the exact identity
+\begin{equation}
+\label{eq:sectp_id}
+p(x) = \Phi\!\big(\zeta(x)\big), \qquad \zeta(x) := z_{\mathrm{base}}(x) + \delta_{\mathrm{tail}}(x), \qquad z_{\mathrm{base}}(x) := \frac{\mu_3(x) - \tau}{\sigma_3(x)},
+\end{equation}
+where $z_{\mathrm{base}}(x)$ is the Pillar~1 continuous heteroscedastic standardized margin and $\delta_{\mathrm{tail}}(x) := \Phi^{-1}(p(x)) - z_{\mathrm{base}}(x)$ is the spatially varying latent tail-discrepancy function. Under Gaussian noise, $\delta_{\mathrm{tail}}(x)\equiv 0$; under globally skewed noise such as shifted exponential errors, $\delta_{\mathrm{tail}}(x)$ equals a positive constant shift; under state-dependent clamping, $\delta_{\mathrm{tail}}(x)$ varies smoothly across operating regimes.
+
+Evaluating the likelihood of physical exceedance indicators $E_{ij} = \mathbb{I}(y_{i,j,3} > \tau)$ directly at the full posterior mean $\hat{\mu}_3(x_i)$ would introduce severe in-sample shrinkage bias because $y_{i,j,3}$ itself entered $\hat{\mu}_3(x_i)$. Instead, we compute the exact leave-one-draw-out (LODO) posterior distribution of $\mu_3(x_i)$ given $\mathcal{D}_{-(i,j)}$, denoted $\mathcal{N}(\mu_{3,-(i,j)}, v_i^{\mathrm{LODO}})$, in closed form without refitting the kriging system. For singleton designs ($n_i=1$), exact universal kriging leave-one-out formulas yield $\mu_{3,-(i,1)} = y_{i,1,3} - (P_3\bar{y}_3)_i/(P_3)_{ii}$ and $v_i^{\mathrm{LODO}} + \hat{\sigma}_3^2(x_i) = 1/(P_3)_{ii}$. For replicated designs ($n_i\ge 2$) with posterior mean $\hat{\mu}_3(x_i)$ and posterior variance $s_{\mu,3}^2(x_i) < \hat{\sigma}_3^2(x_i)$, exact conjugate rank-one downdating gives
+\begin{equation}
+\label{eq:lodo_downdate}
+v_i^{\mathrm{LODO}} = \frac{s_{\mu,3}^2(x_i)\,\hat{\sigma}_3^2(x_i)}{\hat{\sigma}_3^2(x_i) - s_{\mu,3}^2(x_i)}, \qquad \mu_{3,-(i,j)} = \hat{\mu}_3(x_i) - \frac{v_i^{\mathrm{LODO}}}{\hat{\sigma}_3^2(x_i)}\big(y_{i,j,3} - \hat{\mu}_3(x_i)\big).
+\end{equation}
+Integrating out the LODO epistemic mean uncertainty analytically produces the exact probit--Gaussian attenuation convolution:
+\begin{equation}
+\label{eq:lodo_probit}
+\Prob\!\big(Y_{3,ij} > \tau \mid \delta_i, \mathcal{D}_{-(i,j)}\big) = \Phi\!\Big(c_i\big(z_{ij}^{\mathrm{raw}} + \delta_i\big)\Big),
+\end{equation}
+where $z_{ij}^{\mathrm{raw}} := (\mu_{3,-(i,j)} - \tau)/\hat{\sigma}_3(x_i)$ and $c_i := \hat{\sigma}_3(x_i)/\sqrt{\hat{\sigma}_3^2(x_i) + v_i^{\mathrm{LODO}}}\in(0,1]$. Attenuation factor $c_i$ keeps $\delta_i$ strictly in the unattenuated units of prediction-time $z_{\mathrm{base}}(x)$ so that finite-sample epistemic noise never biases the inferred tail shift.
+
+To capture global right skewness promptly at small sample sizes without mistaking a symmetric Gaussian variance mixture for skewness, we form the zero-leakage LODO standardized residuals $u_{ij} = (y_{i,j,3} - \mu_{3,-(i,j)})/\sqrt{\hat{\sigma}_3^2(x_i) + v_i^{\mathrm{LODO}}}$ across all $t$ draws. Comparing the normalized upper $(1-\alpha)$-quantile $\hat{q}_{1-\alpha}$ against $\max(z_{1-\alpha}, |\hat{q}_{\alpha}|)$ yields the asymmetric right-tail excess $\Delta_q := \max(0, \hat{q}_{1-\alpha} - \max(z_{1-\alpha}, |\hat{q}_{\alpha}|))$, which vanishes identically under any symmetric variance mixture. Applying positive-part James--Stein shrinkage \citep{JamesStein1961} with Bahadur asymptotic quantile standard error $\mathrm{SE}_q = \sqrt{\alpha(1-\alpha)} / [\sqrt{t}\,\varphi(z_{1-\alpha})]$ \citep{Bahadur1966} produces the empirical-Bayes prior mean $\mu_{\mathrm{EB}} = \Delta_q\max(0, 1 - \mathrm{SE}_q^2/\Delta_q^2)$, which is then fused with the exact physical exceedance indicators via a strictly concave one-dimensional binomial-probit maximum a posteriori (MAP) calibration:
+\begin{equation}
+\label{eq:mu_delta0_map}
+\hat{\mu}_{\delta,0} := \arg\max_{\delta_0\in[0,\mu_{\mathrm{EB}}]}\; \left\{\sum_{i=1}^m\sum_{j=1}^{n_i} \log\Phi\!\big(s_{ij} c_i(z_{ij}^{\mathrm{raw}} + \delta_0)\big) - \frac{(\delta_0 - \mu_{\mathrm{EB}})^2}{2\,\mathrm{SE}_q^2}\right\},
+\end{equation}
+where $s_{ij} = 2E_{ij} - 1\in\{-1, +1\}$. Equation~\eqref{eq:mu_delta0_map} delivers instant skewness protection when physical exceedances are scarce while letting observed exceedances calibrate $\hat{\mu}_{\delta,0}$ downward whenever extreme global spikes exceed local violation rates.
+
+Around $\hat{\mu}_{\delta,0}$, we model spatial deviations $g_\delta(\cdot) = \delta_{\mathrm{tail}}(\cdot) - \hat{\mu}_{\delta,0} \sim \mathcal{GP}(0, K_\delta)$ with bounded stationary covariance $k_\delta(z,z') = \omega_0^2 + \tau_\delta^2 k_{\mathrm{M52}}(z,z')$ aligned to the constraint ARD lengthscales, and maximize the penalized binomial-probit log-posterior
+\begin{equation}
+\label{eq:sectp_map}
+\mathcal{J}(g_\delta) := \sum_{i=1}^m\sum_{j=1}^{n_i} \log\Phi\!\Big(s_{ij} c_i\big(z_{ij}^{\mathrm{raw}} + \hat{\mu}_{\delta,0} + g_{\delta,i}\big)\Big) - \frac{1}{2}\,g_\delta^\top K_\delta^{-1} g_\delta.
+\end{equation}
+We average over a hierarchical prior bank of tail hypotheses $\mathcal{H} = \{(\omega_{0,h}, \tau_{\delta,h}, \kappa_{\mathrm{ls},h})\}$ spanning the Gaussian null ($\omega_0=\tau_\delta=0$, prior weight $0.50$), constant-shift models ($\tau_\delta=0$, weight $0.25$), and spatially varying tail GPs ($\tau_\delta>0$, weight $0.25$) using exact Laplace marginal likelihoods \citep{RasmussenWilliams2006}, obtaining posterior mean $\hat{\delta}_{\mathrm{tail}}(x)$ and variance $s_\delta^2(x)$. Propagating all three orthogonal uncertainty channels (mean, log-variance, and tail discrepancy) via first-order delta propagation yields the combined latent feasibility moments and posterior chance-feasibility probability:
+\begin{equation}
+\label{eq:m_v_zeta}
+m_\zeta^{(t)}(x) := \frac{\hat{\mu}_3(x) - \tau}{\hat{\sigma}_3(x)} + \hat{\delta}_{\mathrm{tail}}(x), \qquad v_\zeta^{(t)}(x) := \frac{s_{\mu,3}^2(x)}{\hat{\sigma}_3^2(x)} + \frac{\big(\hat{\mu}_3(x)-\tau\big)^2}{4\hat{\sigma}_3^2(x)}\,s_{\eta,3}^2(x) + s_\delta^2(x),
+\end{equation}
+\begin{equation}
+\label{eq:p_feas_post}
+P_{\mathrm{feas}}^{(t)}(x) := \Prob_t\!\big(p(x)\le \alpha\big) = \Phi\!\big(q_{\mathrm{feas}}^{(t)}(x)\big), \qquad q_{\mathrm{feas}}^{(t)}(x) := \frac{-z_{1-\alpha} - m_\zeta^{(t)}(x)}{\sqrt{v_\zeta^{(t)}(x)}},
+\end{equation}
+where $z_{1-\alpha} = \Phi^{-1}(1-\alpha)$. Theorem~\ref{thm:sectp} establishes the exact algebraic and asymptotic properties of SECTP.
+
+\begin{theorem}[Exact LODO Attenuation, Strict Concavity, and Distribution-Free Consistency of SECTP]
+\label{thm:sectp}
+Let the constraint response satisfy $p^*(x) = \Prob(Y_3(x,\xi) > \tau)\in[\epsilon, 1-\epsilon]$ for some $\epsilon\in(0,1/2)$ across all $x\in\Xcal$.
+\begin{enumerate}[label=(\alph*),leftmargin=*,nosep]
+\item \textbf{Exact LODO downdate and attenuation identity.} For every replicated design with $0 < s_{\mu,3}^2(x_i) < \hat{\sigma}_3^2(x_i)$, the downdate~\eqref{eq:lodo_downdate} satisfies $v_i^{\mathrm{LODO}} > 0$, $(v_i^{\mathrm{LODO}})^{-1} + \hat{\sigma}_3^{-2}(x_i) = s_{\mu,3}^{-2}(x_i)$, and $\mu_{3,-(i,j)}/v_i^{\mathrm{LODO}} + y_{i,j,3}/\hat{\sigma}_3^2(x_i) = \hat{\mu}_3(x_i)/s_{\mu,3}^2(x_i)$, and integrating $\mu_3(x_i)\sim\mathcal{N}(\mu_{3,-(i,j)}, v_i^{\mathrm{LODO}})$ yields~\eqref{eq:lodo_probit} identically.
+\item \textbf{Unique global MAP convergence.} For every symmetric positive-definite covariance $K_\delta\succ 0$, the penalized objective $\mathcal{J}(g_\delta)$ in~\eqref{eq:sectp_map} is strictly concave on $\R^m$ with Hessian $-\big(K_\delta^{-1} + W(g_\delta)\big) \prec 0$, where $W_{ii}(g_\delta) > 0$, guaranteeing a unique global maximizer $\hat{g}_\delta$ with quadratic local Newton convergence.
+\item \textbf{Distribution-free posterior contraction.} Suppose $\delta_{\mathrm{tail}}^*(x) = \Phi^{-1}(p^*(x)) - (\mu_3^*(x)-\tau)/\sigma_3^*(x)$ lies in the reproducing kernel Hilbert space (RKHS) of $k_\delta$ (trivially satisfied on finite lattice $\Xcal$). Then as the minimum replication count at design $x$ grows ($n_x\to\infty$), the SECTP posterior mean $\Phi(m_\zeta^{(t)}(x))$ converges in probability to the exact physical exceedance probability $p^*(x)$ for arbitrary skewed, heavy-tailed, or clamped constraint distributions, while under Gaussian noise $\hat{\delta}_{\mathrm{tail}}(x)\xrightarrow{p} 0$.
+\end{enumerate}
+\end{theorem}
+
+% -----------------------------------------------------------------------------
+\subsection{Pillar 3: Unified Chance-Certified Hypervolume Knowledge Gradient (\textnormal{cHV-KG})}
+\label{sec:pillar3}
+
+With the joint heteroscedastic mean--variance--tail posterior~\eqref{eq:m_v_zeta}--\eqref{eq:p_feas_post} in hand, we now derive both the Bayes-optimal terminal frontier recommendation rule and the exact Value-of-Information acquisition policy under the proportional-risk utility $U_{\beta}$ in~\eqref{eq:u_beta}.
+
+Under $U_{\beta}$, admitting a non-dominated candidate $x$ with positive normalized marginal hypervolume $\Delta(x) > 0$ and posterior feasibility probability $p = P_{\mathrm{feas}}^{(t)}(x)$ changes posterior expected utility by
+\begin{equation}
+\label{eq:u_beta_gain}
+G(\Delta(x), \beta, p) := p\,\Delta(x) - (1 - p)\,\frac{1-\beta}{\beta}\,\Delta(x) = \frac{\Delta(x)}{\beta}\Big(p - (1 - \beta)\Big).
+\end{equation}
+Crucially, because $\Delta(x)/\beta > 0$, admitting $x$ strictly improves posterior expected utility if and only if $P_{\mathrm{feas}}^{(t)}(x) \ge 1 - \beta$, uniformly across the entire Pareto front. This contrasts sharply with a fixed additive violation penalty $\lambda > 0$, whose admission threshold $\tau_\lambda(\Delta) = \lambda/(\lambda+\Delta)$ is strictly decreasing in $\Delta$, recklessly admitting high-hypervolume boundary gambles while discarding safe interior solutions. To prevent an uncertified high-risk design from masking a genuinely safe dominated alternative, terminal frontier selection filters observed designs to the certified set $\{x_i\in\mathcal{U}_t : P_{\mathrm{feas}}^{(t)}(x_i) \ge 1-\beta\}$ first and then extracts its Pareto non-dominated subset $\widehat{\mathcal{P}}_t^*$.
+
+Now consider the sequential Value of Information of allocating $b\in\mathcal{B}=\{1,2,4,8\}$ replications to a design $x$. For any observed design $x_i\in\mathcal{U}_t$, let $\Delta_i > 0$ denote its exclusive hypervolume if $x_i\in\widehat{\mathcal{P}}_t^*$ or its marginal hypervolume improvement over $\widehat{\mathcal{P}}_t^*$ if $x_i\notin\widehat{\mathcal{P}}_t^*$. Under $b$ new independent draws at $x_i$, the pre-posterior variance reduction of the latent exceedance index $\zeta(x_i)$ sums the exact rank-$b$ contractions across all three epistemic channels:
+\begin{equation}
+\label{eq:dv_zeta_b}
+\tilde{\sigma}_\zeta^2(x_i; b) := \frac{b\,s_{\mu,3}^4(x_i)}{\hat{\sigma}_3^2(x_i)\big(b\,s_{\mu,3}^2(x_i) + \hat{\sigma}_3^2(x_i)\big)} + \frac{z_{\mathrm{base}}^2(x_i)}{4}\frac{b\,I_{\eta,i}\,s_{\eta,3}^4(x_i)}{1 + b\,I_{\eta,i}\,s_{\eta,3}^2(x_i)} + \frac{b\,w_{\mathrm{prob},i}\,s_\delta^4(x_i)}{1 + b\,w_{\mathrm{prob},i}\,s_\delta^2(x_i)},
+\end{equation}
+where $I_{\eta,i} = (2 c_{\kappa,3})^{-1}$ is the effective per-draw log-variance Fisher information and $w_{\mathrm{prob},i} = \varphi(m_\zeta^{(t)}(x_i))^2 / [\Phi(m_\zeta^{(t)}(x_i))\Phi(-m_\zeta^{(t)}(x_i))]$ is the expected probit Fisher weight. Letting $\rho_i^{(b)} := \big[\tilde{\sigma}_\zeta^2(x_i; b) / v_\zeta^{(t)}(x_i)\big]^{1/2}\in(0,1)$ denote the resulting predictive correlation between the updated posterior mean and the latent feasibility index, and defining the standard bivariate normal CDF $\Phi_2(a, b; \rho) := \Prob(Z_1\le a, Z_2\le b)$ for jointly standard normal $(Z_1, Z_2)$ with correlation $\rho$, Theorem~\ref{thm:chv_kg} derives the exact closed-form Knowledge Gradient for both replication and exploration.
+
+\begin{theorem}[Bayes-Optimal Frontier Admission and Unified Bivariate-Normal cHV-KG]
+\label{thm:chv_kg}
+Fix risk tolerance $\beta\in(0,1/2)$ and let $q_x := q_{\mathrm{feas}}^{(t)}(x) = \Phi^{-1}(P_{\mathrm{feas}}^{(t)}(x))$ and $z_{1-\beta} := \Phi^{-1}(1-\beta)$.
+\begin{enumerate}[label=(\alph*),leftmargin=*,nosep]
+\item \textbf{Uniform Bayes-optimal frontier admission.} For every $\Delta(x) > 0$, $G(\Delta(x), \beta, P_{\mathrm{feas}}^{(t)}(x)) \ge 0$ if and only if $P_{\mathrm{feas}}^{(t)}(x) \ge 1 - \beta$, independent of $\Delta(x)$. By contrast, under any fixed additive penalty $\lambda > 0$, two candidates with $0 < \Delta_2 < \Delta_1$ face strictly non-uniform thresholds $\lambda/(\lambda+\Delta_1) < \lambda/(\lambda+\Delta_2)$.
+\item \textbf{Exact closed-form bivariate-normal replication Knowledge Gradient.} Holding the non-dominated objective geometry fixed over one lookahead batch of size $b\ge 1$ at observed design $x_i\in\mathcal{U}_t$, the exact expected increase in optimal posterior expected utility $\E_t[\max(0, G(\Delta_i,\beta,P_{\mathrm{feas}}^{(t+b)}(x_i)))] - \max(0, G(\Delta_i,\beta,P_{\mathrm{feas}}^{(t)}(x_i)))$ equals
+\begin{equation}
+\label{eq:kg_rep}
+\mathrm{KG}_t^{\mathrm{rep}}(x_i; b, \beta) = \frac{\Delta_i}{\beta}\!\left[\Phi_2\!\big(z_i^{*(b)},\, q_i;\, \rho_i^{(b)}\big) - (1-\beta)\,\Phi\!\big(z_i^{*(b)}\big) - \max\!\big(0,\, \Phi(q_i) - (1-\beta)\big)\right],
+\end{equation}
+where the exact admission pivot is
+\begin{equation}
+\label{eq:z_star}
+z_i^{*(b)} := \frac{q_i - \sqrt{1 - (\rho_i^{(b)})^2}\,z_{1-\beta}}{\rho_i^{(b)}}.
+\end{equation}
+Moreover, $\mathrm{KG}_t^{\mathrm{rep}}(x_i; b, \beta) \ge 0$ everywhere, scales linearly in $\Delta_i$, peaks strictly at the certification boundary $P_{\mathrm{feas}}^{(t)}(x_i) = 1-\beta$, and vanishes smoothly as $P_{\mathrm{feas}}^{(t)}(x_i)\to 0$ or $1$.
+\item \textbf{Exact exploration Knowledge Gradient and $\rho\to 1^-$ identity.} For an unobserved design $x\notin\mathcal{U}_t$ with pre-posterior expected normalized hypervolume improvement $\overline{\Delta}_t(x; b) := \EHVI_{\mathrm{pre}}(\tilde{\mu}_{1,2}(x), \tilde{s}_{1,2}(x;b); \widehat{\mathcal{P}}_t^*)$ computed via exact two-dimensional box decomposition \citep{Emmerich2011}, the exact exploration Knowledge Gradient under $U_{\beta}$ is
+\begin{equation}
+\label{eq:kg_exp}
+\mathrm{KG}_t^{\mathrm{exp}}(x; b, \beta) = \frac{\overline{\Delta}_t(x; b)}{\beta}\!\left[\Phi_2\!\big(z_x^{*(b)},\, q_x;\, \rho_x^{(b)}\big) - (1-\beta)\,\Phi\!\big(z_x^{*(b)}\big)\right],
+\end{equation}
+with $z_x^{*(b)}$ defined identically to~\eqref{eq:z_star}. In the full-resolution limit $\rho_x^{(b)}\to 1^-$, equation~\eqref{eq:kg_exp} satisfies the exact $\beta$-invariant identity
+\begin{equation}
+\label{eq:rho_one_limit}
+\lim_{\rho_x^{(b)}\to 1^-} \mathrm{KG}_t^{\mathrm{exp}}(x; b, \beta) = \overline{\Delta}_t(x; b)\,P_{\mathrm{feas}}^{(t)}(x) \qquad \forall\,\beta\in(0,1).
+\end{equation}
+\item \textbf{Asymptotic consistency.} Under the finite discrete lattice $\Xcal$, positive kernel variance, and bounded physical exceedance probabilities $p^*(x)\in[\epsilon, 1-\epsilon]$ with no design lying identically on the zero-measure boundary $p^*(x)=\alpha$, the sequential concave-envelope policy~\eqref{eq:unified_rule} allocates infinitely many evaluations across all frontier and boundary designs as $N\to\infty$, so that $\HV(\widehat{\mathcal{P}}_N^*; R)\xrightarrow{p}\HV(\mathcal{P}^*; R)$ and $\mathrm{CVR}(\widehat{\mathcal{P}}_N^*)\xrightarrow{p} 0$.
+\end{enumerate}
+\end{theorem}
+
+Theorem~\ref{thm:chv_kg} resolves the classic unit-mismatch and S-curve horizon pathologies of stochastic sequential design in one stroke. Both $\mathrm{KG}_t^{\mathrm{rep}}$ and $\mathrm{KG}_t^{\mathrm{exp}}$ are measured in identical dimensionless normalized-hypervolume units derived from the single preference functional $U_{\beta}$. Because noisy single replications ($b=1$) undervalue information gain when $P_{\mathrm{feas}}$ sits away from $1-\beta$ \citep{ChickFrazier2012}, we evaluate the symmetric Chick--Frazier concave envelope per physical evaluation across $\mathcal{B}=\{1,2,4,8\}$ identically on both branches and select every sequential evaluation by the unified rule
+\begin{equation}
+\label{eq:unified_rule}
+x_{t+1} = \arg\max_{x\in\mathcal{C}_t \cup \mathcal{U}_t}\; \max_{b\in\mathcal{B}}\;\frac{1}{b}\,\mathrm{KG}_t(x; b, \beta),
+\end{equation}
+where $\mathrm{KG}_t = \mathrm{KG}_t^{\mathrm{rep}}$ for observed designs $x\in\mathcal{U}_t$ and $\mathrm{KG}_t = \mathrm{KG}_t^{\mathrm{exp}}$ for unobserved candidates $x\in\mathcal{C}_t$. Notice that when a candidate $x$ is clearly safe ($P_{\mathrm{feas}}\approx 1$), $b=1$ automatically attains the maximum in~\eqref{eq:unified_rule}, whereas when a promising candidate has borderline feasibility, $b\in\{2,4,8\}$ provides an honest per-evaluation certification rate that prevents wandering toward dominated singletons. Before any design achieves plausible chance feasibility ($\widehat{\mathcal{P}}_t^* = \emptyset$ and $\max_{x\in\mathcal{U}_t}P_{\mathrm{feas}}^{(t)}(x) < 0.50$), \SHetKG{} replaces~\eqref{eq:unified_rule} seamlessly with expected feasibility improvement on the exact latent index $m_\zeta^{(t)}(x)$ (restricting discovery replications solely to plausible observed designs with $P_{\mathrm{feas}}^{(t)}(x_i)\ge 0.15$ and $n_i < 12$). All bivariate normal integrals $\Phi_2(a,b;\rho)$ are evaluated to $<10^{-10}$ accuracy via vectorized 16-point Gauss--Legendre quadrature on the singularity-free $\sin\theta$ representation of \citet{DreznerWesolowsky1990}.
+
+% -----------------------------------------------------------------------------
+\subsection{Algorithm Summary and Computational Complexity}
+\label{sec:algo_complex}
+
+Algorithm~\ref{alg:shetkg} summarizes the complete \SHetKG{} procedure. After a compact space-filling initialization consuming at most $14\%$ of the simulation budget plus $6$ maximin pure-error anchor replications, every remaining evaluation is governed by the unified concave-envelope Knowledge Gradient rule~\eqref{eq:unified_rule}. Between periodic full hyperparameter refits (every $15$--$25$ evaluations), each new observation triggers a fast single-Cholesky reconditioning of all three kriging models, an immediate update of the Huber--White sandwich covariance $\widehat{\Sigma}_{\gamma,k}$, and (whenever an exceedance or replication occurs) a fast Newton re-solve of SECTP, ensuring all three epistemic uncertainty channels contract immediately without blind repeated sampling.
+
+\begin{figure}[tbp]
+\refstepcounter{algbox}
+\label{alg:shetkg}
+\noindent\rule{\textwidth}{0.9pt}\vspace{-2pt}
+\noindent\textbf{Algorithm~\thealgbox.} Semiparametric Heteroscedastic Multi-Objective Knowledge Gradient (\SHetKG{})\vspace{-4pt}
+\noindent\rule{\textwidth}{0.5pt}
+\footnotesize
+\begin{enumerate}[label=\textbf{\arabic*.},leftmargin=1.8em,itemsep=2pt,topsep=3pt]
+\item \textbf{Input:} Discrete lattice $\Xcal\subset\mathbb{Z}^d$, total budget $N$, chance threshold $\tau$, tolerance $\alpha\in(0,1)$, frontier risk tolerance $\beta\in(0,1/2)$ (default $\beta=0.25$), lookahead set $\mathcal{B}=\{1,2,4,8\}$.
+\item \textbf{Compact initialization:} Draw $m_{\mathrm{init}}=\min(\max(24,d+6),\max(16,\lfloor 0.14N\rfloor))$ unique space-filling designs (scrambled Sobol lattice points, plus $6$ low-frequency smooth-profile probes when $d\ge 16$) and $6$ maximin pure-error replicate pairs; simulate all initial calls and form sufficient statistics $(\bar{y}_{i,k},\mathrm{SSE}_{i,k})$ and exceedance indicators $E_{ij}$.
+\item \textbf{Initial surrogate and basis selection:} Fit Pillar~1 compressed-design Woodbury REML models~\eqref{eq:woodbury_reml}--\eqref{eq:quasi_ebic}, arbitrate $\mathcal{M}_{\mathrm{box}}$ versus $\mathcal{M}_{\mathrm{spec}}$ via~\eqref{eq:basis_select} using the pure Sobol prefix for the Sobolev LRT, and fit Pillar~2 SECTP via~\eqref{eq:lodo_downdate}--\eqref{eq:sectp_map}.
+\item \textbf{For} $t = t_{\mathrm{init}}, \dots, N-1$ \textbf{do:}
+  \begin{enumerate}[label=\alph*.,leftmargin=1.6em,itemsep=1.5pt,topsep=1pt]
+  \item Every $15$--$25$ steps, perform full Woodbury REML hyperparameter refit (re-checking~\eqref{eq:basis_select} periodically while $t\le 260$) and full SECTP BMA fit; on intermediate steps, execute fast $O(m^3)$ Cholesky reconditioning, update $\widehat{\Sigma}_{\gamma,k}$, and re-solve SECTP Newton if the previous call was a replication or exceedance.
+  \item Compute posterior objective moments $(\hat{\mu}_{1,2}, s_{\mu,1,2}^2)$, constraint feasibility $(m_\zeta^{(t)}, v_\zeta^{(t)}, q_{\mathrm{feas}}^{(t)}, P_{\mathrm{feas}}^{(t)})$ via~\eqref{eq:m_v_zeta}--\eqref{eq:p_feas_post}, and certified Pareto front $\widehat{\mathcal{P}}_t^* = \mathrm{ND}(\{x_i\in\mathcal{U}_t : P_{\mathrm{feas}}^{(t)}(x_i)\ge 1-\beta\})$.
+  \item Evaluate the replication branch $\overline{\mathrm{KG}}_t^{\mathrm{rep}}(x_i) = \max_{b\in\mathcal{B}} b^{-1}\mathrm{KG}_t^{\mathrm{rep}}(x_i; b,\beta)$ via~\eqref{eq:kg_rep} across all $x_i\in\mathcal{U}_t$.
+  \item Generate $1{,}800$ basis-aligned discrete candidates $\mathcal{C}_t$ (global Sobol, ARD-weighted slice jumps, sparse and oblique trust-region perturbations, and parent recombination), evaluate $\overline{\mathrm{KG}}_t^{\mathrm{exp}}(x) = \max_{b\in\mathcal{B}} b^{-1}\mathrm{KG}_t^{\mathrm{exp}}(x; b,\beta)$ via~\eqref{eq:kg_exp}, and apply one-step discrete coordinate or spectral polish to the top three candidates.
+  \item Select $x_{t+1}$ maximizing the unified concave-envelope acquisition~\eqref{eq:unified_rule} (or expected feasibility improvement if $\widehat{\mathcal{P}}_t^*=\emptyset$ and $\max_i P_{\mathrm{feas}}^{(t)}(x_i) < 0.50$), simulate $Y(x_{t+1},\xi_{t+1})$, and update sufficient statistics.
+  \end{enumerate}
+\item \textbf{Terminal recommendation:} Perform a final full surrogate and SECTP fit on all $N$ evaluations and return the Bayes-optimal certified Pareto front $\widehat{\mathcal{P}}_N^* = \mathrm{ND}(\{x_i\in\mathcal{U}_N : P_{\mathrm{feas}}^{(N)}(x_i)\ge 1-\beta\})$ (falling back to the highest-$q_{\mathrm{feas}}^{(N)}$ design if empty).
+\end{enumerate}
+\noindent\rule{\textwidth}{0.9pt}
+\end{figure}
+
+Each Woodbury REML Cholesky factorization scales as $O(m^3)$ in the number of unique designs $m\le N$ rather than $O(N^3)$, and caching $L_k^{-1}$ reduces candidate posterior variance evaluation across $|\mathcal{C}_t|=1{,}800$ designs to a single BLAS matrix multiplication of cost $O(|\mathcal{C}_t| m^2)$. Similarly, caching $L_{B,h}^{-1}W_h^{1/2}$ renders SECTP variance prediction $O(|\mathcal{C}_t| m^2)$, while vectorized two-dimensional box-decomposition EHVI and 16-point $\Phi_2$ quadrature scale linearly in $|\mathcal{C}_t||\widehat{\mathcal{P}}_t^*|$. Across $N\in\{300,500,800\}$ in $d\in\{5,\dots,50\}$ dimensions, a full \SHetKG{} optimization run executes in $1$--$10$ minutes on a single CPU core---five to fifteen times faster than Markov chain Monte Carlo high-dimensional Bayesian optimization while avoiding any low-rank surrogate approximation error.

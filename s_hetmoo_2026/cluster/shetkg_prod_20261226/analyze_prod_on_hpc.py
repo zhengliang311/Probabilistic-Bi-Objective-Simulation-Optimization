@@ -99,57 +99,79 @@ def _load_records(manifest_path: Path, shards_dir: Path) -> Tuple[Dict[str, Dict
     return records, cert
 
 
+def _load_anchor_records(extra_shards_dir: Path, anchor_method: str) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    seen = set()
+    for p in sorted(extra_shards_dir.glob("shard_*.jsonl")):
+        for line in p.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            obj = json.loads(line)
+            if obj.get("method") == anchor_method:
+                k = obj["_item_key"]
+                if k not in seen:
+                    seen.add(k)
+                    out.append(obj)
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", required=True, type=str)
     parser.add_argument("--shards-dir", required=True, type=str)
     parser.add_argument("--out-dir", required=True, type=str)
     parser.add_argument("--anchor-method", default="SHetKG", type=str)
+    parser.add_argument("--anchor-shards-dir", default="", type=str)
+    parser.add_argument("--ops-ref-json", default="", type=str)
     args = parser.parse_args()
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     records, cert = _load_records(Path(args.manifest), Path(args.shards_dir))
+    anchor_extra: List[Dict[str, Any]] = []
+    if args.anchor_shards_dir:
+        anchor_extra = _load_anchor_records(Path(args.anchor_shards_dir), args.anchor_method)
 
     # 1. Build pooled verified-feasible empirical reference fronts for operational cases (for GD/IGD!)
     ops_ref_fronts: Dict[str, np.ndarray] = {}
     ops_ref_hv: Dict[str, float] = {}
     ops_hv_refs = {"ED-Staff-24": (1.0, 1.0), "Microgrid-BESS-24": (1.0, 1.0)}
-    for ops_name in ("ED-Staff-24", "Microgrid-BESS-24"):
-        pts = []
-        for r in records.values():
-            if r["problem"] != ops_name:
-                continue
-            f12 = np.asarray(r.get("oos_f12", []), dtype=float)
-            vp = np.asarray(r.get("oos_viol_probs", []), dtype=float)
-            if len(f12) == 0:
-                continue
-            feas = vp <= 0.05 + 1e-9
-            if np.any(feas):
-                pts.append(f12[feas])
-        if pts:
-            all_f = np.vstack(pts)
-            # Filter strictly inside operational HV reference box
-            if ops_name == "ED-Staff-24":
-                ref_pt = (1.0, 1.0)
-            else:
-                ref_pt = (1.0, 1.0)
-            # Infer exact HV ref box from problem definition lazily
-            from engineering_cases.ed_staffing_24 import EDStaffing24Problem
-            from engineering_cases.microgrid_bess_24 import MicrogridBESS24Problem
-            p_obj = EDStaffing24Problem() if ops_name == "ED-Staff-24" else MicrogridBESS24Problem()
-            ref_pt = tuple(float(x) for x in p_obj.hv_ref)
-            ops_hv_refs[ops_name] = ref_pt
-            in_box = (all_f[:, 0] < ref_pt[0]) & (all_f[:, 1] < ref_pt[1])
-            if np.any(in_box):
-                cand = all_f[in_box]
-                pf = cand[pareto_nondominated_mask(cand)]
-                pf = pf[np.argsort(pf[:, 0])]
-                ops_ref_fronts[ops_name] = pf
-                ops_ref_hv[ops_name] = float(compute_hv_2d(pf, ref_pt))
+    if args.ops_ref_json and Path(args.ops_ref_json).exists():
+        ext_ops = json.loads(Path(args.ops_ref_json).read_text(encoding="utf-8"))
+        for ops_name, blob in ext_ops.items():
+            ops_hv_refs[ops_name] = tuple(float(x) for x in blob["hv_ref"])
+            ops_ref_fronts[ops_name] = np.asarray(blob["pooled_ref_front"], dtype=float)
+            ops_ref_hv[ops_name] = float(blob["pooled_ref_hv"])
+    else:
+        for ops_name in ("ED-Staff-24", "Microgrid-BESS-24"):
+            pts = []
+            for r in list(records.values()) + anchor_extra:
+                if r["problem"] != ops_name:
+                    continue
+                f12 = np.asarray(r.get("oos_f12", []), dtype=float)
+                vp = np.asarray(r.get("oos_viol_probs", []), dtype=float)
+                if len(f12) == 0:
+                    continue
+                feas = vp <= 0.05 + 1e-9
+                if np.any(feas):
+                    pts.append(f12[feas])
+            if pts:
+                all_f = np.vstack(pts)
+                from engineering_cases.ed_staffing_24 import EDStaffing24Problem
+                from engineering_cases.microgrid_bess_24 import MicrogridBESS24Problem
+                p_obj = EDStaffing24Problem() if ops_name == "ED-Staff-24" else MicrogridBESS24Problem()
+                ref_pt = tuple(float(x) for x in p_obj.hv_ref)
+                ops_hv_refs[ops_name] = ref_pt
+                in_box = (all_f[:, 0] < ref_pt[0]) & (all_f[:, 1] < ref_pt[1])
+                if np.any(in_box):
+                    cand = all_f[in_box]
+                    pf = cand[pareto_nondominated_mask(cand)]
+                    pf = pf[np.argsort(pf[:, 0])]
+                    ops_ref_fronts[ops_name] = pf
+                    ops_ref_hv[ops_name] = float(compute_hv_2d(pf, ref_pt))
 
     # Attach exact empirical GD/IGD to operational records
-    for r in records.values():
+    for r in list(records.values()) + anchor_extra:
         prob = r["problem"]
         if prob in ops_ref_fronts:
             pf_ref = ops_ref_fronts[prob]
@@ -171,10 +193,17 @@ def main() -> None:
                 r["_ops_gd"] = None
                 r["_ops_igd"] = None
 
-    # 2. Group summary table
+    # 2. Group summary table (include anchor_extra for paired Wilcoxon if not already in manifest)
     groups: Dict[Tuple[str, int, str], List[Dict[str, Any]]] = defaultdict(list)
     for r in records.values():
         groups[(r["problem"], int(r["budget"]), r["method"])].append(r)
+    for r in anchor_extra:
+        key = (r["problem"], int(r["budget"]), r["method"])
+        if any(p == r["problem"] and b == int(r["budget"]) for (p, b, _) in groups) and key not in groups:
+            groups[key].append(r)
+        elif key in groups and r["_item_key"] not in {x["_item_key"] for x in groups[key]}:
+            if any(p == r["problem"] and b == int(r["budget"]) and m != r["method"] for (p, b, m) in groups):
+                groups[key].append(r)
 
     summary_rows: List[Dict[str, Any]] = []
     for (prob, budget, method), recs in sorted(groups.items()):
