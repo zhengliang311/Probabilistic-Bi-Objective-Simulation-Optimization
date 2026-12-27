@@ -1,4 +1,4 @@
-# Research Roadmap: Lean Finite-Horizon Heteroscedastic Multi-Objective Knowledge Gradient (`FH-HetKG` v7 — Adaptive Certification Stopping Against an Integer Opportunity-Cost Portfolio) for *Operations Research*
+# Research Roadmap: Lean Finite-Horizon Heteroscedastic Multi-Objective Knowledge Gradient (`FH-HetKG` v7.1 — Centered Analytic-Objective Adaptive Certification Stopping Against an Integer Opportunity-Cost Portfolio) for *Operations Research*
 
 ## 1. Verbatim Provenance & Ground-Truth Anchors
 
@@ -6,7 +6,7 @@
   - Remote URL: `https://github.com/zhengliang311/Probabilistic-Bi-Objective-Simulation-Optimization`
   - Local Path: `e:\从Dell移动到X1\科研同行\谭真\OR投稿`
   - Active Branch: `codex/shetmoo-stage3-20261124` (synced to `main`)
-  - Frozen Precursor Snapshots: `c682a03` (`OR-v14` `SHetKG`, 6,560-run results on `200..219`), `cb47fc5` (full local archive snapshot), `aeff15a` (`FH-HetKG` v3.0 dev pilot archive), `5a19d11` (`FH-HetKG` v4 build `4b15295` + 1,215/1,215 dev pilot archive), `d6aa563` (`FH-HetKG` v5 build `9303d08` + 1,215/1,215 dev pilot archive), `5865618` (`FH-HetKG` v6 build `87b067a` + 1,215/1,215 dev pilot archive).
+  - Frozen Precursor Snapshots: `c682a03` (`OR-v14` `SHetKG`, 6,560-run results on `200..219`), `cb47fc5` (full local archive snapshot), `aeff15a` (`FH-HetKG` v3.0 dev pilot archive), `5a19d11` (`FH-HetKG` v4 build `4b15295` + 1,215/1,215 dev pilot archive), `d6aa563` (`FH-HetKG` v5 build `9303d08` + 1,215/1,215 dev pilot archive), `5865618` (`FH-HetKG` v6 build `87b067a` + 1,215/1,215 dev pilot archive), `edd602c` (`FH-HetKG` v7 build `a93ea9c` + 360/360 Phase-1 identification archive).
 - **Original Conception & Genesis Docs**:
   - [workflow/ORIGIN_GENESIS.md](ORIGIN_GENESIS.md)
   - [reviews/codex_history_archive_20261227/DEEP_AUDIT_AND_LEAN_REDESIGN_PROPOSAL_20261227.md](../reviews/codex_history_archive_20261227/DEEP_AUDIT_AND_LEAN_REDESIGN_PROPOSAL_20261227.md)
@@ -14,6 +14,7 @@
   - [workflow/03_diagnosis/batch_005_v4_dev_pilot_100_104/04_triage_decision.md](03_diagnosis/batch_005_v4_dev_pilot_100_104/04_triage_decision.md)
   - [workflow/03_diagnosis/batch_007_v5_dev_pilot_100_104/04_triage_decision.md](03_diagnosis/batch_007_v5_dev_pilot_100_104/04_triage_decision.md)
   - [workflow/03_diagnosis/batch_009_v6_dev_pilot_100_104/04_triage_decision.md](03_diagnosis/batch_009_v6_dev_pilot_100_104/04_triage_decision.md)
+  - [workflow/03_diagnosis/batch_011_v7_ident_pilot_100_104/04_triage_decision.md](03_diagnosis/batch_011_v7_ident_pilot_100_104/04_triage_decision.md)
   - **Unpublished Precursor Exclusion Rule**: Tan's unpublished Word drafts (`Section1and2/3and4/5and6(20221021)-Tan.docx`) are strictly internal writing/style reference only; ZERO citations, comparators (`POSLS-KG`, `VEPM`, `Tan-GPR`), or experimental results from them may enter the final manuscript or Electronic Companion.
 - **Frozen Benchmarks, Operational Simulators & External Comparators (100% Untouched — ZERO Edits Permitted)**:
   - Synthetic 10-problem suite (`s_hetmoo_2026/benchmarks/synthetic_suite.py`): `Het-RZDT1` ($d=5$), `Het-RZDT2` ($d=5$, disconnected two-island feasible PF: 84 left / 2,104 right feasible $(u_0, u_2)$ pairs), `Het-RZDT5-Smooth` ($d=5$), `HD-Sparse-20`, `HD-Sparse-50`, `HD-Nonlin-20`, `HD-Spectral-30` (DCT-ordered), `HD-Spectral-30-Permuted` (anti-overfit permutation control), `HD-Skewed-20` (non-Gaussian right-skewed constraint), `Homo-Null-20` (homoscedastic null control).
@@ -26,52 +27,40 @@
     3. `SAASBO-cMOO` (Eriksson & Jankowiak 2021, *UAI* `arXiv:2103.00349`).
     4. `hetGP-cParEGO` (Binois, Gramacy & Ludkovski 2018, *JCGS* `arXiv:1611.05902`).
     5. `SK-MOO-MOCBA` (Ankenman, Nelson & Staum 2010, *Operations Research* `doi:10.1287/opre.1090.0754`; Lee et al. 2010, *IIE Trans.*).
-  - Protected Directories (14 total — ZERO modifications permitted): `benchmarks/`, `engineering_cases/`, `baselines/`, `phase0_tan_errata/`, `data/`, `s_hetmoo_v2/` (frozen parent `SHetKG`), `s_hetmoo_v3/`, `s_hetmoo_v4/`, `s_hetmoo_v5/`, `s_hetmoo_v6/`, `cluster/fh_hetkg_dev_20261227/`, `cluster/fh_hetkg_v4_dev_20261227/`, `cluster/fh_hetkg_v5_dev_20261227/`, `cluster/fh_hetkg_v6_dev_20261227/`.
+  - Protected Directories (16 total — ZERO modifications permitted): `benchmarks/`, `engineering_cases/`, `baselines/`, `phase0_tan_errata/`, `data/`, `s_hetmoo_v2/` (frozen parent `SHetKG`), `s_hetmoo_v3/`, `s_hetmoo_v4/`, `s_hetmoo_v5/`, `s_hetmoo_v6/`, `s_hetmoo_v7/`, `cluster/fh_hetkg_dev_20261227/`, `cluster/fh_hetkg_v4_dev_20261227/`, `cluster/fh_hetkg_v5_dev_20261227/`, `cluster/fh_hetkg_v6_dev_20261227/`, `cluster/fh_hetkg_v7_dev_20261227/`.
 - **Compute Infrastructure (Slurm-Lease Only!)**:
   - `scheduleurm` Slurm-lease CPU nodes: `slurm_node001` through `slurm_node006` (shared `/home/zhengliang01/scheduleurm_work/.slurm_leases` broker, task venv `/home/zhengliang01/shetmoo_venv/bin/python`).
   - **Hard Rule**: Dispatch ALL HPC compute tasks strictly to `slurm_node001..slurm_node006` via `scheduleurm` Slurm leases; NEVER use direct non-slurm `node001..007`; aggregate remotely and pull compact summaries only.
 
 ---
 
-## 2. Scientific Problem & Lean v7 Architecture (`s_hetmoo_v7/` — Adaptive Certification Stopping vs Two-Site Contingent Portfolio)
+## 2. Scientific Problem & Lean v7.1 Architecture (`s_hetmoo_v7_1/` — Centered Analytic-Objective Adaptive Certification Stopping + `FirstSign` Challenger)
 
 ### Core *Operations Research* Thesis
 Build ONE lean, mathematically exact finite-horizon probabilistic bi-objective simulation optimization framework centered on **the economic value of retaining the right to stop a verification experiment when forgone alternatives follow an integer capacity curve**:
 
-1. **Pillar 1 — Total-Signal Convex-Weight Kernel, Black-Box Deterministic-Objective Interpolation & Proven v6 Variance Field**:
-   - **Mean Kernel**: $K = A\bigl[(1-w) K_{5/2} + w \frac{XX^\top}{dc}\bigr]$ with $c = \mathbb{E}\|x\|^2/d$ on the fixed response-free Sobol lattice measure `proj_U`, weak prior $\log A \sim \mathcal{N}(0, 9)$, $w \in [0, 1]$, explicitly evaluating boundary models ($w=0$ pure Matérn, $w=1$ pure linear with QR linear factor) on the same objective with fixed pivot IDs and projected KKT convergence checks.
-   - **Black-Box Deterministic-Objective Mode**: On objective coordinates $k \in \{0, 1\}$ ONLY (never on constraint $k=2$), when replicate degrees of freedom $> 0$ AND all duplicate observations are exact ties ($\mathrm{SSE} = 0$), use noiseless exact interpolation at paid sites (`jitter = 1e-10`), zero variance GP, zero replication gain, while retaining full epistemic GP variance at unobserved sites; automatically revert and rebuild from raw sufficient statistics if any future duplicate produces a nonzero contrast.
-   - **Proven v6 Variance Field & Basis Lock**: Preserve v6's winning components verbatim — sparse $L_1$ linear trend + rank-24 residual orthogonalized on fixed response-free Sobol lattice `proj_U`, smooth link $T(h) = l + \mathrm{softplus}(h-l) - \mathrm{softplus}(h-u)$, marginal Gaussian variance factor `sd^2/(V[0,0,0]+sd^2)`, and tail-neutral first-visit extended basis lock $L = \min(\lfloor B/3 \rfloor, t_0 + 2 m_0)$ (which already passed `HD-Spectral-30` at `0.2357 / 0.2712` and `Homo-Null-20` at `0.98% / 0.36%, 0% CVR`).
-   - **Anchor Design**: Retain `farthest` and `opt_var` plus the response-free finite minimax compromise `minimax` minimizing $\max\{R(S)/\min_D R(D), A(S)/\min_D A(D)\}$ over the candidate sets.
+1. **Pillar 1 — Conditioned Convex-Weight Kernel, Black-Box Deterministic-Objective Interpolation & Proven v6 Variance Field**:
+   - **Mean Kernel**: $K = A\bigl[(1-w) K_{5/2} + w \frac{XX^\top}{dc}\bigr]$ with $c = \mathbb{E}\|x\|^2/d$ on the fixed response-free Sobol lattice measure `proj_U`, weak prior $\log A \sim \mathcal{N}(0, 9)$, $w \in [0, 1]$, retaining all $d$ ARD length scales at $w = 0$.
+   - **Conditioned Endpoint & Interior Mixture Solver**: Black-box noiseless equality detection on objectives $k \in \{0, 1\}$ (never on constraint $k=2$, auto-reverts on nonzero contrast); rank-revealing centered QR/SVD backward-error affine support check (marking nonlinear deterministic responses like ED's cyclic ramp cost as `out_of_support`, not optimizer failure); scalar profiled amplitude at linear endpoint; warm-started curvature-scaled interior mixture with exact inward face derivative $\partial_w L$, original `1e-3` projected KKT residual check, and separate counters (`unqualified_interior_count`, `selected_fit_nonconverged_count`, `fixed_fallback_count`, `linear_out_of_support_count`).
+   - **Proven v6 Variance Field, Basis Lock & Minimax Anchors**: Retain sparse $L_1$ trend + rank-24 Sobol-orthogonalized residual, smooth link $T(h)$, fixed-episode-start Gaussian cavity block information (`P1-A`), tail-neutral extended first-visit basis lock, and response-free `minimax` anchor design.
 
-2. **Pillar 2 — Exact Conditional Admission Integration (`P1-02`) & Continuous Normalized $\lambda$-Tilt Law (`P1-01`, `P1-05`)**:
-   - **Exact Admission Integration (`P1-02` Closed)**: Replace 5-node GH in `chance_log_and_event_probability`. For Gaussian ($\lambda = 0$), integrate the exact conditional Gaussian CDF of $h \mid \mu$ analytically over $\mu < \tau$ using the closed-form link boundary $h \le \log(B - e^L) - \log(1 - B e^{-U})$ where $B = ((\tau - \mu)/(-z_\alpha))^2$. For $\lambda > 0$, condition on $(\mu, a, \kappa)$ and solve the monotone boundary in $h$ (splitting at sign changes and verifying $< 10^{-6}$ precision around $1 - \beta = 0.75$).
-   - **Single Continuous Normalized $\lambda$-Tilt Predictive Law (`P1-01`, `P1-05` Closed)**:
-     $$p_\lambda = (1-\lambda)\Phi(z) + \lambda\Phi(g), \qquad f_\lambda(y) = f_N(y;\mu,\sigma^2)\frac{p_\lambda^e (1 - p_\lambda)^{1-e}}{\Phi(z)^e \Phi(-z)^{1-e}}, \quad e = \mathbf{1}\{y > \tau\}$$
-     - Maintain a live tilted shadow alongside independent Gaussian competitors so both endpoints are evaluated at the **common pre-observation latent state** for proper-score regression:
-       $$\lambda_t = \Pi_{[0,1]} \frac{\sum_{s<t, l} w_l \Delta_{sl}(I_{sl} - N_{sl})}{\sum_{s<t, l} w_l \Delta_{sl}^2}$$
-     - Refit the deployed law from exact compressed sufficient statistics $(n_i, \bar{y}_i, \mathrm{SSE}_i, E_i)$ at $\lambda_t$ (pure Gaussian with zero tilt parameters when $\lambda_t = 0$).
-     - Use location-integrated marginal score and Fisher information whose $\lambda = 0$ limit matches the marginal Gaussian score ($\mathbb{E}[u_h] = 0$) and exact $b$-draw block scale information $J_{hh}(b) = \frac{1}{2}T'(h)^2[b - 1 + (1 + bv/\sigma^2)^{-2}]$.
+2. **Pillar 2 — Exact Reciprocal Admission (`P1-E`), Canonical PSD Constraint Atoms & Hyperparameter-Free Proper-Score Moment-Shrinkage $\lambda$-Tilt Law**:
+   - **Reciprocal Analytic Admission (`P1-E` Closed)**: Retain exact closed-form Gaussian ($\lambda=0$) and full-tilt ($\lambda=1$) paths; for $0 < \lambda < 1$, choose unit-consistent analytic pivot between location $\mu$ and offset $a \mid (\mu, h, \kappa)$ (full correlations & rank 0..4 support), cross-checking orders 32/64/96 and opposite orientation whenever straddling `0.75` (flagging unresolved if persistent).
+   - **Canonical Symmetric PSD Constraint Atoms**: Factor $\Sigma_{WW} = U \Lambda U^\top$ via canonical symmetric PSD square root $R = U \Lambda_+^{1/2} U^\top$ and conditional loading $\ell = \Sigma_{\mu W} R^\dagger$ (100% invariant to all eigenvector sign flips and repeated-eigenspace rotations).
+   - **Hyperparameter-Free Proper-Score Moment Shrinkage**: Maintain live tilted shadow alongside separately fitted deployable Gaussian; accumulate $A = \text{num}$, $B = \text{den}$, $C = D_{\text{tail}} - 2A + B$, and exact $O(G)$ predictable Gaussian-null numerator variance $V = \sum_s d_s^\top[(\min(N_{sk}, N_{sl}))_{kl} - N_s N_s^\top] d_s$. Deploy $\lambda = \min(1, \gamma A / B)$ with $\gamma = (1 - V/A^2)_+$ ONLY when $A > 0, B > 0, A^2 > V$ AND $C + 2Ax - (B + R)x^2 > 0$ ($R = B(\gamma^{-1} - 1)$); otherwise deploy genuine Gaussian ($\lambda = 0$).
 
-3. **Pillar 3 — Common Frozen Finite Observation Experiment, Path A Adaptive Certification Stopping (Flagship) & Path B Two-Site Contingent Portfolio (Challenger)**:
-   - **Horizon Separation**: Per-job maximum $h = \min(8, \text{calls to next boundary})$, total opportunity-pricing capacity $H = \min(2h, \text{calls to next boundary})$ (so TWO full 8-draw verification jobs coexist in the outside price whenever budget permits; retain $H = h$ as matched `SingleH` control).
-   - **Common Frozen Finite Observation Experiment (`P0-01` Closed)**:
-     - For each job in the retained menu, construct a positive discrete latent posterior $(\theta_\ell, w_\ell)$ stratified cleanly at the feasibility boundary ($\sum w_\ell c_\ell = \pi$, preserving rare physical-entry tails in log domain).
-     - Freeze a $K = 3$ observation partition before sampling: bin 0 = exceedance ($y_3 > \tau$); bins 1–2 = safe half split at the pre-draw conditional median of prospective physical objective improvement (or safe constraint reading median when objectives are deterministic or improvement is degenerate).
-     - Recombining sufficient counts $n = (n_0, n_1, n_2)$ with $t = \sum n_k \le h$ give only $\binom{h+K}{K} = 165$ states (vs 9,841 ordered tree nodes), exact Bayesian updates $w_\ell(n) \propto w_\ell \prod_k a_{\ell k}^{n_k}$, $P_k(n) = \sum_\ell w_\ell(n) a_{\ell k}$, $\pi(n) = \sum_\ell w_\ell(n) c_\ell$, physical utility $L_j(n) = A_{-j}(\sum_\ell w_\ell(n) f_\ell) \frac{[\pi(n) - (1-\beta)]_+}{\beta}$, and consistent fixed-duration curves $G_j(b) = \mathbb{E}[L_j(n_b)] - L_{j0}$.
-     - Preserve strict physical reference `(1, 1)` everywhere (ZERO padded HV!) and fix `P2-01` singleton zero-baseline deletion log handling.
-   - **Path A (Recommended Flagship — `alloc_mode="stopping"`)**:
-     - Exact multiple-choice knapsack outside curves $F_{-j}(c)$ ($c = 0, \dots, H$) + exact finite stopping recursion:
-       $$S_j(n) = L_j(n) - L_{j0} + F_{-j}(H - t), \qquad V_j(n) = \max\left\{S_j(n),\ \sum_{k=1}^K P_k(n) V_j(n + e_k)\right\}$$
-       with mandatory stopping at $t = h$ and initial probe value $Q_j = \sum_k P_k(0) V_j(e_k)$.
-     - Provably weakly dominates static portfolios AND one-probe-then-commit policies on the same finite experiment tables, with computable sup-norm LP upper bound $\bar{V}_j(0) - V_j(0) \le \max_c(\bar{F}_{-j}(c) - F_{-j}(c))$!
-     - During execution, map each raw simulator vector $y$ into the frozen partition to advance $n \leftarrow n + e_k$ while updating the production GP filter & prequential scores on the complete raw $y$; stop when `stop_mask[n]` fires or $t = h$ or a forced filter rebuild invalidates the certificate, then replan cleanly.
-   - **Path B (Controlled Architectural Challenger — `alloc_mode="two_site"`)**:
-     - Pre-commit a probe set $P$ with $1 \le |P| \le 2$ distinct sites on the IDENTICAL finite experiment tables, observe one draw on each $i \in P$, then solve the exact residual incremental integer MCKP over $H - |P|$ with exact 1-fractional-job branchwise LP certificate:
-       $$Q(P) = \mathbb{E}\left[\max_{\substack{0 \le k_i \le h-1 \\ \sum k_i \le H - |P|}}\left\{\sum_{i \in P} g_{i,1+k_i}(Z_i) + F_{-P}\!\left(H - |P| - \sum_i k_i\right)\right\}\right]$$
-   - **Exact Theorem 2 Physical Two-Cover Terminal Reporting & Theorem 4 Full-Support Audits**: Retained verbatim (strict `(1, 1)` reference, returned-path Fréchet gap, shrinking empirical safeguard, growing shortlist $K_B = \max(48, \lceil\sqrt{B}\rceil)$, paid $O(\sqrt{B})$ audits).
+3. **Pillar 3 — Option 1B Analytic-Objective Stopping on Targeted 4-Bin Constraint Counts (Flagship), `FirstSign` (`1A-sign`) Challenger & Separate Opening Retention**:
+   - **Option 1B (Recommended Flagship — `alloc_mode="stopping"`, `horizon_mode="single_job"`)**:
+     - Analytic Gaussian objective posterior-mean displacement variance $s_k^2(t) = \frac{t v_k^2}{\nu_k + t v_k}$ ($s_k(t) = \sqrt{v_k}$ for $t \ge 1$ when $\nu_k = 0, v_k > 0$; $s_k(0) = 0$) and exact strip-integrated incremental physical area $\bar{A}_{-j}(t)$ (with exact paid-incumbent self-deletion by identity once and stable log-domain positive parts).
+     - `K_c = 4` constraint-only bins (`exceed`, `high_safe`, `mid_safe`, `deep_safe`; `495` recombining count states at `h = 8`) WITH mandatory **targeted admission re-split (`_posterior_edge`)** whenever no safe tercile count state crosses `1 - beta`.
+     - Exact terminal local reward $L_j(n) = \bar{A}_{-j}(|n|) [\pi_j(n) - (1-\beta)]_+ / \beta$ under the declared independent-objective working law (noting observed operational residual correlations and keeping conditional residual coupling as a contingency if operational shortfalls persist), plus stable paid-site martingale static gain $G_j(b) = (\bar{A}_b - \bar{A}_0) r(p_0) + \bar{A}_b \Delta r_b$.
+     - **Centered SingleH Integer Stopping (`P0` Closed)**: Default $H = h = \min(8, \text{calls to boundary})$. Define $\delta_j(t) = F_{-j}(H-t) - F_{-j}(H-t-1)$ and recurse $W_j(n) = \max\{L_j(n), \sum_k P_k(n) W_j(n+e_k) - \delta_j(t)\}$ with explicit stop on equality and explicit zero-reward subtree termination (both linear and centered log domain), plus separately centered LP certification reporting BOTH selected-job gap and global envelope gap $\max(\bar{F}_{\rm all}(H), \max_j \bar{Q}_j) - Q_{j^*}$.
+   - **Matched Challenger (`FirstSign` / `1A-sign`, Path B `TwoSite` Retired)**: Reveal ONLY the signs of both first-draw objective innovations via exact Owen's-$T$ conditional positive parts $B^\pm(u, t)$ (no rare-row fallback) on the identical 4-bin constraint counts and static curves `G`.
+   - **Separate Opening Retention + Fast Prescreen + Complete Omission Bound**: Rank unvisited openings by first-order Gaussian approximation at the fitted tilt center, protect top `h + 2` per duration (independent of `H`!) plus reserves, recompute exact full-model admission on every surviving opening before `build_tables`, and log the complete omission bound covering ALL pruned pool candidates (`JointScreen` retained as matched ablation).
+   - **Exact Calendar-Order Accounting Validator (`P1-D2` Closed)**: Record initial & audit coordinates and replay first visits in calendar order verifying exact ID-coordinate bijection, open flags, `n_unique_designs`, and `n_seq_rep`.
+   - **Exact Theorem 2 Physical Two-Cover Terminal Reporting & Theorem 4 Full-Support Audits**: Retained verbatim.
 
-### 2.5 Negative-Result Memory (Falsified in Rounds 2–9, Never Repeat)
+### 2.5 Negative-Result Memory (Falsified in Rounds 2–11, Never Repeat)
 1. Prefix-cutoff certification demand (`v3`).
 2. Global greedy $P_{\mathrm{feas}} \ge 1-\beta$ Pareto admission (`v3`).
 3. Isotropic log-normal variance screen penalty (`v3`).
@@ -91,6 +80,11 @@ Build ONE lean, mathematically exact finite-horizon probabilistic bi-objective s
 17. 5-node GH admission integration (`v6`, crosses `.75`: `0.767` vs `0.504`).
 18. Unconditional promotion of `OptAnchor` or `AlwaysTilt` or oracle combination of v6 arms (`v6`).
 19. Hard binary `D^{T-N} > 0` tail switch (`v6`, martingale noise flips off despite positive conditional drift).
+20. Path B `TwoSite` paired-probe contingent portfolio (`v7`, collapsed on `ED-Staff-24` `0.147/0.301` and `Microgrid B=800` `0.0046`; permanently retired).
+21. All-coordinate `noise > 0` guard and unconditional median `split > 0` objective binning (`v7`, blacked out noiseless-objective ED and `<50%` improvement openings).
+22. Uncentered Bellman propagation of full outside values $F_{-j}(H-t)$ (`v7`, P0 floating-cancellation false continuations on 56 zero-reward prefixes).
+23. Unregularized `clip(num/den, 0, 1)` tilt selector without null-variance shrinkage or deployable-Gaussian comparison (`v7`, false-positive `lambda = 0.60..1.00` on Gaussian benchmarks).
+24. Non-canonical eigenvector factor `U sqrt(Lambda)` in `constraint_atoms` (`v7`, arbitrary sign flips shifted `G(8)` by `0.015`).
 
 ---
 
@@ -109,9 +103,9 @@ Build ONE lean, mathematically exact finite-horizon probabilistic bi-objective s
 
 ---
 
-## 4. Target *Operations Research* Theory & Publication Plan (Updated for v7!)
-1. **Theorem 1 (Exact Compression Under Normalized $\lambda$-Tilt & Prefix-Locked RKHS Confidence Band)**: Exact $(n_i, \bar{y}_i, \mathrm{SSE}_i, E_i)$ sufficient-statistic likelihood at any fixed $\lambda \in [0, 1]$ (with exact deterministic-atom equality constraint and $\lambda = 0$ marginal Gaussian limit) + separate prefix-locked finite-feature self-normalized RKHS confidence band ($R = 1/2$, explicit misspecification bias $b$).
+## 4. Target *Operations Research* Theory & Publication Plan (Updated for v7.1!)
+1. **Theorem 1 (Exact Compression Under Normalized $\lambda$-Tilt & Prefix-Locked RKHS Confidence Band)**: Exact $(n_i, \bar{y}_i, \mathrm{SSE}_i, E_i)$ sufficient-statistic likelihood at any fixed $\lambda \in [0, 1]$ (with exact deterministic-atom equality constraint and $\lambda = 0$ marginal Gaussian limit, preserving raw ordered records for prequential selection) + separate prefix-locked finite-feature self-normalized RKHS confidence band ($R = 1/2$, explicit misspecification bias $b$; no coverage claim for adaptive empirical-Bayes posteriors).
 2. **Theorem 2 (Arbitrary-Dependence Strip-Coverage Utility Identity & Returned-Path Two-Cover Certificate)**: Exact expected-$U_\beta(S)$ identity + $O(K_{\rm front}^3)$ pair-state DP lower/upper bounds with valid returned-path Fréchet optimality gap $U^* - L_{\rm Fr}(\widehat{S})$ under strict physical `(1, 1)` reference.
-3. **Theorem 3 (Flagship OR Contribution — Adaptive Certification Stopping & Two-Site Contingent Portfolios Against Integer Opportunity-Cost Curves + Deferral Identity $V_{ER} - V_{RE} = D - I$)**: Exact sufficiency of recombining count states $n$ ($\binom{h+K}{K}$ states) on the frozen finite observation experiment; exact backward-induction optimality of Path A stopping weakly dominating static portfolios and one-probe-then-commit policies with computable sup-norm LP upper bound $\bar{V}_j(0) - V_j(0) \le \max_c(\bar{F}_{-j}(c) - F_{-j}(c))$; exact residual incremental MCKP and 1-fractional-job LP certificate for Path B paired probes; and matched-experiment deferral identity $V_{ER} - V_{RE} = D - I$ (explicitly delineating frozen-experiment optimality from raw-GP replanning rollout).
+3. **Theorem 3 (Flagship OR Contribution — Centered Analytic-Objective Adaptive Certification Stopping Against Integer Opportunity-Cost Curves + Deferral Identity $V_{ER} - V_{RE} = D - I$)**: Exact sufficiency of recombining 4-bin constraint count states $n$ ($\binom{h+4}{4} = 495$ states) on the frozen independent-objective working law with analytic Gaussian objective integration $\bar{A}_{-j}(t)$ (and matched `FirstSign` Owen's-$T$ filtration challenger); exact backward-induction optimality weakly dominating static portfolios and one-probe-then-commit policies over the declared filtration with computable sup-norm selected-job and global LP envelope bounds $\bar{Q}_j - Q_j \le \max_c(\bar{F}_{-j}(c) - F_{-j}(c))$; and matched-experiment deferral identity $V_{ER} - V_{RE} = D - I$ (explicitly delineating frozen-experiment optimality from raw-GP replanning rollout and product-law scope).
 4. **Theorem 4 (Almost-Sure Finite-Lattice Recovery & 6-Term Finite-Budget HV Loss Bound)**: Almost-sure Pareto recovery under paid $O(\sqrt{B})$ full-support audits, production shrinking empirical-neighborhood safeguard, and growing shortlist $K_B = \max(48, \lceil\sqrt{B}\rceil)$ + 6-term finite-budget HV loss decomposition (explicitly separating optimization gap from training-to-OOS distribution shift).
 5. **Manuscript & EC**: Upon `code_stage_complete` + blind `300..319` confirmation, hand off to `paper-writing-relay` anchored to *Operations Research* exemplars in `E:\从Dell移动到X1\OR-JOC文献`.
