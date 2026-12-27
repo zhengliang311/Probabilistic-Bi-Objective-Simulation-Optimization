@@ -249,15 +249,14 @@ def test_laplace_variance_unrep_refinement(monkeypatch):
 def test_laplace_variance_roundoff_requires_small_residuals(monkeypatch):
     from . import joint_hetgp as gp
 
-    def attempt(m, count, correction):
+    def attempt(m, count, correction, peak=3e-5):
         data = (np.full(m, 3.), np.full(m, 2 + .25*(1-1/m)), np.zeros(m), np.eye(m))
         start = np.zeros(m)
-        start[-count:] = 3e-5
+        start[-count:] = peak
         step = np.zeros(m)
 
         def stalled_polish(fun, v, **kwargs):
-            # Only a positive predicted gain with an unresolvable change
-            # demonstrates roundoff. Optimizer failure alone is insufficient.
+            # Stall primary Fisher scoring, then control the refinement steps.
             step[-1] = correction
             return SimpleNamespace(x=v, success=False)
 
@@ -266,12 +265,22 @@ def test_laplace_variance_roundoff_requires_small_residuals(monkeypatch):
         return gp.laplace_variance(np.ones((m, m)), 0., np.ones(1), data, start=start)
 
     assert attempt(200, 1, -1e-24).v[-1] == 3e-5
+    assert attempt(200, 1, 0.).v[-1] == 3e-5  # All damping shifts exhausted.
     with pytest.raises(ArithmeticError, match="REML Fisher scoring failed"):
-        attempt(200, 1, 0.)
+        attempt(200, 1, 0., peak=6e-5)
     with pytest.raises(ArithmeticError, match="REML Fisher scoring failed"):
         attempt(199, 1, -1e-24)
     with pytest.raises(ArithmeticError, match="REML Fisher scoring failed"):
         attempt(200, 10, -1e-24)  # RMS exceeds 5e-6.
+
+    # Both residuals decrease for all 80 steps, so only the roundoff test
+    # can admit the final point. The REML objective is about -366.
+    ulp = np.spacing(366.)
+    monkeypatch.setattr(gp, "_gain_bound", lambda *a: -100 * ulp)
+    assert attempt(200, 1, -1e-8).v[-1] == pytest.approx(3e-5 - 80e-8)
+    monkeypatch.setattr(gp, "_gain_bound", lambda *a: -201 * ulp)
+    with pytest.raises(ArithmeticError, match="REML Fisher scoring failed"):
+        attempt(200, 1, -1e-8)
 
 
 def test_laplace_variance_polish_checks_stationarity(monkeypatch):

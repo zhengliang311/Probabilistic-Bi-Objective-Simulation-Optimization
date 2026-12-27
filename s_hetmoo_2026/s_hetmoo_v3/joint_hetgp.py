@@ -191,8 +191,9 @@ def laplace_variance(K, eta0, psi, data, start=None, log_prior=0.):
                     if not sufficient and rate * slope < 1e-9:
                         # A root step can improve both scores even when the
                         # posterior change is indistinguishable from zero.
-                        ulp = np.spacing(max(1., abs(obj), abs(value)))
-                        if abs(new_obj - obj) <= ulp and abs(gain) <= ulp:
+                        # Cholesky logdet and quadratic forms accumulate roundoff across sites.
+                        floor_tol = max(1., len(K)) * np.spacing(max(1., abs(obj), abs(value)))
+                        if abs(new_obj - obj) <= floor_tol and abs(gain) <= floor_tol:
                             precision_floor = True
                         sufficient = (np.max(np.abs(residual)) < white and
                                       np.max(np.abs(L @ residual)) < field)
@@ -268,11 +269,15 @@ def laplace_variance(K, eta0, psi, data, start=None, log_prior=0.):
             v = stationary
             eta, ll, g, information, P, a, grad = evaluate(v)
         obj = ll - 0.5 * (v @ v)
-        for _ in range(20):
+        for _ in range(80):
             white, field = np.max(np.abs(grad)), np.max(np.abs(L @ grad))
             precision_floor = False
             accepted = refinement_step()
-            if accepted is None or best_residual < 1e-5:
+            if best_residual < 1e-5:
+                break
+            if accepted is None:
+                # Neither curvature produced a step at any damping shift.
+                precision_floor = precision_floor or white < 5e-5
                 break
             v, eta, obj, g, information, P, a = accepted
             grad = L.T @ g - v
@@ -282,9 +287,10 @@ def laplace_variance(K, eta0, psi, data, start=None, log_prior=0.):
             v = stationary
         eta, ll, g, information, _, _, grad = evaluate(v)
         white, field = np.max(np.abs(grad)), np.max(np.abs(L @ grad))
-        if not ((white < 1e-5 and field < 1e-4) or
-                (len(K) >= 200 and precision_floor and white < 5e-5 and
-                 np.sqrt(np.mean(grad**2)) < 5e-6 and field < 5e-4)):
+        rms = np.sqrt(np.mean(grad**2))
+        converged = white < 1e-5 and field < 1e-4
+        at_floor = len(K) >= 200 and precision_floor and white < 5e-5 and field < 5e-4
+        if not (rms < 5e-6 and (converged or at_floor)):
             raise ArithmeticError(f"REML Fisher scoring failed (gradient {white:g})")
     # g - L^{-T} v = L^{-T} grad can magnify a small whitened residual.
     alpha = solve_triangular(L, v, trans=1, lower=True, check_finite=False)
