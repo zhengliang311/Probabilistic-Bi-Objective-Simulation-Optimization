@@ -143,34 +143,25 @@ def laplace_variance(K, eta0, psi, data, start=None, log_prior=0.):
     eta = eta0 + L @ v
     ll, g, information, P, a = variance_likelihood(eta, *data)
     obj = ll - 0.5 * (v @ v)
-    for iteration in range(100):
-        grad = L.T @ g - v
-        if np.max(np.abs(grad)) < 1e-6:
-            alpha = solve_triangular(L, v, trans=1, lower=True, check_finite=False)
-            if np.max(np.abs(g - alpha)) < 1e-5 and np.max(np.abs(L @ grad)) < 1e-5:
-                L_M = _curvature_factor(L, information)
-                evidence = obj - np.log(L_M.diagonal()).sum() + log_prior
-                return VarianceGP(eta0, tau2, psi, eta, evidence, alpha, v, L, L_M, K, log_prior)
-        # Start with exact Fisher scoring, M (v_target - v) = L.T g - v.
-        # Accelerate slow fixed-point convergence with exact Newton corrections
-        # when the observed penalized curvature is positive definite.
-        factor = None
-        if iteration:
-            n, sse = data[:2]
-            lam = np.exp(eta) / n
-            t = lam * a
-            observed = P * t
-            observed *= t[:, None]
-            observed -= information
-            observed.flat[::len(n)+1] += sse * np.exp(-eta) - g
-            try:
-                factor = _curvature_factor(L, observed)
-            except np.linalg.LinAlgError:
-                pass
-        if factor is None:
-            factor = _curvature_factor(L, information)
+    stationary = None
+    best_residual = 1e-5
+
+    def remember_trial(x, residual):
+        # A line search can discard a more stationary point when the objective
+        # gain is lost to roundoff. Compare the two KKT norms in tolerance units.
+        nonlocal stationary, best_residual
+        white = np.max(np.abs(residual))
+        if white < best_residual:
+            field = np.max(np.abs(L @ residual))
+            if field < 10 * best_residual:
+                stationary = x.copy()
+                best_residual = max(white, field / 10)
+
+    def line_search(factor):
         step = cho_solve((factor, True), grad, check_finite=False)
         slope = grad @ step
+        if not slope > 0:
+            return None
         rate = 1.
         while rate > np.finfo(float).eps:
             trial = v + rate * step
@@ -183,12 +174,67 @@ def laplace_variance(K, eta0, psi, data, start=None, log_prior=0.):
                     gain = _gain_bound(eta, level-eta, *data[:2], P, a, Q, b,
                                        0.5 * ((trial-v) @ (trial+v)))
                 if gain > 0.1 * rate * slope:
-                    v, eta, obj, g, information, P, a = trial, level, new_obj, score, info, Q, b
-                    break
+                    return trial, level, new_obj, score, info, Q, b
+                if rate * slope < 1e-6:
+                    remember_trial(trial, L.T @ score - trial)
             rate *= 0.5
-        else:
+        return None
+
+    for iteration in range(100):
+        grad = L.T @ g - v
+        if np.max(np.abs(grad)) < 1e-6:
+            alpha = solve_triangular(L, v, trans=1, lower=True, check_finite=False)
+            if np.max(np.abs(g - alpha)) < 1e-5 and np.max(np.abs(L @ grad)) < 1e-5:
+                L_M = _curvature_factor(L, information)
+                evidence = obj - np.log(L_M.diagonal()).sum() + log_prior
+                return VarianceGP(eta0, tau2, psi, eta, evidence, alpha, v, L, L_M, K, log_prior)
+        # Start with exact Fisher scoring, M (v_target - v) = L.T g - v.
+        # Accelerate slow fixed-point convergence with exact Newton corrections
+        # when the observed penalized curvature is positive definite.
+        accepted = None
+        if iteration:
+            n, sse = data[:2]
+            lam = np.exp(eta) / n
+            t = lam * a
+            observed = P * t
+            observed *= t[:, None]
+            observed -= information
+            observed.flat[::len(n)+1] += sse * np.exp(-eta) - g
+            try:
+                factor = _curvature_factor(L, observed)
+            except np.linalg.LinAlgError:
+                pass
+            else:
+                accepted = line_search(factor)
+        if accepted is None:
+            accepted = line_search(_curvature_factor(L, information))
+        if accepted is None:
             break
-    raise ArithmeticError(f"REML Fisher scoring failed (gradient {np.max(np.abs(grad)):g})")
+        v, eta, obj, g, information, P, a = accepted
+
+    def negative_posterior(x):
+        value, score, *_ = variance_likelihood(eta0 + L @ x, *data)
+        residual = L.T @ score - x
+        remember_trial(x, residual)
+        return 0.5 * (x @ x) - value, -residual
+
+    remember_trial(v, L.T @ g - v)
+    opt = minimize(negative_posterior, v, jac=True, method="L-BFGS-B",
+                   options={"gtol": 1e-8, "ftol": 0., "maxls": 50})
+    # Recompute both residuals and the expected information at the chosen point.
+    v = opt.x if stationary is None else stationary
+    eta = eta0 + L @ v
+    ll, g, information, _, _ = variance_likelihood(eta, *data)
+    grad = L.T @ g - v
+    if not (np.max(np.abs(grad)) < 1e-5 and np.max(np.abs(L @ grad)) < 1e-4):
+        raise ArithmeticError(f"REML Fisher scoring failed (gradient {np.max(np.abs(grad)):g})")
+    # g - L^{-T} v = L^{-T} grad can magnify a small whitened residual.
+    alpha = solve_triangular(L, v, trans=1, lower=True, check_finite=False)
+    if np.max(np.abs(g - alpha)) >= 1e-5:
+        alpha = g
+    L_M = _curvature_factor(L, information)
+    evidence = ll - 0.5 * (v @ v) - np.log(L_M.diagonal()).sum() + log_prior
+    return VarianceGP(eta0, tau2, psi, eta, evidence, alpha, v, L, L_M, K, log_prior)
 
 
 def _variance_relevance(Z, g, W):

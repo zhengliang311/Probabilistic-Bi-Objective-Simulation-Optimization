@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -152,6 +153,83 @@ def test_joint_reml_mode_evidence_and_covariance():
         beta = np.linalg.solve(K, k)
         expected = v.tau2 - np.sum(beta*(k - post@beta), axis=0)
         np.testing.assert_allclose(m.predict_log_var(query)[1], expected, atol=1e-9)
+
+
+@pytest.mark.parametrize("polish", [False, True])
+def test_laplace_variance_stalled_newton(monkeypatch, polish):
+    from . import joint_hetgp as gp
+
+    m = 400
+    x = np.linspace(0., 1., m)[:, None]
+    psi = np.ones(1)
+    K = matern52(x, x, psi)
+    data = (np.full(m, 3.), 2*np.exp(.4*x[:, 0]-.2), np.zeros(m), np.eye(m))
+    solve = gp.cho_solve
+    gradients = []
+
+    def stalled_step(factor, grad, **kwargs):
+        gradients.append(grad)
+        step = solve(factor, grad, **kwargs)
+        # Keep the first Fisher step. Overshoot even at the last backtrack
+        # on Newton and, in the polish case, on its Fisher retry.
+        if len(gradients) == 2 or (polish and len(gradients) == 3):
+            return 1e32 * step
+        return step
+
+    monkeypatch.setattr(gp, "cho_solve", stalled_step)
+    with patch.object(gp, "minimize", wraps=gp.minimize) as minimize:
+        mode = gp.laplace_variance(K, 0., psi, data, log_prior=-.5)
+    np.testing.assert_array_equal(gradients[1], gradients[2])
+    assert minimize.call_count == int(polish)
+    if polish:
+        assert minimize.call_args.kwargs["method"] == "L-BFGS-B"
+
+    L, M = mode.L_eta, mode.L_M
+    assert np.linalg.cond(L) > 1e5
+    ll, g, W, *_ = variance_likelihood(mode.eta, *data)
+    grad = L.T @ g - mode.v
+    assert np.max(abs(grad)) < 1e-5
+    assert np.max(abs(L @ grad)) < 1e-4
+    curvature = np.eye(m) + L.T @ W @ L
+    np.testing.assert_allclose(M, np.linalg.cholesky(curvature), rtol=0, atol=1e-9)
+    assert np.isfinite(mode.evidence)
+    evidence = ll - .5*(mode.v @ mode.v) - .5*np.linalg.slogdet(curvature)[1] - .5
+    assert abs(mode.evidence - evidence) < 1e-9
+
+
+def test_laplace_variance_polish_checks_stationarity(monkeypatch):
+    from . import joint_hetgp as gp
+
+    # At eta=0 the score vanishes. A small error in the last whitened
+    # coordinate is amplified by the nearly rank-one kernel's inverse factor.
+    m = 8
+    data = (np.full(m, 3.), np.full(m, 2 + .25*(1-1/m)), np.zeros(m), np.eye(m))
+    args = (np.ones((m, m)), 0., np.ones(1), data)
+    start = np.zeros(m)
+    start[-1] = 1e-4
+    # Simulate an unresolved gain even though the full Fisher trial is stationary.
+    monkeypatch.setattr(gp, "_gain_bound", lambda *a: -1.)
+    monkeypatch.setattr(gp, "minimize", lambda f, x, **kw: SimpleNamespace(x=x, success=False))
+    mode = gp.laplace_variance(*args, start=start)
+    g = variance_likelihood(mode.eta, *data)[1]
+    assert np.max(abs(mode.L_eta.T @ g - mode.v)) < 1e-6
+
+    def stalled_polish(f, x, **kwargs):
+        # The line search evaluates a more stationary trial, then discards it.
+        f(x/10)
+        f(x)
+        return SimpleNamespace(x=x, success=True)
+
+    monkeypatch.setattr(gp, "cho_solve", lambda *a, **kw: np.zeros(m))
+    monkeypatch.setattr(gp, "minimize", stalled_polish)
+    start[-1] = 5e-6
+    mode = gp.laplace_variance(*args, start=start)
+    np.testing.assert_array_equal(mode.v, start/10)
+    g = variance_likelihood(mode.eta, *data)[1]
+    assert np.max(abs(g - np.linalg.solve(mode.L_eta.T, mode.v))) > 1e-5
+    np.testing.assert_array_equal(mode.alpha, g)
+    with pytest.raises(ArithmeticError, match="REML Fisher scoring failed"):
+        gp.laplace_variance(*args, start=1e4*start)
 
 
 @pytest.mark.parametrize("d,gain,basis", [(7, 3., "box"), (8, 2., "box"), (8, 3., "spectral")])
