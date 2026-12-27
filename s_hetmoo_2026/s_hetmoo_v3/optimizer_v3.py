@@ -151,8 +151,10 @@ def _feasibility(problem, model, tail, U=None):
     return q, channels
 
 
-def _best_exploration(p, models, tail, U, front, capped, beta, best_rep):
+def _best_exploration(p, models, tail, U, front, remaining_horizon: int, beta, best_rep,
+                      horizon_mode="finite_horizon", max_b: int = 8):
     """Exact maximization using KG_exp <= EHVI at every horizon."""
+    b = 1 if horizon_mode == "myopic" else remaining_horizon
     mu, sig = _objectives(p, models, U)
     area = compute_ehvi_2d(mu[:, 0], sig[:, 0], mu[:, 1], sig[:, 1], front)
     order = np.argsort(-area)
@@ -161,7 +163,7 @@ def _best_exploration(p, models, tail, U, front, capped, beta, best_rep):
     while len(order) and area[order[0]] > 0 and area[order[0]] >= max(best_rep, score):
         idx = order[:block]
         q, ch = _feasibility(p, models[2], tail, U[idx])
-        rho = projected_rho(*ch, observed=False) if capped else None
+        rho = projected_rho(*ch, b=b, observed=False) if b <= max_b else None
         values = compute_kg_exp(area[idx], q, rho, beta)
         j = values.argmax()
         if values[j] > score:
@@ -180,7 +182,7 @@ def _best_exploration(p, models, tail, U, front, capped, beta, best_rep):
 
 
 def _allocation(cfg, remaining, f, q, channels, admitted):
-    """Return parent pool, one-step replication scores, and exploration regime."""
+    """Return parent pool, one-step replication scores and whether certification binds."""
     delta, hv_adm = compute_exclusive_and_marginal_hv(f, admitted)
     hv_scale = max(float(hv_adm), float(np.max(delta)) if len(delta) else 0.0, 1e-6)
     eps_cert = 1e-3 * hv_scale
@@ -205,7 +207,7 @@ def _allocation(cfg, remaining, f, q, channels, admitted):
     idx = active if binding else np.flatnonzero(delta > 0)
     rho = projected_rho(*(c[idx] for c in channels))
     rep[idx] = compute_kg_rep(delta[idx], q[idx], rho, cfg.beta_risk)
-    return parents, rep, binding or cfg.horizon_mode == "myopic"
+    return parents, rep, binding
 
 
 class FHHetKGOptimizer:
@@ -220,9 +222,9 @@ class FHHetKGOptimizer:
             warm[basis] = [
                 JointHetGP.fit(U, n, mean[:, k], sse[:, k], basis,
                                self.cfg.use_heteroscedastic, old[k]) for k in range(3)]
-        delta = sum(s.ell_reml - b.ell_reml for s, b in
+        delta = sum(s.joint_evidence - b.joint_evidence for s, b in
                     zip(warm.get("spectral", []), warm["box"]))
-        return warm["spectral" if delta > 2 else "box"], delta
+        return warm["spectral" if delta > 2.0 else "box"], delta
 
     @threadpool_limits.wrap(limits=1, user_api="blas")
     def run(self, seed):
@@ -285,14 +287,18 @@ class FHHetKGOptimizer:
                     break
                 trace.append(dict(evals=spent, n_unique=m, n_seq_rep=spent-len(initial)-m+len_init,
                                   n_admitted=len(admitted), recommended_x=recommended))
-            parents, rep, capped = _allocation(cfg, B-spent, f, q, channels, admitted)
+            remaining = B - spent
+            parents, rep, binding = _allocation(cfg, remaining, f, q, channels, admitted)
             best = rep.argmax()
-            if capped and cfg.horizon_mode == "fixed_stage":
-                choice = X[best if rep[best] > 0 else q.argmax()]
+            if binding and rep[best] > 0:
+                choice = X[best]
+                continue
+            if binding and cfg.horizon_mode == "fixed_stage":
+                choice = X[q.argmax()]
                 continue
             pool = _candidates(p, models, U, parents, index, cfg.n_candidates, rng)
             j, value = _best_exploration(p, models, tail, p.normalize(pool), f[admitted],
-                                         capped, cfg.beta_risk, rep[best])
+                                         remaining, cfg.beta_risk, rep[best], cfg.horizon_mode)
             choice = X[best] if rep[best] > value else pool[j]
 
         elapsed = perf_counter() - start

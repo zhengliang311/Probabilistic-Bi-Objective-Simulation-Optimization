@@ -16,7 +16,7 @@ from scipy.stats import rankdata
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from cluster.fh_hetkg_dev_20261227.build_dev_pilot import (
-    CELLS, CORE_METHODS, DEV_SEEDS, MANIFEST, OPS_PROBLEMS, REMOTE_RESULTS, build_items,
+    CELLS, CORE_METHODS, DEV_SEEDS, MANIFEST, OPS_PROBLEMS, REMOTE_RESULTS, _shard_lpt, build_items,
 )
 from engineering_cases.ed_staffing_24 import EDStaffing24Problem
 from engineering_cases.microgrid_bess_24 import MicrogridBESS24Problem
@@ -28,6 +28,38 @@ PARENT = "SHetKG"
 ABLATIONS = {f"{FH}-{name}" for name in ("Hom", "Gauss", "Unrep", "FixedStage", "NoBasis")}
 EXTERNAL = [m for m in CORE_METHODS if m != PARENT and not m.startswith(FH)]
 METRICS = ("hv", "cvr", "u_beta")
+
+
+def _missing_done_receipts(items, shards):
+    """Require a matching terminal receipt for each contiguous panel task."""
+    plan = Path(__file__).with_name("dev_panel_93_tasks.jsonl")
+    # The remote source bundle includes the task builder but omits the task JSONL.
+    tasks = ([json.loads(line) for line in plan.read_text(encoding="utf-8").splitlines()]
+             if plan.exists() else _shard_lpt(items))
+    unexpected = set(shards.glob("shard_*.done.json"))
+    invalid = []
+    cursor = 0
+    for task in tasks:
+        args = task["cmd"].split()
+        start = int(args[args.index("--start") + 1])
+        end = int(args[args.index("--end") + 1])
+        tag = f"shard_{start:05d}_{end:05d}"
+        path = shards / f"{tag}.done.json"
+        unexpected.discard(path)
+        contiguous = start == cursor and start < end <= len(items)
+        cursor = end
+        try:
+            receipt = json.loads(path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            receipt = None
+        if (not contiguous or not isinstance(receipt, dict)
+                or receipt.get("shard", tag) != tag
+                or receipt.get("start") != start or receipt.get("end") != end
+                or receipt.get("completed") != end - start or receipt.get("total") != end - start):
+            invalid.append(path.name)
+    if cursor != len(items):
+        invalid.append(f"Panel ends at {cursor}, expected {len(items)}")
+    return invalid + sorted(path.name for path in unexpected)
 
 
 def _load_records(manifest, shards):
@@ -82,9 +114,10 @@ def _load_records(manifest, shards):
     for path in shards.glob("shard_*.failures.json"):
         issues["failure"].extend(row["item_key"] for row in json.loads(path.read_text(encoding="utf-8")))
     issues["missing"] = sorted(expected.keys() - seen)
+    issues["missing_done_receipts"] = _missing_done_receipts(panel["items"], shards)
     cert = dict(expected=len(expected), found=len(seen), valid=len(records), shards=len(paths),
                 dev_seeds=DEV_SEEDS, complete=not any(issues.values()))
-    for name in ("missing", "duplicate", "unexpected", "mismatch", "nan", "failure"):
+    for name in ("missing", "duplicate", "unexpected", "mismatch", "nan", "failure", "missing_done_receipts"):
         cert[name + "_count"] = len(issues[name])
         if issues[name]:
             cert[name + "_sample"] = issues[name][:5]
@@ -277,12 +310,14 @@ def main():
         cert["gates"], report = _gate_report(summary, comparisons)
     else:
         summary, comparisons = {}, {}
-        report = (f"# Development panel incomplete\n\n{cert['valid']} valid records out of "
-                  f"{cert['expected']}. G1 through G4 are blocked. See MERGE_CERT_dev.json.\n")
     out.mkdir(parents=True, exist_ok=True)
     _write_csv(out / "dev_summary.csv", summary)
     _write_csv(out / "dev_vs_fh_hetkg.csv", comparisons)
-    (out / "DEV_GATE_REPORT.md").write_text(report, encoding="utf-8")
+    report_path = out / "DEV_GATE_REPORT.md"
+    if cert["complete"]:
+        report_path.write_text(report, encoding="utf-8")
+    else:
+        report_path.unlink(missing_ok=True)
     data = json.dumps(cert, indent=2, allow_nan=False)
     (out / "MERGE_CERT_dev.json").write_text(data + "\n", encoding="utf-8")
     print(data)

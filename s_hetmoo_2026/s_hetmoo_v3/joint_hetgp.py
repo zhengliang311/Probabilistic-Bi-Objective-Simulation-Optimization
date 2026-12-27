@@ -6,7 +6,7 @@ import numpy as np
 from scipy.fft import dct
 from scipy.linalg import cholesky, cho_solve, solve_triangular
 from scipy.linalg.blas import dtrmm
-from scipy.linalg.lapack import dpotri, dtrtri
+from scipy.linalg.lapack import dpotri, dsygst, dtrtri
 from scipy.optimize import minimize, minimize_scalar
 from scipy.spatial.distance import cdist
 
@@ -44,6 +44,21 @@ def _likelihood(n, sse, eta, logdet, denom, quad):
     return -0.5 * (pe + logdet + np.log(denom) + quad)
 
 
+def _reml_precision(K, noise, ybar):
+    """Return the intercept-projected precision, Py and REML contractions."""
+    L = _factor(K, noise)
+    logdet = 2 * np.log(L.diagonal()).sum()
+    tri, _ = dpotri(L, lower=True, overwrite_c=True)
+    P = tri + tri.T
+    np.fill_diagonal(P, tri.diagonal())
+    h = P.sum(axis=0)
+    denom = h.sum()
+    y = ybar - (h @ ybar) / denom
+    a = P @ y
+    P -= np.outer(h / denom, h)
+    return P, a, logdet, denom, y @ a
+
+
 def reml_value_gradient(theta, Z, n, ybar, sse, eta, jitter=0.):
     """Return REML and derivatives in log kernel parameters and site log variances.
 
@@ -59,17 +74,8 @@ def reml_value_gradient(theta, Z, n, ybar, sse, eta, jitter=0.):
     radial = (1 + r + r*r/3) * e
     linear = (sl / X.shape[1]) * (X @ X.T)
     lam = np.exp(eta) / n
-    L = _factor(radial + linear, lam + jitter)
-    logdet = 2 * np.log(L.diagonal()).sum()
-    tri, _ = dpotri(L, lower=True, overwrite_c=True)
-    P = tri + tri.T
-    np.fill_diagonal(P, tri.diagonal())
-    h = P.sum(axis=0)
-    denom = h.sum()
-    y = ybar - (h @ ybar) / denom
-    a = P @ y
-    ell = _likelihood(n, sse, eta, logdet, denom, y @ a)
-    P -= np.outer(h / denom, h)
+    P, a, logdet, denom, quad = _reml_precision(radial + linear, lam + jitter, ybar)
+    ell = _likelihood(n, sse, eta, logdet, denom, quad)
     D = 0.5 * (np.outer(a, a) - P)
     g_eta = D.diagonal() * lam + 0.5 * (sse * np.exp(-eta) - n + 1)
     g_sf = np.einsum("ij,ij", D, radial)
@@ -80,16 +86,31 @@ def reml_value_gradient(theta, Z, n, ybar, sse, eta, jitter=0.):
     return ell, np.r_[g_sf, g_sl, g_phi], g_eta
 
 
-def variance_likelihood(eta, n, sse, residual, v_mean):
-    """Coupled pure-error and frozen LOO likelihood, score and Fisher diagonal."""
-    noise = np.exp(eta) / n
-    v = noise + v_mean
-    gamma = noise / v
-    pe = sse * np.exp(-eta)
-    ratio = residual**2 / v
-    ll = -0.5 * np.sum((n - 1)*eta + pe + np.log(v) + ratio)
-    g = 0.5 * (pe - (n - 1) + gamma * (ratio - 1))
-    return ll, g, 0.5 * (n - 1 + gamma**2)
+def variance_likelihood(eta, n, sse, ybar, K_mean, jitter=0.):
+    """Exact compressed REML, score and expected information at fixed mean kernel."""
+    lam = np.exp(eta) / n
+    P, a, logdet, denom, quad = _reml_precision(K_mean, lam + jitter, ybar)
+    ll = _likelihood(n, sse, eta, logdet, denom, quad)
+    g = 0.5 * (sse * np.exp(-eta) - (n - 1) + lam * (a*a - P.diagonal()))
+    information = np.square(P)
+    information *= lam
+    information *= (0.5 * lam)[:, None]
+    information.flat[::len(n)+1] += 0.5 * (n - 1)
+    return ll, g, information, P, a
+
+
+def _gain_bound(eta, change, n, sse, P, a, Q, b, penalty_change):
+    """Lower bound the REML gain without subtracting nearly equal log likelihoods.
+
+    For a diagonal change D, the exact decrease in the quadratic is a' D b.
+    For each eigenvalue t of sqrt(P) D sqrt(P), 1+t >= exp(min(0, min(change)))
+    and t-log(1+t) >= min(1,1+t) t^2 / (2(1+t)). The sum of t^2/(1+t)
+    is tr((P-Q) D), where Q is the new projected precision.
+    """
+    d = np.exp(eta) / n * np.expm1(change)
+    correction = 0.5 * np.exp(min(0., change.min())) * (P.diagonal() - Q.diagonal())
+    pure = (n - 1) @ change + (sse * np.exp(-eta)) @ np.expm1(-change)
+    return 0.5 * (d @ (a*b - P.diagonal() + correction) - pure) - penalty_change
 
 
 @dataclass
@@ -100,49 +121,74 @@ class VarianceGP:
     eta: np.ndarray
     evidence: float
     alpha: np.ndarray | None = None
-    sqrt_w: np.ndarray | None = None
-    L: np.ndarray | None = None
+    v: np.ndarray | None = None
+    L_eta: np.ndarray | None = None
+    L_M: np.ndarray | None = None
     K: np.ndarray | None = None
+    log_prior: float = 0.
 
 
-def _fisher_factor(K, w):
-    B = K * w
-    B *= w[:, None]
-    B.flat[::len(K) + 1] += 1
-    return cholesky(B.T, lower=True, overwrite_a=True, check_finite=False)
+def _curvature_factor(L_eta, information):
+    """Factor I + L_eta.T @ information @ L_eta using its lower triangle."""
+    M, _ = dsygst(information.T, L_eta, itype=2, lower=True, overwrite_a=True)
+    M.flat[::len(M)+1] += 1
+    return cholesky(M, lower=True, overwrite_a=True, check_finite=False)
 
 
-def laplace_variance(K, eta0, psi, data, start=None):
-    """Damped Fisher scoring in dual coordinates, including singular GP priors."""
-    a = np.zeros(len(K)) if start is None else start.copy()
-    u = K @ a
-    ll, g, W = variance_likelihood(eta0 + u, *data)
-    for _ in range(10):
-        w = np.sqrt(W)
-        L = _fisher_factor(K, w)
-        b = g + W * u
-        step = b - w * cho_solve((L, True), w * (K @ b), check_finite=False) - a
-        du = K @ step
-        if np.max(np.abs(du)) < 1e-9:
-            break
-        prev = ll - 0.5 * (u @ a)
+def laplace_variance(K, eta0, psi, data, start=None, log_prior=0.):
+    """Damped Fisher scoring with Newton acceleration and expected REML curvature."""
+    tau2 = K[0, 0]
+    L = _factor(K, 1e-10 * tau2)
+    v = np.zeros(len(K)) if start is None else start
+    eta = eta0 + L @ v
+    ll, g, information, P, a = variance_likelihood(eta, *data)
+    obj = ll - 0.5 * (v @ v)
+    for iteration in range(100):
+        grad = L.T @ g - v
+        if np.max(np.abs(grad)) < 1e-6:
+            alpha = solve_triangular(L, v, trans=1, lower=True, check_finite=False)
+            if np.max(np.abs(g - alpha)) < 1e-5 and np.max(np.abs(L @ grad)) < 1e-5:
+                L_M = _curvature_factor(L, information)
+                evidence = obj - np.log(L_M.diagonal()).sum() + log_prior
+                return VarianceGP(eta0, tau2, psi, eta, evidence, alpha, v, L, L_M, K, log_prior)
+        # Start with exact Fisher scoring, M (v_target - v) = L.T g - v.
+        # Accelerate slow fixed-point convergence with exact Newton corrections
+        # when the observed penalized curvature is positive definite.
+        factor = None
+        if iteration:
+            n, sse = data[:2]
+            lam = np.exp(eta) / n
+            t = lam * a
+            observed = P * t
+            observed *= t[:, None]
+            observed -= information
+            observed.flat[::len(n)+1] += sse * np.exp(-eta) - g
+            try:
+                factor = _curvature_factor(L, observed)
+            except np.linalg.LinAlgError:
+                pass
+        if factor is None:
+            factor = _curvature_factor(L, information)
+        step = cho_solve((factor, True), grad, check_finite=False)
+        slope = grad @ step
         rate = 1.
         while rate > np.finfo(float).eps:
-            v, h = u + rate * du, a + rate * step
-            if np.max(np.abs(eta0 + v)) >= np.log(np.finfo(float).max):
-                rate *= 0.5
-                continue
-            val, grad, weight = variance_likelihood(eta0 + v, *data)
-            if val - 0.5 * (v @ h) >= prev:
-                u, a, ll, g, W = v, h, val, grad, weight
-                break
+            trial = v + rate * step
+            level = eta0 + L @ trial
+            if np.max(np.abs(level)) < 700:
+                value, score, info, Q, b = variance_likelihood(level, *data)
+                new_obj = value - 0.5 * (trial @ trial)
+                gain = new_obj - obj
+                if rate * slope < 1e-6:
+                    gain = _gain_bound(eta, level-eta, *data[:2], P, a, Q, b,
+                                       0.5 * ((trial-v) @ (trial+v)))
+                if gain > 0.1 * rate * slope:
+                    v, eta, obj, g, information, P, a = trial, level, new_obj, score, info, Q, b
+                    break
             rate *= 0.5
-        if np.max(np.abs(rate * du)) < 1e-9:
+        else:
             break
-    w = np.sqrt(W)
-    L = _fisher_factor(K, w)
-    evidence = ll - 0.5 * (u @ a) - np.log(L.diagonal()).sum()
-    return VarianceGP(eta0, K[0, 0], psi, eta0 + u, evidence, a, w, L, K)
+    raise ArithmeticError(f"REML Fisher scoring failed (gradient {np.max(np.abs(grad)):g})")
 
 
 def _variance_relevance(Z, g, W):
@@ -159,17 +205,28 @@ def _variance_relevance(Z, g, W):
 
 
 def _fit_variance(Z, data, hetero, floor):
-    n, sse, r, vm = data
-    lo = np.log(floor)
-    hi = np.log(max(floor, np.max(n * r**2), np.max(sse / np.maximum(n - 1, 1))))
-    null = minimize_scalar(lambda e: -variance_likelihood(e, *data)[0],
-                           bounds=(lo, hi), method="bounded", options={"xatol": 1e-9})
+    n, sse, ybar, K_mean, jitter = data
+    # Profile the homogeneous noise without constructing the full precision.
+    rhs = np.column_stack((np.ones(len(n)), ybar - ybar.mean()))
+
+    def neg_reml(level):
+        L = _factor(K_mean, np.exp(level) / n + jitter)
+        h, y = solve_triangular(L, rhs, lower=True, check_finite=False).T
+        denom = h @ h
+        y = y - h * ((h @ y) / denom)
+        return -_likelihood(n, sse, np.full(len(n), level),
+                            2 * np.log(L.diagonal()).sum(), denom, y @ y)
+
+    total = sse.sum() + n @ (ybar - np.average(ybar, weights=n))**2
+    lo, hi = np.log(floor), np.log(max(floor, total))
+    null = minimize_scalar(neg_reml, bounds=(lo, hi), method="bounded", options={"xatol": 1e-9})
     eta0 = null.x
-    ll, g, W = variance_likelihood(eta0, *data)
-    best = VarianceGP(eta0, 0., np.zeros(Z.shape[1]), np.full(len(Z), eta0), ll)
+    eta = np.full(len(Z), eta0)
+    ll, g, W, _, _ = variance_likelihood(eta, *data)
+    best = VarianceGP(eta0, 0., np.zeros(Z.shape[1]), eta, ll)
     if not hetero or hi == lo:
         return best
-    psi = _variance_relevance(Z, g, W)
+    psi = _variance_relevance(Z, g, W.diagonal())
     K = matern52(Z, Z, psi)
     # Discrete empirical Bayes on log amplitude. The null and the entire
     # alternative have equal prior mass. The grid spans half to two log units.
@@ -178,11 +235,14 @@ def _fit_variance(Z, data, hetero, floor):
     # A weak log-normal prior around the isotropic inverse range makes
     # evidence pay for data-dependent spatial concentration of the screen.
     spread = np.log(psi[psi > 0] / np.sqrt(6/Z.shape[1]))
-    score = ll + 0.5 * np.sum((spread / 2)**2)
+    screen = 0.5 * np.sum((spread / 2)**2)
+    start = None
     for amp, lp in zip(amplitudes, np.log(prior / prior.sum())):
-        model = laplace_variance(amp*K, eta0, psi, data)
-        if model.evidence + lp > score:
-            best, score = model, model.evidence + lp
+        model = laplace_variance(amp*K, eta0, psi, data, start, lp - screen)
+        # Doubling the Cholesky scale preserves the previous field at half v.
+        start = model.v / 2
+        if model.evidence > best.evidence:
+            best = model
     return best
 
 
@@ -205,6 +265,7 @@ class JointHetGP:
     h: np.ndarray
     denom: float
     ell_reml: float
+    joint_evidence: float
     K: np.ndarray
 
     @property
@@ -246,20 +307,16 @@ class JointHetGP:
         opt = minimize(objective, np.r_[theta, 0.], jac=True, method="L-BFGS-B",
                        bounds=bounds, options={"maxiter": 35 if previous is None else 12})
         theta = opt.x[:-1]
-        eta = eta + opt.x[-1]
         center = Z.mean(0)
-        init = VarianceGP(eta.mean(), 0., np.zeros(d), eta, 0.)
-        first = _condition(basis, Z, n, ybar, sse, theta, center, init, jitter)
-        data = first._loo_data(sse)
-        if not sse.any() and (df or np.max(np.abs(data[2])) < 1e-10):
+        K, _ = _kernel(Z, Z, theta, center)
+        if not sse.any() and (df or np.ptp(ybar) < 1e-10):
             # With exact replicate agreement the pure-error optimum is at
             # zero, even when the unknown deterministic mean has LOO error.
             level = np.log(1e-8)
-            var = VarianceGP(level, 0., np.zeros(d), np.full(len(n), level),
-                             variance_likelihood(level, *data)[0])
+            var = VarianceGP(level, 0., np.zeros(d), np.full(len(n), level), 0.)
         else:
-            var = _fit_variance(Z, data, use_heteroscedastic, floor)
-        return _condition(basis, Z, n, ybar, sse, theta, center, var, jitter, K=first.K)
+            var = _fit_variance(Z, (n, sse, ybar, K, jitter), use_heteroscedastic, floor)
+        return _condition(basis, Z, n, ybar, sse, theta, center, var, jitter, K=K)
 
     def _extend_eta(self, Z):
         m = len(self.Z)
@@ -268,11 +325,6 @@ class JointHetGP:
                 return self.variance.eta
             return np.r_[self.variance.eta, self._log_var(Z[m:], False)[0]]
         return self._log_var(Z, False)[0]
-
-    def _loo_data(self, sse):
-        r = self.py / self.pdiag
-        vm = np.maximum(1/self.pdiag - np.exp(self.variance.eta)/self.n, 0.)
-        return self.n, sse, r, vm
 
     def predict_mean(self, U):
         Z = transform_basis(np.atleast_2d(U), self.basis)
@@ -290,20 +342,21 @@ class JointHetGP:
         eta = var.eta0 + k @ var.alpha
         if not uncertainty:
             return eta, None
-        k *= var.sqrt_w
-        v = solve_triangular(var.L, k.T, lower=True, check_finite=False, overwrite_b=True)
-        return eta, np.maximum(var.tau2 - np.einsum("ij,ij->j", v, v), 0.)
+        a = solve_triangular(var.L_eta, k.T, lower=True, check_finite=False, overwrite_b=True)
+        residual = var.tau2 - np.einsum("ij,ij->j", a, a)
+        b = solve_triangular(var.L_M, a, lower=True, check_finite=False, overwrite_b=True)
+        return eta, np.maximum(residual + np.einsum("ij,ij->j", b, b), 0.)
 
     def predict_log_var(self, U, uncertainty=True):
         return self._log_var(transform_basis(np.atleast_2d(U), self.basis), uncertainty)
 
     def train_log_variance_uncertainty(self):
-        """Use W^(1/2) V W^(1/2) = I - B^(-1) at the training sites."""
+        """Diagonal of L_eta M^(-1) L_eta.T at the training sites."""
         v = self.variance
         if v.tau2 == 0:
             return np.zeros(len(self.n))
-        inv, _ = dtrtri(v.L, lower=True)
-        return np.maximum(1 - np.einsum("ij,ij->j", inv, inv), 0.) / v.sqrt_w**2
+        b = solve_triangular(v.L_M, v.L_eta.T, lower=True, check_finite=False)
+        return np.einsum("ij,ij->j", b, b)
 
     def train_posteriors_and_lodo(self, y_flat=None):
         """Return site posteriors or delete one draw at a time at fixed noise.
@@ -363,26 +416,31 @@ def _condition(basis, Z, n, ybar, sse, theta, center, var, jitter, old=None, K=N
     pdiag = np.einsum("ij,ij->j", inv_l, inv_l) - h*h / denom
     logdet = -2 * np.log(inv_l.diagonal()).sum()
     ell = _likelihood(n, sse, var.eta, logdet, denom, (ybar-beta) @ py)
+    if var.tau2 == 0:
+        var.evidence = ell
     return JointHetGP(basis, Z, n, ybar, theta, center, var, jitter,
-                      inv_l, beta, py, pdiag, h, denom, ell, K)
+                      inv_l, beta, py, pdiag, h, denom, ell, var.evidence, K)
 
 
 def recondition(model, U, n, ybar, sse):
-    """One new LOO/Fisher coordinate pass with fixed kernel hyperparameters."""
+    """Update the joint mode at fixed kernel hyperparameters."""
     Z = transform_basis(U, model.basis)
     v = model.variance
     args = (model.basis, Z, n, ybar, sse, model.theta, model.center)
-    eta = model._extend_eta(Z)
-    init = VarianceGP(v.eta0, 0., v.psi, eta, 0.)
-    first = _condition(*args, init, model.jitter, model)
     if v.tau2 == 0:
-        return first
+        var = VarianceGP(v.eta0, 0., v.psi, np.full(len(n), v.eta0), 0.)
+        return _condition(*args, var, model.jitter, model)
     if np.array_equal(model.Z, Z[:-1]):
+        row, diag = _kernel(Z[-1:], model.Z, model.theta, model.center)
+        K_mean = _extend_kernel(model.K, np.r_[row[0], diag])
         K = _extend_kernel(v.K, v.tau2 * matern52(Z[-1:], Z, v.psi)[0])
+        start = np.append(v.v, 0.)
     elif np.array_equal(model.Z, Z):
-        K = v.K
+        K_mean, K, start = model.K, v.K, v.v
     else:
+        K_mean, _ = _kernel(Z, Z, model.theta, model.center)
         K = v.tau2 * matern52(Z, Z, v.psi)
-    start = np.pad(v.alpha, (0, len(n) - len(model.n))) if len(n) >= len(model.n) else None
-    var = laplace_variance(K, v.eta0, v.psi, first._loo_data(sse), start)
-    return _condition(*args, var, model.jitter, K=first.K)
+        start = None
+    data = (n, sse, ybar, K_mean, model.jitter)
+    var = laplace_variance(K, v.eta0, v.psi, data, start, v.log_prior)
+    return _condition(*args, var, model.jitter, K=K_mean)

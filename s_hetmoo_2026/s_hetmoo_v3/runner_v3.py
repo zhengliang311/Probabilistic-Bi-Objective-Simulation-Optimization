@@ -175,6 +175,10 @@ def run_single_experiment(prob_name: str, budget: int, method: str, seed: int,
         metrics = _oos_metrics(prob, sets, n_oos, OOS_OFFSETS[prob_name] + seed)
     else:
         metrics = _synthetic_metrics(prob, sets, predict)
+    if method in FH_HETKG_VARIANTS:
+        # A safest-design fallback has operational utility but no certified area.
+        for row, snapshot in zip(metrics, [extra, *trace]):
+            row["u_beta_certified"] = row["u_beta"] if snapshot["n_admitted"] else 0.0
     if trace:
         extra["trace"] = [dict(row, evals=int(s["evals"]), n_unique=int(s["n_unique"]),
                                n_seq_rep=int(s["n_seq_rep"])) for s, row in zip(trace, metrics[1:])]

@@ -1,7 +1,10 @@
 """Numerical identities, statistical controls and local development timings."""
 
+import json
+import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -80,18 +83,89 @@ def test_analytic_scores():
     numeric = _central(lambda z: reml(z)[0], p)
     assert np.max(np.abs(np.r_[gt, ge] - numeric)) < 1e-6
 
-    data = (n, sse, y, np.linspace(.1, 1., len(y)))
     K = matern52(x, x, np.ones(x.shape[1]))
-    _, g, W = variance_likelihood(eta, *data)
+    data = (n, sse, y, K)
+    _, g, W, *_ = variance_likelihood(eta, *data)
 
     def posterior(e):
         return variance_likelihood(e, *data)[0] - .5*e @ np.linalg.solve(K, e)
 
     assert np.max(np.abs(_central(posterior, eta) - g + np.linalg.solve(K, eta))) < 1e-6
-    assert np.all(W > 0)
-    _, g, W = variance_likelihood(eta, n, sse, y, np.full(len(y), 1e16))
+    assert np.linalg.eigvalsh(W).min() >= 0
+    _, g, W, *_ = variance_likelihood(eta, n, sse, y, 1e16*np.eye(len(y)))
     np.testing.assert_allclose(g, .5*(sse*np.exp(-eta) - (n-1)), atol=1e-14)
-    np.testing.assert_allclose(W, .5*(n-1), atol=1e-14)
+    np.testing.assert_allclose(W, .5*np.diag(n-1), atol=1e-14)
+
+
+def test_joint_reml_mode_evidence_and_covariance():
+    x = np.arange(8)/7
+    n, y, sse = np.full(8, 3.), np.sin(5*x), 2*np.exp(6*x-5)
+    U = x[:, None]
+    m = JointHetGP.fit(U, n.copy(), y, sse)
+    null = JointHetGP.fit(U, n, y, sse, use_heteroscedastic=False)
+    assert null.joint_evidence == null.ell_reml < m.joint_evidence
+    assert null.variance.eta0 == pytest.approx(m.variance.eta0)
+    assert abs(reml_value_gradient(null.theta, U, n, y, sse, null.variance.eta,
+                                   null.jitter)[2].sum()) < 1e-5
+
+    # Check the initial mode, an extra draw at an existing site and a new site.
+    for update in range(3):
+        if update == 1:
+            n[0] += 1
+        if update == 2:
+            U = np.vstack((U, [[.35]]))
+            n, y, sse = np.r_[n, 1.], np.r_[y, .9], np.r_[sse, 0.]
+        if update:
+            m = recondition(m, U, n.copy(), y, sse)
+        v = m.variance
+        assert v.tau2 > 0
+        K = v.tau2 * (matern52(U, U, v.psi) + 1e-10*np.eye(len(n)))
+        eta = v.eta
+
+        def objective(e):
+            P, ld = _precision(m.K + np.diag(np.exp(e)/n + m.jitter))
+            u = e - v.eta0
+            return -.5*(ld + y @ P @ y + (n-1) @ e + sse @ np.exp(-e)
+                        + np.log(n).sum() + u @ np.linalg.solve(K, u))
+
+        lam = np.exp(eta)/n
+        P, _ = _precision(m.K + np.diag(lam + m.jitter))
+        g = .5*(sse*np.exp(-eta) - (n-1) + lam*((P @ y)**2 - P.diagonal()))
+        assert np.max(abs(g - np.linalg.solve(K, eta - v.eta0))) < 1e-5
+        assert np.max(abs(np.linalg.cholesky(K).T @ g - v.v)) < 1e-6
+        assert np.max(abs(_central(objective, eta))) < 1e-5
+        for step in (.01, 1e-4):
+            for d in step*np.eye(len(n)):
+                assert max(objective(eta+d), objective(eta-d)) < objective(eta)
+
+        W = .5*(np.diag(n-1) + np.outer(lam, lam)*P**2)
+        amps = np.array([.25, 1., 4.])
+        prior = np.exp(-.5*(np.log(amps)/2)**2)
+        log_prior = np.log(prior[amps == v.tau2].item()/prior.sum())
+        spread = np.log(v.psi[v.psi > 0]/np.sqrt(6/U.shape[1]))
+        evidence = objective(eta) - .5*np.linalg.slogdet(np.eye(len(n))+K@W)[1]
+        assert m.joint_evidence == pytest.approx(evidence + log_prior - spread@spread/8, abs=1e-9)
+        post = np.linalg.inv(np.linalg.inv(K) + W)
+        np.testing.assert_allclose(m.train_log_variance_uncertainty(), post.diagonal(), atol=1e-9)
+        query = np.array([[.12], [.47], [.81]])
+        k = v.tau2*matern52(U, query, v.psi)
+        beta = np.linalg.solve(K, k)
+        expected = v.tau2 - np.sum(beta*(k - post@beta), axis=0)
+        np.testing.assert_allclose(m.predict_log_var(query)[1], expected, atol=1e-9)
+
+
+@pytest.mark.parametrize("d,gain,basis", [(7, 3., "box"), (8, 2., "box"), (8, 3., "spectral")])
+def test_basis_competition(monkeypatch, d, gain, basis):
+    def fit(U, n, y, sse, name, *args):
+        # The raw REML likelihood prefers the opposite basis.
+        return SimpleNamespace(basis=name, ell_reml=10.*(name != basis),
+                               joint_evidence=gain*y[0] if name == "spectral" else 0.)
+
+    monkeypatch.setattr(JointHetGP, "fit", staticmethod(fit))
+    mean = np.array([[.25, .25, .5]])
+    models, delta = FHHetKGOptimizer(None)._refit(np.zeros((1, d)), None, mean, mean, {})
+    assert delta == (gain if d >= 8 else 0.)
+    assert models[0].basis == basis
 
 
 def test_null_and_disjoint_nonlinear_variance():
@@ -204,15 +278,60 @@ def test_horizon_deferral():
     admitted, _ = select_bayes_optimal_frontier(f, ndtr(q))
     cfg = FHHetKGConfig(total_budget=100)
     for H in (demand+1, demand):
-        _, rep, capped = _allocation(cfg, H, f, q, ch, admitted)
-        exp = compute_kg_exp(.04, 0., .1 if capped else None)
-        assert capped == (H == demand)
-        assert (rep[0] > exp) == capped
+        _, rep, binding = _allocation(cfg, H, f, q, ch, admitted)
+        assert binding == (H == demand)
         np.testing.assert_allclose(rep, compute_kg_rep(.04, q, projected_rho(*ch)))
     # An uncertified dominator must not hide an admitted design.
     idx, _ = select_bayes_optimal_frontier([[.1, .1], [.4, .4]], [.74, .75])
     np.testing.assert_array_equal(idx, [1])
     assert realized_utility(f, [False]) == pytest.approx(-3*.04)
+
+
+@pytest.mark.parametrize("h, demand, choice", [(1, 0, 3), (2, 8, 1)])
+def test_horizon_action(monkeypatch, h, demand, choice):
+    from . import optimizer_v3
+
+    cfg = FHHetKGConfig(total_budget=32, use_tail_gp=False)
+    q = np.array([-9., 9. if h == 1 else ndtri(.75)])
+    ch = tuple(np.full(2, v) for v in (.25, .25, 1., 0., 0., 0., 0.))
+    assert compute_certification_demand(.04, q[1:], *(c[1:] for c in ch), budget=32) == demand
+    f = np.full((2, 2), .8)
+    _, rep, binding = _allocation(cfg, h, f, q, ch, np.array([1]))
+    assert binding == (h == 2)
+    new_q = np.array([0., .8]) if h == 1 else np.array([2., .8])
+    exp = compute_kg_exp([.04, .01], new_q, .1)
+    if h == 1:
+        assert exp[1] > exp[0] and compute_kg_exp([.04, .01], new_q).argmax() == 0
+    else:
+        assert rep[1] == pytest.approx(.009366, abs=5e-7)
+        assert exp[0] == pytest.approx(.036360, abs=5e-7) and exp[0] > rep[1]
+
+    def objectives(p, models, U=None):
+        if U is None:
+            return f
+        return np.array([[.6, .8], [.75, .8]]), np.zeros((2, 2))
+
+    def feasibility(p, model, tail, U=None):
+        if U is None:
+            return q, ch
+        v = 1/(99*h)  # rho_h = 0.1
+        return new_q[U[:, 0]-2], tuple(np.full(len(U), c) for c in (v, v, 1., 0., 0., 0., 0.))
+
+    drawn = []
+
+    def simulate(x, rng):
+        drawn.append(x[0])
+        return np.zeros(3)
+
+    opt = FHHetKGOptimizer(SimpleNamespace(dim=1, normalize=lambda x: x, simulate=simulate), cfg)
+    monkeypatch.setattr(optimizer_v3, "_initial", lambda *a: (np.arange(32-h) % 2)[:, None])
+    monkeypatch.setattr(opt, "_refit", lambda *a: ([SimpleNamespace(basis="box")]*3, 0.))
+    monkeypatch.setattr(optimizer_v3, "recondition", lambda m, *a: m)
+    monkeypatch.setattr(optimizer_v3, "_objectives", objectives)
+    monkeypatch.setattr(optimizer_v3, "_feasibility", feasibility)
+    monkeypatch.setattr(optimizer_v3, "_candidates", lambda *a: np.array([[2], [3]]))
+    opt.run(100)
+    assert drawn[-h:] == [choice]*h
 
 
 def test_frontier_scale_invariant_certification():
@@ -233,22 +352,22 @@ def test_frontier_scale_invariant_certification():
         assert 0 < demand < 8
         demands.append(demand)
         for remaining in (demand, demand + 1):
-            parents, _, capped = _allocation(cfg, remaining, f, q, ch, admitted)
+            parents, _, binding = _allocation(cfg, remaining, f, q, ch, admitted)
             np.testing.assert_array_equal(parents, [0, 1])
-            assert capped == (remaining == demand)
+            assert binding == (remaining == demand)
     assert demands[0] == demands[1]
 
 
-@pytest.mark.parametrize("q,variance,mu,sigma,capped", [
-    # At -15 the uncapped probability is positive. The capped KG and EFI
+@pytest.mark.parametrize("q,variance,mu,sigma,horizon", [
+    # At -15 the full-information probability is positive. One-step KG and EFI
     # vanish, leaving a mean-dominated candidate with the largest EHVI.
-    ([-15., -15.], [.01, .01], [[.6, .6], [.5, .5]], [[3., 3.], [0., 0.]], True),
+    ([-15., -15.], [.01, .01], [[.6, .6], [.5, .5]], [[3., 3.], [0., 0.]], 1),
     # Actual probability underflow. The best margin even has zero EHVI.
-    ([-45., -40.], [1., 1.], [[.1, .1], [1.2, 1.2]], np.zeros((2, 2)), False),
+    ([-45., -40.], [1., 1.], [[.1, .1], [1.2, 1.2]], np.zeros((2, 2)), 9),
     # Both areas vanish. More information can outweigh a better current q.
-    ([-.1, -.3], [.01, 1.], [[1.1, 1.1], [1.2, 1.2]], np.zeros((2, 2)), False),
+    ([-.1, -.3], [.01, 1.], [[1.1, 1.1], [1.2, 1.2]], np.zeros((2, 2)), 9),
 ])
-def test_feasibility_discovery(monkeypatch, q, variance, mu, sigma, capped):
+def test_feasibility_discovery(monkeypatch, q, variance, mu, sigma, horizon):
     from . import optimizer_v3
 
     def feasibility(p, model, tail, u):
@@ -262,7 +381,7 @@ def test_feasibility_discovery(monkeypatch, q, variance, mu, sigma, capped):
     monkeypatch.setattr(optimizer_v3, "_feasibility", feasibility)
     monkeypatch.setattr(optimizer_v3, "_objectives", lambda *args: (np.array(mu), np.array(sigma)))
     idx, value = _best_exploration(None, [None]*3, None, np.arange(2)[:, None],
-                                   np.empty((0, 2)), capped, .25, 0.)
+                                   np.empty((0, 2)), horizon, .25, 0.)
     assert idx == 1 and value == 0.
 
 
@@ -276,15 +395,76 @@ def test_exact_exploration_maximum_and_ablations():
     mu, sig = _objectives(p, r.models, U)
     q, ch = _feasibility(p, r.models[2], r.tail_model, U)
     area = compute_ehvi_2d(mu[:, 0], sig[:, 0], mu[:, 1], sig[:, 1], front)
-    for capped in (True, False):
-        rho = projected_rho(*ch, observed=False) if capped else None
+    for h, mode, b in [(1, "finite_horizon", 1), (5, "finite_horizon", 5), (8, "fixed_stage", 8),
+                       (9, "finite_horizon", None), (9, "myopic", 1)]:
+        rho = projected_rho(*ch, b=b, observed=False) if b else None
         values = compute_kg_exp(area, q, rho)
-        idx, value = _best_exploration(p, r.models, r.tail_model, U, front, capped, .25, 0)
+        idx, value = _best_exploration(p, r.models, r.tail_model, U, front, h, .25, 0, mode)
         assert idx == values.argmax()
         assert value == pytest.approx(values.max(), abs=1e-12)
     fixed = FHHetKGConfig(total_budget=40, horizon_mode="fixed_stage")
     r = FHHetKGOptimizer(p, fixed).run(100)
     assert r.n_init_evals == 7 and r.n_seq_replicate == 4
+
+
+@pytest.mark.parametrize("method,admitted", [("FH-HetKG", 0), ("FH-HetKG-Hom", 1)])
+def test_certified_utility(monkeypatch, method, admitted):
+    from . import runner_v3 as runner
+
+    prob = SimpleNamespace(hv_ref=(1., 1.), alpha=.05,
+                           evaluate_oos=lambda x, **kw: (np.array([[.5, .5]]), np.zeros(1), np.zeros(1)))
+    x = np.array([[3]])
+    run = SimpleNamespace(recommended_x=x, total_evals=40, n_unique_designs=1,
+                          avg_decision_ms=0., wall_time_sec=0.)
+    extra = dict(n_admitted=admitted, recommended_p_feas=[.8 if admitted else .7])
+    trace = [dict(recommended_x=x, n_admitted=1-admitted, evals=30, n_unique=1, n_seq_rep=10)]
+    monkeypatch.setattr(runner, "find_spec", lambda name: None)
+    monkeypatch.setattr(runner, "_build_problem", lambda name: prob)
+    monkeypatch.setattr(runner, "_solve", lambda *args: (run, extra, None, trace))
+    row = runner.run_single_experiment("ED-Staff-24", 40, method, 100, record_trace=True)
+    assert row["recommended_x"] == [[3]] and row["u_beta"] == .25
+    assert row["u_beta_certified"] == .25 * admitted
+    snap = row["extra"]["trace"][0]
+    assert snap["u_beta"] == .25 and snap["u_beta_certified"] == .25 * (1-admitted)
+
+
+def test_panel_requires_matching_receipts(tmp_path):
+    from cluster.fh_hetkg_dev_20261227 import analyze_dev_on_hpc as analyzer
+
+    panel = json.loads(analyzer.MANIFEST.read_text(encoding="utf-8"))
+    receipts = {}
+    for task in analyzer._shard_lpt(panel["items"]):
+        tag = task["cmd"].split("--shard-tag ")[1].split()[0]
+        start, end = map(int, tag.split("_")[1:])
+        with (tmp_path / f"{tag}.jsonl").open("w", encoding="utf-8") as stream:
+            for item in panel["items"][start:end]:
+                row = dict(item, _item_key=item["item_key"], _manifest_idx=item["idx"],
+                           total_evals=item["budget"], extra={}, n_rec=1, n_replications=0,
+                           hv_ratio=.25, cvr=0., u_beta=.25, wall_time_sec=1.,
+                           oos_hv_strict=.25, oos_cvr_strict=0., oos_f12=[[.5, .5]],
+                           oos_viol_probs=[0.])
+                print(json.dumps(row), file=stream)
+        receipts[tmp_path / f"{tag}.done.json"] = dict(shard=tag, start=start, end=end,
+                                                       completed=end-start, total=end-start)
+    assert len(receipts) == 93
+    cmd = [sys.executable, "-B", analyzer.__file__, "--shards-dir", str(tmp_path)]
+    cert = tmp_path / "analysis" / "MERGE_CERT_dev.json"
+    report = cert.with_name("DEV_GATE_REPORT.md")
+    assert subprocess.run(cmd).returncode == 1
+    result = json.loads(cert.read_text(encoding="utf-8"))
+    assert result["valid"] == 1130 and result["missing_done_receipts_count"] == 93
+    assert not result["complete"] and "gates" not in result and not report.exists()
+    for path, receipt in receipts.items():
+        path.write_text(json.dumps(receipt), encoding="utf-8")
+    for field in ("start", "end", "completed", "total"):
+        path.write_text(json.dumps({**receipt, field: receipt[field]-1}), encoding="utf-8")
+        _, result = analyzer._load_records(analyzer.MANIFEST, tmp_path)
+        assert not result["complete"] and result["missing_done_receipts_count"] == 1
+    path.write_text(json.dumps(receipt), encoding="utf-8")
+    assert subprocess.run(cmd).returncode == 0
+    result = json.loads(cert.read_text(encoding="utf-8"))
+    assert result["complete"] and result["missing_done_receipts_count"] == 0
+    assert "gates" in result and report.is_file()
 
 
 @pytest.mark.parametrize("name,budget", [
@@ -302,7 +482,7 @@ def test_development_run(name, budget):
     x = r.recommended_x
     assert len(x) and np.issubdtype(x.dtype, np.integer)
     assert np.isfinite(r.recommended_p_feas).all()
-    if name == "Microgrid-BESS-24" and not r.n_admitted:
+    if not r.n_admitted:
         # A short search can end without any feasible point inside the HV box.
         f = _objectives(p, r.models)
         q, channels = _feasibility(p, r.models[2], r.tail_model)
@@ -316,6 +496,7 @@ def test_development_run(name, budget):
     assert np.all((x >= p.x_lower) & (x <= p.x_upper))
     for model in r.models:
         assert model.n.sum() == budget and np.isfinite(model.ell_reml)
+        assert np.isfinite(model.joint_evidence)
         assert np.isfinite(model.predict_mean(p.normalize(x))).all()
         assert np.isfinite(model.predict_log_var(p.normalize(x))).all()
     assert np.isfinite(r.tail_model.predict(p.normalize(x))).all()
