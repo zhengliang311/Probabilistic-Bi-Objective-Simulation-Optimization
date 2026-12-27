@@ -128,10 +128,10 @@ class VarianceGP:
     log_prior: float = 0.
 
 
-def _curvature_factor(L_eta, information):
-    """Factor I + L_eta.T @ information @ L_eta using its lower triangle."""
+def _curvature_factor(L_eta, information, mu=0):
+    """Factor (1 + mu) I + L_eta.T @ information @ L_eta using its lower triangle."""
     M, _ = dsygst(information.T, L_eta, itype=2, lower=True, overwrite_a=True)
-    M.flat[::len(M)+1] += 1
+    M.flat[::len(M)+1] += 1 + mu
     return cholesky(M, lower=True, overwrite_a=True, check_finite=False)
 
 
@@ -144,7 +144,7 @@ def laplace_variance(K, eta0, psi, data, start=None, log_prior=0.):
     ll, g, information, P, a = variance_likelihood(eta, *data)
     obj = ll - 0.5 * (v @ v)
     stationary = None
-    best_residual = 1e-5
+    best_residual = 1e-4
 
     def remember_trial(x, residual):
         # A line search can discard a more stationary point when the objective
@@ -157,7 +157,18 @@ def laplace_variance(K, eta0, psi, data, start=None, log_prior=0.):
                 stationary = x.copy()
                 best_residual = max(white, field / 10)
 
-    def line_search(factor):
+    def observed_information():
+        n, sse = data[:2]
+        lam = np.exp(eta) / n
+        t = lam * a
+        observed = P * t
+        observed *= t[:, None]
+        observed -= information
+        observed.flat[::len(n)+1] += sse * np.exp(-eta) - g
+        return observed
+
+    def line_search(factor, refine=False):
+        nonlocal precision_floor
         step = cho_solve((factor, True), grad, check_finite=False)
         slope = grad @ step
         if not slope > 0:
@@ -170,12 +181,26 @@ def laplace_variance(K, eta0, psi, data, start=None, log_prior=0.):
                 value, score, info, Q, b = variance_likelihood(level, *data)
                 new_obj = value - 0.5 * (trial @ trial)
                 gain = new_obj - obj
-                if rate * slope < 1e-6:
+                if refine or rate * slope < 1e-6:
                     gain = _gain_bound(eta, level-eta, *data[:2], P, a, Q, b,
                                        0.5 * ((trial-v) @ (trial+v)))
-                if gain > 0.1 * rate * slope:
+                sufficient = gain > 0.1 * rate * slope
+                if refine:
+                    residual = L.T @ score - trial
+                    remember_trial(trial, residual)
+                    if not sufficient and rate * slope < 1e-9:
+                        # A root step can improve both scores even when the
+                        # posterior change is indistinguishable from zero.
+                        ulp = np.spacing(max(1., abs(obj), abs(value)))
+                        if abs(new_obj - obj) <= ulp and abs(gain) <= ulp:
+                            precision_floor = True
+                        sufficient = (np.max(np.abs(residual)) < white and
+                                      np.max(np.abs(L @ residual)) < field)
+                        if not sufficient:
+                            break  # Change curvature instead of shrinking a tiny step.
+                if sufficient:
                     return trial, level, new_obj, score, info, Q, b
-                if rate * slope < 1e-6:
+                if not refine and rate * slope < 1e-6:
                     remember_trial(trial, L.T @ score - trial)
             rate *= 0.5
         return None
@@ -193,15 +218,8 @@ def laplace_variance(K, eta0, psi, data, start=None, log_prior=0.):
         # when the observed penalized curvature is positive definite.
         accepted = None
         if iteration:
-            n, sse = data[:2]
-            lam = np.exp(eta) / n
-            t = lam * a
-            observed = P * t
-            observed *= t[:, None]
-            observed -= information
-            observed.flat[::len(n)+1] += sse * np.exp(-eta) - g
             try:
-                factor = _curvature_factor(L, observed)
+                factor = _curvature_factor(L, observed_information())
             except np.linalg.LinAlgError:
                 pass
             else:
@@ -221,13 +239,53 @@ def laplace_variance(K, eta0, psi, data, start=None, log_prior=0.):
     remember_trial(v, L.T @ g - v)
     opt = minimize(negative_posterior, v, jac=True, method="L-BFGS-B",
                    options={"gtol": 1e-8, "ftol": 0., "maxls": 50})
-    # Recompute both residuals and the expected information at the chosen point.
-    v = opt.x if stationary is None else stationary
-    eta = eta0 + L @ v
-    ll, g, information, _, _ = variance_likelihood(eta, *data)
-    grad = L.T @ g - v
+
+    def evaluate(x):
+        level = eta0 + L @ x
+        value, score, info, Q, b = variance_likelihood(level, *data)
+        return level, value, score, info, Q, b, L.T @ score - x
+
+    def refinement_step():
+        observed = observed_information()
+        for mu in (0., 1e-6, 1e-4, 1e-2, 1e-1):
+            for curvature in (observed, information):
+                try:
+                    # dsygst may overwrite its input. Keep both for retries.
+                    factor = _curvature_factor(L, curvature.copy(), mu)
+                except np.linalg.LinAlgError:
+                    continue
+                result = line_search(factor, refine=True)
+                if result is not None or best_residual < 1e-5:
+                    return result
+        return None
+
+    # Preserve the original choice for every already-converged solve.
+    v = stationary if best_residual < 1e-5 else opt.x
+    eta, ll, g, information, P, a, grad = evaluate(v)
     if not (np.max(np.abs(grad)) < 1e-5 and np.max(np.abs(L @ grad)) < 1e-4):
-        raise ArithmeticError(f"REML Fisher scoring failed (gradient {np.max(np.abs(grad)):g})")
+        remember_trial(v, grad)
+        if stationary is not None and not np.array_equal(stationary, v):
+            v = stationary
+            eta, ll, g, information, P, a, grad = evaluate(v)
+        obj = ll - 0.5 * (v @ v)
+        for _ in range(20):
+            white, field = np.max(np.abs(grad)), np.max(np.abs(L @ grad))
+            precision_floor = False
+            accepted = refinement_step()
+            if accepted is None or best_residual < 1e-5:
+                break
+            v, eta, obj, g, information, P, a = accepted
+            grad = L.T @ g - v
+
+        # Restore exact, undamped REML quantities at the best KKT iterate.
+        if stationary is not None:
+            v = stationary
+        eta, ll, g, information, _, _, grad = evaluate(v)
+        white, field = np.max(np.abs(grad)), np.max(np.abs(L @ grad))
+        if not ((white < 1e-5 and field < 1e-4) or
+                (len(K) >= 200 and precision_floor and white < 5e-5 and
+                 np.sqrt(np.mean(grad**2)) < 5e-6 and field < 5e-4)):
+            raise ArithmeticError(f"REML Fisher scoring failed (gradient {white:g})")
     # g - L^{-T} v = L^{-T} grad can magnify a small whitened residual.
     alpha = solve_triangular(L, v, trans=1, lower=True, check_finite=False)
     if np.max(np.abs(g - alpha)) >= 1e-5:

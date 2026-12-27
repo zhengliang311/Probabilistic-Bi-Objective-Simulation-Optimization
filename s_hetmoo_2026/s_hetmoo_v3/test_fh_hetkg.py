@@ -197,6 +197,83 @@ def test_laplace_variance_stalled_newton(monkeypatch, polish):
     assert abs(mode.evidence - evidence) < 1e-9
 
 
+def test_laplace_variance_unrep_refinement(monkeypatch):
+    from . import joint_hetgp as gp
+
+    # Alternating observations give zero REML score at eta0. The last
+    # whitened coordinate barely moves the nearly singular Matérn field.
+    m = 450
+    x = np.linspace(0., 1., m)[:, None]
+    psi = np.ones(1)
+    K = matern52(x, x, psi)
+    y = (-1.)**np.arange(m) * np.sqrt(2e-6*(1-1/m))
+    data = (np.ones(m), np.zeros(m), y, 1e-6*np.eye(m))
+    args = (K, np.log(1e-6), psi, data)
+    start = np.zeros(m)
+    start[-1] = 3.1e-5
+    solve = gp.cho_solve
+    steps = []
+
+    def stalled_polish(fun, v, **kwargs):
+        assert kwargs["method"] == "L-BFGS-B"
+        fun(v * (30/31))  # A better trial discarded by the optimizer.
+        value, grad = fun(v)
+        assert abs(value) > 1e3 and np.max(abs(grad)) == pytest.approx(3.1e-5)
+        return SimpleNamespace(x=v, success=False, message="ABNORMAL_TERMINATION_IN_LNSRCH")
+
+    def stalled_step(factor, grad, **kwargs):
+        steps.append(np.max(abs(grad)))
+        # Stall primary Fisher and both undamped retries. A half correction
+        # still needs a second iteration, even with the gain rounded to zero.
+        if len(steps) <= 3:
+            return np.zeros_like(grad)
+        step = solve(factor, grad, **kwargs)
+        return .5*step if len(steps) == 4 else step
+
+    monkeypatch.setattr(gp, "minimize", stalled_polish)
+    monkeypatch.setattr(gp, "cho_solve", stalled_step)
+    monkeypatch.setattr(gp, "_gain_bound", lambda *a: 0.)
+    with patch.object(gp, "_curvature_factor", wraps=gp._curvature_factor) as factor:
+        mode = gp.laplace_variance(*args, start=start)
+    assert factor.call_args_list[3].args[2] == 1e-6
+    assert steps[1] == pytest.approx(3e-5)
+    assert steps[4] == pytest.approx(1.5e-5, rel=1e-5)
+    assert np.linalg.cond(mode.L_eta) > 1e5
+    ll, g, W, *_ = variance_likelihood(mode.eta, *data)
+    grad = mode.L_eta.T @ g - mode.v
+    assert np.max(abs(grad)) < 1e-5 and np.max(abs(mode.L_eta @ grad)) < 1e-4
+    np.testing.assert_array_equal(mode.L_M, gp._curvature_factor(mode.L_eta, W))
+    assert mode.evidence == ll - .5*(mode.v @ mode.v) - np.log(mode.L_M.diagonal()).sum()
+
+
+def test_laplace_variance_roundoff_requires_small_residuals(monkeypatch):
+    from . import joint_hetgp as gp
+
+    def attempt(m, count, correction):
+        data = (np.full(m, 3.), np.full(m, 2 + .25*(1-1/m)), np.zeros(m), np.eye(m))
+        start = np.zeros(m)
+        start[-count:] = 3e-5
+        step = np.zeros(m)
+
+        def stalled_polish(fun, v, **kwargs):
+            # Only a positive predicted gain with an unresolvable change
+            # demonstrates roundoff. Optimizer failure alone is insufficient.
+            step[-1] = correction
+            return SimpleNamespace(x=v, success=False)
+
+        monkeypatch.setattr(gp, "minimize", stalled_polish)
+        monkeypatch.setattr(gp, "cho_solve", lambda *a, **kw: step)
+        return gp.laplace_variance(np.ones((m, m)), 0., np.ones(1), data, start=start)
+
+    assert attempt(200, 1, -1e-24).v[-1] == 3e-5
+    with pytest.raises(ArithmeticError, match="REML Fisher scoring failed"):
+        attempt(200, 1, 0.)
+    with pytest.raises(ArithmeticError, match="REML Fisher scoring failed"):
+        attempt(199, 1, -1e-24)
+    with pytest.raises(ArithmeticError, match="REML Fisher scoring failed"):
+        attempt(200, 10, -1e-24)  # RMS exceeds 5e-6.
+
+
 def test_laplace_variance_polish_checks_stationarity(monkeypatch):
     from . import joint_hetgp as gp
 
