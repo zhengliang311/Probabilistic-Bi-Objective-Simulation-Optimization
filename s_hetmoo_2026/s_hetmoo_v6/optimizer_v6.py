@@ -1,0 +1,662 @@
+"""FH-HetKG lattice proposals, one-probe recourse and physical reporting."""
+
+from collections import Counter
+from dataclasses import dataclass
+from math import prod
+from platform import python_version
+from time import perf_counter
+
+import numpy as np
+import scipy
+from scipy.fft import dct, idct
+from scipy.spatial.distance import cdist
+from scipy.special import ndtri
+from scipy.stats.qmc import Sobol
+from threadpoolctl import threadpool_limits
+
+from .allocation_v6 import (bvnorm_cdf, entry_scores, opening_curves,
+                            resolve_probe_continuation, select_two_cover_frontier,
+                            whole_block_plan)
+from .surrogate_v6 import (ConstraintModel, ResponseGP, linear, projection_lattice,
+                           transform_basis)
+
+
+DEV_SEEDS = range(100, 105)
+
+FH_HETKG_V6_VARIANTS = {
+    "FH-HetKG": {},
+    "FH-HetKG-Commit": {"alloc_mode": "commit"},
+    "FH-HetKG-AlwaysTilt": {"tail_mode": "always_tilt"},
+    "FH-HetKG-OptAnchor": {"anchor_mode": "opt_var"},
+    "FH-HetKG-Hom": {"use_heteroscedastic": False},
+    "FH-HetKG-Gauss": {"use_tail_gp": False},
+    "FH-HetKG-Unrep": {"allow_replication": False},
+    "FH-HetKG-FixedStage": {"alloc_mode": "fixed_stage"},
+    "FH-HetKG-NoBasis": {"allow_spectral_basis": False},
+}
+
+
+@dataclass(frozen=True)
+class FHHetKGConfig:
+    total_budget: int = 500
+    beta_risk: float = .25
+    alloc_mode: str = "recourse"
+    use_heteroscedastic: bool = True
+    use_tail_gp: bool = True
+    allow_replication: bool = True
+    allow_spectral_basis: bool = True
+    tail_mode: str = "switch_tilt"
+    anchor_mode: str = "farthest"
+    n_candidates: int = 640
+    record_trace: bool = False
+    trace_checkpoints: tuple[int, ...] | None = None
+
+    def __post_init__(self):
+        if self.alloc_mode not in ("recourse", "commit", "fixed_stage"):
+            raise ValueError(self.alloc_mode)
+        if self.tail_mode not in ("switch_tilt", "always_tilt", "cut_tilt"):
+            raise ValueError(self.tail_mode)
+        if self.anchor_mode not in ("farthest", "opt_var"):
+            raise ValueError(self.anchor_mode)
+        if self.total_budget < 2 or self.n_candidates < 1 or not 0 < self.beta_risk < 1:
+            raise ValueError("Expected at least two calls, positive pool size and 0 < beta < 1")
+
+
+@dataclass
+class FHHetKGResult:
+    total_evals: int
+    wall_time_sec: float
+    avg_decision_ms: float
+    recommended_x: np.ndarray
+    recommended_p_feas: np.ndarray
+    n_unique_designs: int
+    n_init_evals: int
+    n_seq_explore: int
+    n_seq_replicate: int
+    n_admitted: int
+    selected_basis: str
+    basis_delta_pred: float
+    models: list
+    tail_model: ConstraintModel
+    trace: list
+    extra: dict
+
+    @property
+    def basis_locked(self):
+        return self.selected_basis
+
+
+def empirical_safeguard(f, pi, means, n, violations, scale, alpha):
+    """Project reported means and feasibility onto shrinking empirical bands.
+
+    Both objective arrays and the frozen prefix scales use the same units.
+    Violations are counts of responses strictly above the threshold.
+    """
+    f, pi = np.array(f, float), np.array(pi, float)
+    n = np.asarray(n)
+    i = np.flatnonzero(n >= 5)
+    radius = 3. * np.sqrt(np.log1p(n[i]) / n[i])
+    half_width = radius[:, None] * scale
+    center = np.asarray(means)[i]
+    f[i] = np.clip(f[i], center - half_width, center + half_width)
+    rates = np.asarray(violations)[i] / n[i]
+    low = np.where(rates + radius < alpha, 1. - radius, 0.)
+    high = np.where(rates - radius > alpha, radius, 1.)
+    pi[i] = np.clip(pi[i], low, high)
+    return f, np.clip(pi, 0., 1.)
+
+
+def optimal_anchors(U, proj_U, count, spectral=True):
+    """Greedy reduction in integrated trend variance per paid replicate."""
+    frames = []
+    for basis in (("box", "spectral") if spectral else ("box",)):
+        X = transform_basis(U, basis)
+        center, spread = X.mean(0), np.maximum(X.std(0), 1e-6)
+        A = linear((X-center)/spread)
+        D = linear((transform_basis(proj_U, basis)-center)/spread)
+        frames.append((A, np.eye(A.shape[1]), (D.T@D)/len(D)))
+    chosen = []
+    for _ in range(count):
+        gain = np.zeros(len(U))
+        for A, C, M in frames:
+            V = A@C
+            gain += np.sum((V@M)*V, axis=1)/(2+np.sum(A*V, axis=1))
+        gain[chosen] = -np.inf
+        i = int(gain.argmax())
+        chosen.append(i)
+        for A, C, _ in frames:
+            v = C@A[i]
+            C -= np.outer(v, v)/(2+A[i]@v)
+    return chosen
+
+
+def _initial(p, cfg, rng, proj_U=None):
+    """Use the paired Sobol prefix and six paid replication anchors."""
+    B, d = cfg.total_budget, p.dim
+    fixed = cfg.alloc_mode == "fixed_stage"
+    first = round(.17 * B) if fixed else int(.14 * B)
+    m = max(2, first // 3 if fixed else min(max(24, d + 6), first))
+    u = Sobol(d, seed=rng).random_base2(m.bit_length() + 1)
+    if d >= 12 and cfg.allow_spectral_basis:
+        v = Sobol(d + 1, seed=rng).random_base2((m - 1).bit_length())[:m // 4]
+        s = idct((v[:, :-1] - .5) / np.sqrt(1 + np.arange(d)**2), norm="ortho")
+        smooth = np.clip(.5 + .5*v[:, -1:]*s/np.max(abs(s), axis=1, keepdims=True), 0, 1)
+        u = np.insert(u, 3*np.arange(1, len(v) + 1), smooth, axis=0)
+    X = p.denormalize_to_int(u)
+    X = X[np.sort(np.unique(X, axis=0, return_index=True)[1])[:m]]
+    if not cfg.allow_replication:
+        return X
+    m = len(X)
+    if fixed:
+        return X[np.arange(max(first, m)) % m]
+    u = p.normalize(X)
+    count = min(6, m, B - m)
+    if cfg.anchor_mode == "opt_var":
+        measure = projection_lattice(p) if proj_U is None else proj_U
+        ids = optimal_anchors(u, measure, count, cfg.allow_spectral_basis)
+        return np.vstack((X, X[ids]))
+    dist = ((u - u.mean(0))**2).sum(1)
+    anchors = []
+    for j in range(count):
+        anchors.append(dist.argmax())
+        gap = ((u - u[anchors[-1]])**2).sum(1)
+        dist = np.minimum(gap, dist) if j else gap
+    return np.vstack((X, X[anchors]))
+
+
+def projected_lines(X, directions, lower, upper, scale=1.):
+    """Round beyond the first movable integer breakpoint on each signed ray."""
+    raw = directions * (np.asarray(upper) - lower)
+    blocked = ((raw > 0) & (X == upper)) | ((raw < 0) & (X == lower))
+    w = np.where(blocked, 0., raw)
+    w = np.where(np.any(w, axis=-1, keepdims=True), w, -raw)
+    a = (.5 + 1e-9) * np.asarray(scale).reshape(-1, 1) / np.max(abs(w), axis=-1, keepdims=True)
+    return np.clip(X + np.rint(w*a).astype(int), lower, upper)
+
+
+def _unique(X, seen, limit):
+    if limit == 0:
+        return []
+    keep = []
+    for x in X:
+        key = x.tobytes()
+        if key not in seen:
+            keep.append(x)
+            seen.add(key)
+            if len(keep) == limit:
+                break
+    return keep
+
+
+def _oblique(axes, weight, size, rng):
+    """Sample two distinct axes without replacement within one random frame."""
+    d = axes.shape[1]
+    frames = rng.integers(len(axes) // d, size=size)
+    rates = weight[:len(axes)].reshape(-1, d)[frames]
+    clocks = rng.exponential(size=rates.shape) / rates
+    pair = np.argpartition(clocks, 1, axis=1)[:, :2] + d*frames[:, None]
+    theta = rng.uniform(0., np.pi/2, size=size)
+    c = np.column_stack((np.cos(theta), np.sin(theta)))
+    c *= rng.choice([-1., 1.], size=c.shape)
+    return (c[:, :, None] * axes[pair]).sum(1)
+
+
+def _pool(p, cfg, models, parents, axes, seen, rng):
+    d, size, lo, hi = p.dim, cfg.n_candidates, p.x_lower, p.x_upper
+    shape = tuple(int(b-a)+1 for a, b in zip(lo, hi))
+    total = prod(shape)
+    size = min(size, total-len(seen))
+    if not size:
+        return np.empty((0, d), int), []
+    # The first DCT row already supplies the collective shift.
+    directions = axes if len(axes) > d else np.vstack((axes, np.ones(d)/np.sqrt(d)))
+    rel = np.mean([m.phi**2 for m in models], axis=0)
+    z = dct(directions, norm="ortho") if models[0].basis == "spectral" else directions
+    weight = np.sqrt(z**2 @ rel)
+    local = round(.65*size)
+    paired = local // 2 if d > 1 else 0
+    ids = rng.choice(len(directions), local - paired, p=weight/weight.sum())
+    pool, source = [], []
+    for label, rays in (("axis", directions[ids]), ("oblique", _oblique(axes, weight, paired, rng) if paired else [])):
+        n = len(rays)
+        if not n:
+            continue
+        v = np.repeat(rays, 4, axis=0)
+        v[1::2] *= -1
+        X = np.repeat(parents[rng.integers(len(parents), size=n)], 4, axis=0)
+        step = np.ones((n, 4))
+        step[:, 2:] = (2*(hi - lo).max())**rng.random((n, 1))
+        pool.extend(_unique(projected_lines(X, v, lo, hi, step), seen, n))
+        source.extend([label] * (len(pool) - len(source)))
+    count = round(.15*size)
+    a, b = parents[rng.integers(len(parents), size=(2, 4*count))]
+    cross = np.where(rng.random(a.shape) < .5, a, b)
+    pool.extend(_unique(cross, seen, count))
+    source.extend(["crossover"] * (len(pool) - len(source)))
+    source.extend(["uniform"] * (size - len(pool)))
+    # Sampling the last few unvisited designs by rejection can stall.
+    if total <= 4*(len(seen) + size) and len(pool) < size:
+        order = rng.permutation(total)
+        grid = np.column_stack(np.unravel_index(order, shape)) + lo
+        pool.extend(_unique(grid.astype(int), seen, size - len(pool)))
+    while len(pool) < size:
+        random = rng.integers(lo, hi + 1, size=(size - len(pool), d), dtype=int)
+        pool.extend(_unique(random, seen, size - len(pool)))
+    return np.array(pool), source
+
+
+def _parents(existing, admitted, scale, beta, H):
+    f, pi = existing[0], existing[3]
+    if not len(admitted):
+        gains, entry, tie = entry_scores(existing, H, beta, scale)
+        if np.isneginf(gains).all():
+            admitted = np.argsort(tie, kind="stable")[:8]
+        elif gains.max() < np.log(1e-12):
+            admitted = np.r_[np.lexsort((tie, -gains))[:4],
+                             np.lexsort((-gains, -entry))[:4]]
+        else:
+            admitted = np.lexsort((tie, -gains))[:8]
+    return np.unique(np.r_[admitted, f.argmin(0), np.argsort(-pi)[:4],
+                           np.argsort(abs(pi - (1-beta)))[:4]]).astype(int)
+
+
+def _predict(models, ref, U=None):
+    f, v, noise = [np.column_stack(pair) for pair in zip(*(m.predict(U) for m in models[:2]))]
+    return f/ref, v/ref**2, noise/ref**2, *models[2].predict_chance(U)[:-1]
+
+
+def _openings(p, cfg, models, existing, admitted, X, axes, index, ref, H, scale, rng):
+    parents = _parents(existing, admitted, scale, cfg.beta_risk, H)
+    seen = set(index)
+    pool, source = _pool(p, cfg, models, X[parents], axes, seen, rng)
+
+    if not len(pool):
+        return pool, None, None, (), source
+
+    def score(x):
+        options = _predict(models, ref, p.normalize(x))
+        gains, tie = opening_curves(options, existing[0][admitted], H, cfg.beta_risk, cfg.alloc_mode,
+                                    cfg.allow_replication, scale, log_empty=True)
+        return options, gains, tie
+
+    options, gains, tie = score(pool)
+    peaks = gains.max(1)
+    best = pool[np.lexsort((tie, -peaks))[:4]]
+    sweep = np.vstack((axes, -axes))
+    origins = np.repeat(best, len(sweep), axis=0)
+    polish = projected_lines(origins, np.tile(sweep, (len(best), 1)), p.x_lower, p.x_upper)
+    extra = _unique(polish, seen, len(polish))
+    if extra:
+        pool = np.vstack((pool, extra))
+        source.extend(["polish"] * len(extra))
+        more, g, t = score(np.asarray(extra))
+        options = tuple(np.concatenate(pair) for pair in zip(options, more))
+        gains, tie = np.vstack((gains, g)), np.r_[tie, t]
+
+    extremes = options[0].argmin(0)
+    distance = cdist(p.normalize(pool), p.normalize(X[parents]), "sqeuclidean").min(1)
+    distance[extremes] = -np.inf
+    remote = np.argsort(-distance)[:max(2, len(pool)//4)]
+    reserve = remote[np.argsort(-options[1][remote].sum(1))[:2]]
+    return pool, options, (gains, tie), np.r_[extremes, reserve], source
+
+
+def _site_state(models, u, beta, ref):
+    """Optional one-site diagnostics. Report objective forecasts in original units."""
+    tail = models[2]
+    pi = float(tail.predict_chance(u)[0][0])
+    f = [float(m.predict(u)[0][0]) for m in models[:2]]
+    mu, var, _ = tail.predict(u)
+    eta, ve = tail.predict_log_var(u)
+    return dict(f=f, pi=pi, p_exc=float(tail.event_probability(u)[0]),
+                basis=tail.basis, branch="slab" if tail.active_var else "null",
+                mu=float(mu[0]), v_mu=float(var[0]), eta=float(eta[0]), v_eta=float(ve[0]),
+                eligible=bool(pi >= 1 - beta and np.all(f < ref)),
+                tail_fallback=bool(tail.tilt_state and tail.tilt_state.fallback))
+
+
+class FHHetKGOptimizer:
+    def __init__(self, problem, config=None):
+        self.problem = problem
+        self.cfg = config or FHHetKGConfig()
+
+    @threadpool_limits.wrap(limits=1, user_api="blas")
+    def run(self, seed):
+        if isinstance(seed, bool) or not isinstance(seed, (int, np.integer)) or int(seed) not in DEV_SEEDS:
+            raise ValueError("Only development seeds 100 through 104 are allowed")
+        start = perf_counter()
+        p, cfg = self.problem, self.cfg
+        B, d, ref = cfg.total_budget, p.dim, np.asarray(p.hv_ref)
+        wall = dict.fromkeys(("rebuild", "online_update", "candidate_pred", "allocation",
+                              "simulation", "terminal"), 0.)
+        sim, rng, audit = map(np.random.default_rng, np.random.SeedSequence(seed).spawn(3))
+        proj_U = projection_lattice(p)
+        initial = _initial(p, cfg, rng, proj_U)
+        lattice_size = prod(int(hi-lo)+1 for lo, hi in zip(p.x_lower, p.x_upper))
+        if not cfg.allow_replication and lattice_size < B:
+            raise ValueError("The lattice cannot supply the requested distinct evaluations")
+        t0 = len(initial)
+        m0 = len(np.unique(initial, axis=0))
+        audits = {t0 + k*k for k in range(5, int(np.sqrt(B - t0)) + 1)}
+        lock = min(B//3, t0 + 2*m0)
+        compare = d >= 8 and cfg.allow_spectral_basis and m0 < lock
+        # A fixed-stage prefix may still be repeating its initial sites at lock.
+        early = compare and lock <= t0
+        first_fit = m0 if early else t0
+        axes = np.eye(d)
+        if cfg.allow_spectral_basis:
+            axes = np.vstack((axes, dct(axes, norm="ortho", axis=0)))
+        basis = "box"
+        het = cfg.use_heteroscedastic
+
+        def new_bank(b):
+            return [ResponseGP(b, het, proj_U=proj_U), ResponseGP(b, het, proj_U=proj_U),
+                    ConstraintModel(b, het, p.tau_e, p.alpha, cfg.tail_mode, cfg.use_tail_gp,
+                                    proj_U=proj_U, beta_risk=cfg.beta_risk)]
+
+        fits = {b: new_bank(b) for b in (("box", "spectral") if compare else ("box",))}
+        all_models = [model for bank in fits.values() for model in bank]
+        X, n = np.empty((B, d), dtype=int), np.zeros(B)
+        mean, sse = np.zeros((2, B, 3))
+        violations = np.zeros(B, dtype=int)
+        index, draws, snapshots, decisions = {}, [], [], []
+        checkpoints = cfg.trace_checkpoints or tuple(round(B*i/4) for i in (1, 2, 3))
+        delta = 0.
+        remaining = rebuilds = no_eligible_count = n_audits = audit_reps = 0
+        first_eligible = None
+        reserved, committed, delivered = Counter(), Counter(), Counter()
+        jobs, lp_gaps, branch_gaps, omissions = [], [], [], []
+        release = abandon = resize = nonmonotone = basis_new = 0
+        entered = exited = 0
+        was_eligible = False
+        deployed_tail = False
+        tail_switches = 0
+        probe = False
+        first = {k: np.zeros(p.x_upper[0] - p.x_lower[0] + 1, int)
+                 for k in ("proposed", "sampled", "eligible", "admitted", "retained")}
+
+        def mark(stage, sites):
+            levels = sites[:, 0] - p.x_lower[0]
+            a = first[stage]
+            a[levels[a[levels] == 0]] = spent
+
+        def select(f, pi, q):
+            def both_bad(ids):
+                corr = np.clip(models[2].correlation(ids), -1., 1.)
+                return bvnorm_cdf(-q[ids, None], -q[None, ids], corr)
+
+            return select_two_cover_frontier(f, pi, both_bad, cfg.beta_risk, B)
+
+        def uniform(stream, fresh):
+            if fresh and lattice_size <= 4*len(index):
+                shape = (p.x_upper-p.x_lower+1).tolist()
+                for j in stream.permutation(lattice_size):
+                    x = (np.unravel_index(j, shape) + p.x_lower).astype(int)
+                    if x.tobytes() not in index:
+                        return x
+                raise ValueError("No unobserved lattice site remains")
+            while True:
+                x = stream.integers(p.x_lower, p.x_upper + 1, dtype=int)
+                if not fresh or x.tobytes() not in index:
+                    return x
+
+        for spent in range(1, B + 1):
+            sequential = spent > t0
+            if not sequential:
+                x = initial[spent - 1]
+            elif remaining == 0:
+                # A review only prices draws that can be made before an interrupt.
+                plan = None
+                block_start = spent
+                if spent in audits:
+                    x = uniform(audit, fresh=not cfg.allow_replication)
+                    n_audits += 1
+                    audit_reps += int(x.tobytes() in index)
+                    action, block, source = "audit", 1, "audit"
+                else:
+                    end = min((a-1 for a in audits if a > spent), default=B)
+                    if compare and spent <= lock:
+                        end = min(end, lock)
+                    H = min(8, end-spent+1)
+                    force = (cfg.alloc_mode == "fixed_stage" and B-spent < round(.10*B))
+                    pool = openings = curves = None
+                    reserves = ()
+                    if not force:
+                        now = perf_counter()
+                        pool, openings, curves, reserves, sources = _openings(
+                            p, cfg, models, existing, report.indices, X[:m], axes, index,
+                            ref, H, scale, rng)
+                        mark("proposed", pool)
+                        force = not len(pool)
+                        wall["candidate_pred"] += perf_counter() - now
+                    now = perf_counter()
+                    plan = whole_block_plan(H, existing, openings, report.indices, cfg.beta_risk,
+                                            cfg.alloc_mode, cfg.allow_replication, force, scale,
+                                            reserves=reserves, opening_data=curves,
+                                            site_keys=(X[:m], pool))
+                    action = plan.kind
+                    if action == "open":
+                        x, source = pool[plan.index], sources[plan.index]
+                    elif action == "replicate":
+                        x, source = X[plan.index], "incumbent"
+                    else:
+                        raise ValueError("Expected a payable opening or repeat")
+                    h, block = int(plan.reserved_h), int(plan.static_block)
+                    if not 1 <= block <= h <= H:
+                        raise ValueError("Reservation crosses an interruption")
+                    probe = cfg.alloc_mode == "recourse" and h > 1
+                    reserved[h] += 1
+                    lp_gaps.append(float(plan.lp_dual_gap))
+                    nonmonotone += int(plan.nonmonotone_rho_count)
+                    if cfg.alloc_mode == "recourse":
+                        omissions.append(float(plan.omission_bound))
+                    job = dict(step=spent, site_id=index.get(x.tobytes(), m), x=x.tolist(),
+                               kind=action, source=source, reserved=h, static_block=block,
+                               z_obs=None, branch_lp_gap=0., funded_jobs=plan.funded_jobs,
+                               active_tail=bool(models[2].active_tail), basis=basis,
+                               Q_value=float(plan.Q_value), F_static=float(plan.F_static),
+                               omission_bound=float(plan.omission_bound))
+                    jobs.append(job)
+                    wall["allocation"] += perf_counter() - now
+                remaining = block
+                if cfg.record_trace:
+                    pre = _site_state(models, p.normalize(x), cfg.beta_risk, ref)
+                    item = dict(step=spent, site_id=index.get(x.tobytes(), m),
+                                x=x.tolist(), action=action, source=source,
+                                reserved_block=h if plan else 1, static_block=block,
+                                pi=pre["pi"], G=float(plan.value) if plan else 0.,
+                                lp_dual_gap=float(plan.lp_dual_gap) if plan else 0.,
+                                no_eligible_in_box=bool(report.no_eligible_in_box), draws=[])
+                    decisions.append(item)
+
+            key = x.tobytes()
+            is_new = key not in index
+            i = index.setdefault(key, len(index))
+            m = len(index)
+            if is_new:
+                X[i] = x
+                draws.append([])
+            mark("sampled", X[i:i+1])
+            now = perf_counter()
+            y = p.simulate(x, sim)
+            wall["simulation"] += perf_counter() - now
+            now = perf_counter()
+            at_lock = compare and spent == lock
+            if spent > first_fit:
+                u = p.normalize(x)
+                scores = {}
+                for b, bank in fits.items():
+                    scores[b] = sum(model.prequential_score_step(u, y[k], i)
+                                    for k, model in enumerate(bank))/3
+                    if probe and b == basis:
+                        # Reuse the pre-assimilation local distribution at this site.
+                        cdf = bank[2].probe_cdf(y[2])
+                    for k, model in enumerate(bank):
+                        model.update(u, y[k], i)
+                if sequential and cfg.record_trace:
+                    score = dict(loss=[float(a.last_loss) for a in models],
+                                 var_gain=float(models[2].last_increment),
+                                 tail_gain=float(models[2].last_tail_increment))
+                if compare and spent <= lock and is_new:
+                    basis_new += 1
+                    delta += scores["spectral"] - scores["box"]
+                if at_lock:
+                    basis = "spectral" if delta > 0 else "box"
+                    fits = {basis: fits[basis]}
+            n[i] += 1
+            diff = y - mean[i]
+            mean[i] += diff/n[i]
+            sse[i] += diff*(y-mean[i])
+            draws[i].append(y[2])
+            violations[i] += y[2] > p.tau_e
+            wall["online_update"] += perf_counter() - now
+            if sequential:
+                if probe:
+                    now = perf_counter()
+                    frozen = plan.j_state
+                    sd = np.sqrt(frozen.v+frozen.noise)
+                    z = np.divide(y[:2]/ref-frozen.f, sd, out=np.zeros(2), where=sd > 0)
+                    z_obs = np.r_[z, ndtri(np.clip(1.-cdf, 1e-15, 1.-1e-15))]
+                    branch = resolve_probe_continuation(plan, z_obs)
+                    block = remaining = int(branch.block)
+                    resize += int(block != plan.static_block)
+                    abandon += int(block == 1)
+                    branch_gaps.append(float(branch.branch_lp_gap))
+                    job.update(z_obs=z_obs.tolist(), branch_lp_gap=branch_gaps[-1],
+                               branch_upper=float(branch.upper), branch_value=float(branch.value))
+                    if plan.log_shift:
+                        job.update(branch_log_shift=branch.log_shift, branch_log_value=branch.log_value,
+                                   branch_log_upper=branch.log_upper)
+                    probe = False
+                    wall["allocation"] += perf_counter() - now
+                if plan and spent == block_start:
+                    if not 1 <= block <= h:
+                        raise ValueError("Invalid conditional commitment")
+                    job.update(committed=block, released=h-block)
+                    committed[block] += 1
+                    release += h-block
+                remaining -= 1
+                if not remaining and plan:
+                    job["delivered"] = spent-block_start+1
+                    delivered[job["delivered"]] += 1
+            if spent == t0:
+                scale = np.maximum(mean[:m, :2].std(0), 1e-4)/ref
+
+            rebuild = spent in (first_fit, t0, B) or at_lock or (
+                spent > first_fit and not remaining and (
+                    m >= 1.25*last_m or spent-last_t >= 45 or
+                    any(s.needs_rebuild for bank in fits.values() for model in bank
+                        for s in model.all_states)))
+            if rebuild:
+                now = perf_counter()
+                U = p.normalize(X[:m])
+                for bank in fits.values():
+                    for k, model in enumerate(bank):
+                        model.fit(U, n[:m], mean[:m, k], sse[:m, k], draws if k == 2 else None,
+                                  restart=at_lock, locked=spent >= lock)
+                # Count flips of the deployed law across the frame change.
+                selected_tail = fits[basis][2].active_tail
+                tail_switches += int(selected_tail != deployed_tail)
+                deployed_tail = selected_tail
+                rebuilds += 1
+                last_t, last_m = spent, m
+                wall["rebuild"] += perf_counter() - now
+            if spent < t0:
+                continue
+            models = fits[basis]
+            if sequential and cfg.record_trace:
+                post = _site_state(models, u, cfg.beta_risk, ref)
+                item["draws"].append(dict(step=spent, pre=pre, post=post, score=score,
+                                          y=np.asarray(y).tolist(), rebuild=rebuild))
+                pre = post
+                if not remaining:
+                    item.update(committed_block=block, delivered_block=spent - block_start + 1, post_pi=post["pi"])
+
+            checkpoint = cfg.record_trace and spent in checkpoints
+            if remaining and not checkpoint:
+                continue
+            now = perf_counter()
+            existing = _predict(models, ref)
+            f, pi, q = existing[0], existing[3], existing[4]
+            wall["terminal" if spent == B else "candidate_pred"] += perf_counter() - now
+            now = perf_counter()
+            if spent == B or checkpoint:
+                # Checkpoint reporting must leave future acquisition forecasts intact.
+                safe_f, safe_pi = empirical_safeguard(
+                    f, pi, mean[:m, :2]/ref, n[:m], violations[:m], scale, p.alpha)
+                safe_q = np.where(safe_pi != pi, ndtri(safe_pi), q)
+                terminal = select(safe_f, safe_pi, safe_q)
+                idx = terminal.indices if len(terminal.indices) else np.array([safe_pi.argmax()])
+                wall["terminal"] += perf_counter() - now
+                if spent < B:
+                    snapshots.append(dict(evals=spent, n_unique=m, n_seq_rep=spent - t0 - m + m0,
+                                          n_eligible=len(terminal.eligible),
+                                          n_admitted=len(terminal.indices),
+                                          no_eligible_in_box=bool(terminal.no_eligible_in_box),
+                                          recommended_x=X[idx]))
+                    if remaining:
+                        continue
+                else:
+                    mark("retained", X[idx])
+            now = perf_counter()
+            report = terminal if spent == B else select(f, pi, q)
+            mark("eligible", X[report.eligible])
+            mark("admitted", X[report.indices])
+            if first_eligible is None and len(report.eligible):
+                first_eligible = spent
+            no_eligible_count += int(report.no_eligible_in_box)
+            wall["terminal" if spent == B else "allocation"] += perf_counter() - now
+
+            eligible = bool(len(report.eligible))
+            entered += int(eligible and not was_eligible)
+            exited += int(not eligible and was_eligible)
+            was_eligible = eligible
+
+        if (committed != delivered or sum(b*c for b, c in delivered.items())+n_audits != B-t0
+                or release != sum(j["reserved"]-j["committed"] for j in jobs)
+                or any(j["committed"] != j["delivered"] for j in jobs)):
+            raise RuntimeError("Reservation, commitment or delivery mismatch")
+        elapsed = perf_counter() - start
+        wall["other"] = elapsed - sum(wall.values())
+        nr = B-t0-m+m0
+        tail = models[2]
+
+        def counts(attr):
+            return [int(sum(getattr(a, attr) for a in all_models[k::3])) for k in range(3)]
+
+        extra = dict(tau_eta3=float(tail.tau_eta), prequential_D_var3=float(tail.D),
+                     prequential_D_tail=float(tail.D_tail), basis_locked=basis,
+                     basis_lock_step=lock if compare else None, basis_new_sites_count=basis_new,
+                     basis_delta_pred=float(delta), n_seq_rep=nr, n_admitted=len(report.indices),
+                     n_eligible=len(report.eligible), no_eligible_in_box=bool(report.no_eligible_in_box),
+                     no_eligible_in_box_count=no_eligible_count, first_eligible_step=first_eligible,
+                     entry_count=entered, exit_count=exited,
+                     two_cover_gap=max(0., float(report.upper-report.lower)),
+                     two_cover_gap_frechet=max(0., float(report.upper-report.robust_returned)),
+                     two_cover_gap_frechet_opt=max(0., float(report.upper-report.robust_opt)),
+                     lp_dual_gap_mean=float(np.mean(lp_gaps)) if lp_gaps else 0.,
+                     branch_lp_gap_mean=float(np.mean(branch_gaps)) if branch_gaps else 0.,
+                     omission_bound_mean=float(np.mean(omissions)) if omissions else 0.,
+                     nonmonotone_rho_count=nonmonotone, recourse_resize_count=resize,
+                     released_capacity_total=release, early_abandon_count=abandon,
+                     per_decision=jobs, reserved_block_hist=dict(reserved),
+                     committed_block_hist=dict(committed), delivered_block_hist=dict(delivered),
+                     tail_switch_count=tail_switches, active_tail_final=bool(tail.active_tail),
+                     link_sat_low_count=counts("link_sat_low_count"),
+                     link_sat_high_count=counts("link_sat_high_count"), link_prox_count=counts("link_prox_count"),
+                     trend_ntrend=[int(a.ntrend) for a in models],
+                     trend_info_I_b=[a.trend_info_I_b for a in models],
+                     trend_info_R_b=[float(a.trend_info_R_b) for a in models],
+                     fit_nonconverged_count=sum(counts("fit_nonconverged_count")),
+                     inference_exception_count=sum(counts("inference_exception_count")),
+                     cut_infeasible_count=int(tail.cut_infeasible_count),
+                     wall_breakdown=wall, n_rebuilds=rebuilds,
+                     n_audits=n_audits, n_audit_repeats=audit_reps,
+                     python=python_version(), numpy=np.__version__, scipy=scipy.__version__,
+                     ard_history=[model.ard_history for model in models],
+                     first_by_level={k: a.tolist() for k, a in first.items()})
+        if cfg.record_trace:
+            extra["decision_trace"] = decisions
+        return FHHetKGResult(B, elapsed, 1000*(elapsed - wall["simulation"])/max(1, B - t0),
+                             X[idx], safe_pi[idx], m, t0, m - m0, nr, len(report.indices), basis,
+                             float(delta), models, tail, snapshots, extra)
