@@ -1,0 +1,2043 @@
+
+=== PAGE 1 ===
+Optimization and Engineering
+https://doi.org/10.1007/s11081-020-09526-7
+
+ RESEARCH ARTICLE
+
+A surrogate‑based cooperative optimization framework
+for computationally expensive black‑box problems
+
+José Carlos García‑García1,2 · Ricardo García‑Ródenas1,2 · Esteve Codina3
+
+
+Received: 4 November 2019 / Revised: 16 June 2020 / Accepted: 16 June 2020
+© The Author(s) 2020
+
+
+Abstract
+Most parallel surrogate-based optimization algorithms focus only on the mecha-
+nisms for generating multiple updating points in each cycle, and rather less atten-
+tion has been paid to producing them through the cooperation of several algorithms.
+For this purpose, a surrogate-based cooperative optimization framework is here pro-
+posed. Firstly, a class of parallel surrogate-based optimization algorithms is devel-
+oped, based on the idea of viewing the infill sampling criterion as a bi-objective
+optimization problem. Each algorithm of this class is called a Sequential Multipoint
+Infill Sampling Algorithm (SMISA) and is the combination resulting from choosing
+a surrogate model, an exploitation measure, an exploration measure and a multi-
+objective optimization approach to its solution. SMISAs are the basic algorithms on
+which collaboration mechanisms are established. Many SMISAs can be defined, and
+the focus has been on scalar approaches for bi-objective problems such as the 휀-con-
+strained method, revisiting the Parallel Constrained Optimization using Response
+Surfaces (CORS-RBF) method and the Efficient Global Optimization with Pseudo
+Expected Improvement (EGO-PEI) algorithm as instances of SMISAs. In addition,
+a parallel version of the Lower Confidence Bound-based (LCB) algorithm is given
+as a member within the SMISA class. Secondly, we propose a cooperative optimiza-
+tion framework between the SMISAs. The cooperation between SMISAs occurs in
+two ways: (1) they share solutions and their objective function values to update their
+surrogate models and (2) they use the sampled points obtained from different SMI-
+SAs to guide their own search process. Some convergence results for this coopera-
+tive framework are given under weak conditions. A numerical comparison between
+EGO-PEI, Parallel CORS-RBF and a cooperative method using both, named CPEI,
+shows that CPEI improves the performance of the baseline algorithms. The numeri-
+cal results were derived from 17 analytic tests and they show the reduction of wall-
+clock time with respect to the increase in the number of processors.
+
+Keywords  Cooperative optimization · Parallel surrogate-based optimization · Black-
+box function · Expected improvement · Radial basis functions
+
+
+
+Extended author information available on the last page of the article
+
+                                                                                    Vol.:(0123456789)1 3
+
+=== PAGE 2 ===
+                                                                                                                              J. C. García‑García et al.
+
+1  Introduction
+
+In many engineering  applications, such as thermodynamic  analysis, engine
+design, structural analysis or reservoir simulation, computer simulations are used
+as models of real systems. The search of the optimal simulation parameters often
+involves optimizing such models. These applications are notable examples of
+black-box optimization in which the analytical expression of the objective func-
+tion and/or the constraints are unknown. The challenges of handling black-box
+functions are: (1) they are computationally expensive, i.e., these simulations are
+time consuming and (2) no gradient-based methods can be used, and thus ana-
+lytically-based stopping criteria are not available. For example, in problems with
+black-box functions such as those in Jakobsson et al. (2010), each engine simula-
+tion takes around 48 h, or in Rezaveisi et al. (2014), the evaluation of a reservoir
+simulation may take several days.
+  Contemporary  simulation-based  optimization  methods  include  heuristic
+methods, stochastic approximations and surrogate-based methods. Metaheuris-
+tics are global optimization methods, but require a large number of iterations
+to achieve convergence, and are impractical for these problems. In order to deal
+with the high computational cost, surrogate models [also known as meta-models
+or Response Surface Methods (RSMs)] are commonly applied in the literature,
+mainly because they use a limited number of function evaluations.
+  This paper focuses on parallel surrogate-based optimization methods. The
+inclusion of multiple points per major iteration to update the surrogate model
+allows us to take advantage of parallel computing capabilities, and offers great
+potential for reducing the wall-clock time required to solve a global optimization
+problem.
+   Previous algorithms (Viana et  al. 2013; Liu et  al. 2017) have taken into
+account multiple surrogate models, working independently or via multi-objective
+optimization, to derive multi-point infill sampling criteria. This study proposes
+a complementary approach based on the cooperation of parallel surrogate-based
+optimization methods. To achieve this goal, first, we introduce a formal defini-
+tion of the class of algorithms that can cooperate with each other. Each algorithm
+in the class is named Sequential Multi-point Infill Sampling Algorithm (SMISA).
+The definition of a SMISA requires the introduction of the so-called exploitation
+and exploration measures. A combination of both measures describes a bi-objec-
+tive problem that, together with the solution method, defines the SMISA. The key
+point is that the exploration measures are independent of the surrogate model and
+this means that: (1) the SMISAs may generate sequentially q points per cycle
+by updating the exploration measure and (2) there is coordination between these
+SMISAs through exploration measures. This framework not only allows existing
+parallel infill criteria to be described but is also a way to generate new methods.
+This framework has been applied to derive a parallel version of the Lower Confi-
+dence Bound-based algorithm given in Dennis and Torczon (1997).
+  The motivation of this cooperation is to create a more robust parallel infill cri-
+terion by combining several with complementary features. For example, different
+
+
+1 3
+
+=== PAGE 3 ===
+A surrogate‑based cooperative optimization framework for…
+
+algorithms can be used, each of them suitable for certain problems depending
+on their dimensionality, the level of uncertainty, the grade of multimodality, etc.
+Through sharing their infill samples during the infill selection process, the perfor-
+mance of the ensemble infill criterion could be better than its components.
+  The remainder of the paper is organized as follows. Section 2 describes the state-
+of-the-art approaches. Section 3 introduces the proposed surrogate-based coopera-
+tive optimization framework, and its theoretical properties are described in Sect. 4.
+Section 5 illustrates the performance of these algorithms on a number of benchmark
+functions. Finally, our concluding remarks are given in Sect. 6.
+
+
+2  Prior research
+
+We consider the following optimization problem:
+
+                             Minimize f(x)                                   x∈D                                         (1)
+where the objective function is not known in a closed form, i.e. it is a black-box
+function. We will assume that the value of the objective function can be calculated,
+for example, by doing a simulation or experiment in a laboratory (for instance,
+chemically) to give the value of f or at least to obtain an approximate value for f.
+This approximation can be caused by a truncation of the execution or to the intro-
+duction of noise in the experiment, when it is not possible to control all the param-
+eters involved.
+  We assume that the problem (1) has the following features:
+
+1. D is a compact set of ℝ휈;
+2.  x ∈D is a vector of continuous variables;
+3.   f is continuous on D;
+4.  there is a single objective function;
+5.   f is expensive to evaluate;
+6.   f is a black-box function and no analytical derivatives of f are available.
+
+   Surrogate-based optimization techniques are a successful strategy for solving this
+kind of computationally expensive optimization problem. A prototype scheme is
+shown in Algorithm 1.
+
+
+
+
+
+                                          1 3
+
+=== PAGE 4 ===
+                                                                                                                              J. C. García‑García et al.
+
+  The procedure begins with an initialization phase in which a set of samples is
+chosen. In this phase, experimental design techniques such as Symmetric Latin
+Hypercube Designs (SLHD) (Ye et al. 2000), CORNER (Müller 2012) or Minimax
+and Maximin distance designs (Johnson et al. 1990) are usually used.
+   In Step 2, an approximation of the expensive objective function is built using the
+set of sampled points; this is the so-called surrogate model. Several surrogate mod-
+els have been proposed for approximating the expensive objective function, such
+as polynomial response surface models, moving least squares, radial basis func-
+tions (RBFs), kriging methods, artificial neural networks, support vector regression
+or combinations of these. A review of these methods is given in Vu et al. (2017)
+and Forrester and Keane (2009). This approximation of the objective function may
+have a local character, such as polynomial response surfaces which are defined on
+a region of interest. In contrast, with global approximations such as artificial neu-
+ral networks, radial basis functions or kriging methods, all the points for which the
+objective values are known are used to build the surrogate model for the expensive
+function.
+   In Step 3, an infill sampling criterion is designed using the surrogate model. The
+point selection criterion should balance the information from the unexplored fea-
+sible region with the search in promising areas of the design space (according to
+the surrogate model). From a global optimization view, these issues are respectively
+known as exploration and exploitation stages. Depending on the weights of these
+factors, the search is driven more towards optimization or to filling of the feasible
+region.
+   This is a sequential scheme in which a single point is introduced at each major
+iteration. To enable the incorporation of multiple new samples at each updating
+cycle, parallel infill strategies have been proposed in recent years to reduce the opti-
+mization wall-clock time. A taxonomy of these methods can be considered accord-
+ing to two fundamental features: (1) the use of single/multiple infill criteria and (2)
+how they approach the exploration/exploitation stages. In essence, it is a bi-objective
+optimization problem and this can be approached through Pareto dominance or by
+weighting to balance exploration and exploitation. A rough taxonomy classifies par-
+allel algorithms into three large groups:
+
+•  Single infill criterion These methods address the bi-objective nature of the explo-
+    ration/exploitation dilemma through scalarization methods in multi-objective
+   optimization such as the weighting methods. This group of methods uses one
+   optimization on one parametrized infill criterion to select a new point and leads
+    to a sequential point generation scheme. Within these methods, a distinction
+   should be made between those that employ an uncertainty-based criterion and a
+   distance-based criterion. The algorithms q-points Expected Improvement (q-EI)
+   (Ginsbourger et al. 2010), Kriging Believer (KB), Constant Liar (CL), Efficient
+   Global Optimization with Pseudo Expected Improvement (EGO-PEI) (Zhan
+    et al. 2017), Local Metric Stochastic RBF with Restart (LMSRBF-R) (Regis and
+   Shoemaker 2009), Parallel Constrained Optimization using Response Surfaces
+    (Parallel CORS-RBF) (Regis and Shoemaker 2007c) and parallel Gutmann-RBF
+   (Regis and Shoemaker 2007b, c) fall into this category.
+
+1 3
+
+=== PAGE 5 ===
+A surrogate‑based cooperative optimization framework for…
+
+•  Multiple infill criteria addressed with a multi-objective approach The use of
+   multiple infill criteria allows a multi-objective optimization problem to be stated.
+   These methods select q points from the Pareto frontier as the new set of points to
+   be sampled. Some examples in this category are Multi-Objective Infill criterion
+    for Model-Based Optimization (MOI-MBO) (Bischl et al. 2014) and Surrogate
+   Optimization with Pareto Selection (SOP) (Krityakierne et al. 2016).
+•  Multiple independent infill criteria. These techniques employ multiple infill cri-
+    teria, derived from multiple surrogate models and/or multiple measures, and get
+   q points from q different criteria. The algorithms Multiple Surrogate Efficient
+   Global Optimization (MSEGO) (Viana et al. 2013) and that given in Beaucaire
+    et al. (2019) belong to this category.
+
+  We will now review the above methods starting with the first group for uncer-
+tainty-based measures. The simplest infill criterion considers the addition of a single
+point at the current iteration. In Jones et al. (1998) Efficient Global Optimization
+(EGO) is proposed, which is one of the most widespread methods. This method is
+based on kriging basis functions (Krige 1951), which provide the error in the esti-
+mates of the surrogate model. EGO uses the Expected Improvement (EI) metric to
+define the infill criterion which balances the need for a surrogate objective value
+(exploitation) together with the uncertainty of the model (exploration).
+  The first parallelization strategy of EI was based on introducing all the maxima
+found in the EI by the search algorithm (Schonlau 1997; Sóbester et al. 2004). In
+Ginsbourger et al. (2010) the EI approach is generalized to a multi-point optimi-
+zation criterion, the so-called q-EI. Ginsbourger et al. (2010) analyzes the analytic
+formula for the case q = 2 , but solving for the case q > 2 requires expensive Monte
+Carlo simulations of Gaussian vectors. To reduce the corresponding computational
+burden, two heuristics, Kriging Believer (KB) and Constant Liar (CL), are intro-
+duced to obtain approximately q-EI optimal designs. Parr et al. (2012) uses the q-EI
+criterion to handle constraints using a probabilistic approach. Zhan et al. (2017)
+proposes a new infill criterion named Pseudo Expected Improvement (PEI) defined
+by the multiplication of the EI criterion by an influence function of the sampled
+points. This method selects sequentially the q candidate points by the optimization
+of the PEI criterion. The resulting algorithm is called EGO-PEI and numerically it is
+shown that EGO-PEI gains significant improvements when compared with CL.
+  The methods based on a single infill criterion that do not have an uncertainty
+structure use distance-based refinements. For general surrogate models, Regis and
+Shoemaker (2007a) introduces the Metric Stochastic Response Surface method
+(MSRS) to choose the candidate point as the best weighted score from two criteria:
+estimated function value obtained from the response surface model, and minimum
+distance from previously evaluated points. Regis and Shoemaker (2009) proposes
+a parallel extension of MSRS to reduce the total elapsed time required by response
+surface-based global optimization methods. The numerical experiments show that
+the so-called LMSRBF-R is competitive with the alternative parallel RBF methods.
+  The CORS-RBF algorithm was introduced in Regis and Shoemaker (2005,
+2007b). This method chooses the next point by optimizing the surrogate model but
+restricts the feasible region, requiring the new point to be away from the current
+
+                                          1 3
+
+=== PAGE 6 ===
+                                                                                                                              J. C. García‑García et al.
+
+points by a certain threshold. This threshold is iterated between a set of values allow-
+ing exploration stages for large values and, in other iterations, exploitation stages for
+small values. This sampling strategy is dense and converges to the global optimum.
+A parallel version of CORS-RBF is introduced in Regis and Shoemaker (2007c).
+  Gutmann (2001) proposes a radial basis function method for global optimization
+(Gutmann-RBF). The infill criterion used is simply to add a new single point and it
+is based on the “least bumpy” of the interpolation surface. This criterion requires an
+estimate of the optimal value of the problem. This value changes from iteration to
+iteration in order to balance the exploration and exploitation stages. Regis and Shoe-
+maker (2007b, c) parallelize the Gutmann-RBF based on the parametrization of the
+Bumpiness Minimization Subproblem (BMS).
+  Under a multi-objective perspective, the multiple  infill criteria are addressed
+simultaneously instead of aggregating them into a single criterion. These methods
+give an approximate Pareto frontier of q points. Bischl et al. (2014) proposes the
+MOI-MBO method, which is based on kriging models and takes into account both
+the diversity and the expected improvement of the proposed points. The numerical
+experiments show that MOI-MBO outperforms single-step EGO. Horn and Bischl
+(2016) applies an extension of this algorithm to the hyperparameter tuning problems
+in machine-learning algorithms.
+   Krityakierne et al. (2016) proposes a parallel surrogate-based algorithm where
+simultaneous candidate searches are performed around the Pareto centers, called
+SOP, which considers the trade-off between exploration and exploitation stages as a
+bi-objective optimization problem where the two objectives are the expensive func-
+tion value of the point and the minimum distance of the point to previously evalu-
+ated points. In SOP, unlike in LMSRBF-R, the new points are randomly obtained
+from the different centers.
+  An example of algorithms from the third group is the MSEGO algorithm, given
+in Viana et al. (2013). MSEGO uses q general surrogate models. MSEGO imports
+error estimates from different instances of kriging models and uses them with all
+other surrogates; as a result, a different EI is obtained for each surrogate, and maxi-
+mizing EIs, provides up to q points per cycle. Liu et al. (2017) addresses the aero-
+dynamic shape optimization of transonic wings by using a combination of multiple
+infill criteria, with each criterion choosing a different sample point. This method
+does not establish coordination mechanisms between criteria.
+  A class of parallel methods that can be seen as an adaptation of metaheuristic
+algorithms to expensive black-box optimization problems are parallel surrogate-
+assisted evolutionary algorithms (Díaz-Manríquez et al. 2016).
+   Potter and Jong (1994) proposes a cooperative co-evolutionary framework for
+optimization. Its initial objective was to improve the performance of Genetic Algo-
+rithms and other Evolutionary Algorithm-based optimizers. This seminal work has
+been extended and applied to large-scale black-box optimization by using surro-
+gate models (Yi et al. 2016; Omidvar et al. 2017; Wang et al. 2018; Blanchard et al.
+2019, among others). These approaches divide the problem into several smaller
+subproblems and then solve them individually by using an evolutionary algorithm.
+The cooperative strategy is established between individuals from the different sub-
+populations. Each individual is concatenated with the best candidates from the other
+
+1 3
+
+=== PAGE 7 ===
+A surrogate‑based cooperative optimization framework for…
+
+subpopulations, to form a complete candidate solution, which is then fed into the
+objective function. The cooperation strategy between the evolutionary algorithms
+leads to a partition of the search space and allows the so-called curse of dimension-
+ality to be addressed.
+   In a situation of surrogate-based multiobjective evolutionary algorithms, Mar-
+tinez Zapotecas and Coello Coello (2013) used cooperative RBF networks, with the
+aim of improving the prediction of the objective function values. The cooperative
+strategy used in evolutionary algorithms is a mechanism to improve the performance
+of the algorithm, but in this paper it is used to coordinate several infill sampling
+criteria.
+  We have not reviewed other types of parallel algorithms as they deviate from the
+methods proposed in this article and the interested readers can consult a more com-
+prehensive review of the literature in Haftka et al. (2016).
+
+
+3  A surrogate‑based cooperative optimization framework
+
+The section is structured as follows. First, we define the class of algorithms that
+can be used to cooperate to find the optimal solution. Each algorithm of this class
+is named Sequential Multi-point Infill Sampling Algorithm (SMISA). The definition
+of a SMISA is based on bi-objective optimization to derive q-points infill sampling
+criteria using a single surrogate model. The algorithms of this class (the SMISAs)
+are those that may be chosen to work cooperatively.
+  We then describe a synchronous cooperative scheme for SMISAs in which paral-
+lel computing capabilities are used to evaluate the expensive objective function.
+
+
+3.1  SMISA: a type of q‑points infill sampling criterion based on a single surrogate
+   model
+
+In order to solve the optimization problem described in Sect. 2, we are interested in
+algorithms that have a general structure like that shown in Fig. 1. The essential char-
+acteristic is that the sampling strategy does not generate a single point y per cycle
+but a set Yt = {y∗1, … , y∗q} of q points in each major iteration t.
+   In these algorithms, the number of retained points may be up to k. This is because,
+in the infill criterion with q points, the number of generated points can become large,
+thus taking more time to update the surrogate model. We propose a criterion called
+the pruning strategy to restrict the number of retained points to update the surrogate
+model. This is secondary in this research and is analyzed in “Appendix 2”.
+  The SMISAs exhibit the structure shown in Fig. 1. A first step in the formaliza-
+tion of a SMISA is the stating of the infill sampling criterion, based on two essential
+criteria:
+
+1.  reduction of the level of uncertainty in the region and
+2.  the sampled area is close to the most promising regions.
+
+                                          1 3
+
+=== PAGE 8 ===
+                                                                                                                              J. C. García‑García et al.
+
+
+
+
+
+Fig. 1   Parallel surrogate-based optimization framework
+
+   Conditions (1) and (2) will define respectively the exploration and exploitation
+capacities of the resulting SMISA. Mathematically, it is bi-objective in nature and
+can be expressed as:
+             MaximizationF = (Exploration(x), Exploitation(x))⊤.                   x∈D                                                           (2)
+  The formalization of the problem (2), in this paper called the sampling prob-
+lem, requires the definition of indexes to measure criteria (1) and (2). In this paper,
+exploration measure means an index that allows us to evaluate the quality of a new
+solution with respect to the uncertainty of the whole search space, while exploita-
+tion measure is an index that allows us to estimate the improvement of the objective
+function at a new point. These concepts will be formalized as follows.
+
+Definition 1  (Exploration measure) An exploration measure of a set D sampled on
+the set Z ⊆D is any function
+                       d∶P(D) × D ↦ℝ
+                                      (Z, x) ⇝dZ(x)
+where P(D) is the power set of D and for all x ∈D and for all Z, Z′ ⊆D , the follow-
+ing conditions are satisfied:
+
+1 3
+
+=== PAGE 9 ===
+A surrogate‑based cooperative optimization framework for…
+
+1.  dZ∪Z (x) ≤dZ(x),
+2   dZ(x) ≥0,
+3.  dZ(x) = 0 ⇒x ∈cl(Z) , where cl(Z) is the closure set of Z.
+
+   Condition (1) indicates that the uncertainty decreases if new points are added to
+the sampled set, Condition (2) expresses that there is always uncertainty and, when
+the cardinality of Z is finite, Condition (3) implies that if there is no uncertainty at a
+point x, i.e. dZ(x) = 0 , then it must have been sampled, i.e. x ∈Z . Note that the car-
+dinality of Z is finite in the practical application of the algorithms.
+
+  The exploitation measures estimate the objective function at a point x or alterna-
+tively, the improvement in the objective function with respect to a set of previously
+sampled points. Several measures of this type have been defined in the literature.
+We have provided a definition of the exploitation measure using the lowest common
+denominator of all of them, to be able to accommodate them in a unified definition;
+the essential element is that they use a decreasing transformation of the surrogate
+model to do so.
+
+Definition 2  (Exploitation measure) Let Z ⊆D and let SZ(x) be a surrogate model
+of f(x), defined on the set Z, then an exploitation measure is a transformation of
+SZ(x) , i.e. wZ(x) ∶= 휓(SZ(x), x) , in which the function 휓(s, x) is decreasing on the
+variable s for all x ∈D.
+
+  The infill sampling criterion has a bi-objective nature: (1) a goal defined by
+means of the exploration measure dX(y) to weigh the current uncertainty level of the
+different parts of the region D and (2) a second goal expressed by the exploitation
+measure wX(y) to assess the quality of y to be a minimum of the objective function.
+The infill sampling criterion, i.e the sampling problem, is stated as:
+
+   Bi-objective infill sampling criterion
+                Maximize  퐅= (dX(y), wX(y))⊤
+                                                                                    (3)
+                  Subject to:  y ∈D
+
+  The parallel infill criterion consists of the selection of q points of the Pareto fron-
+tier of the bi-objective problem (3). A basic multi-objective optimization method is
+the 휀-constrained method, which maximizes one objective subject to the additional
+constraint derived from the other objective. One issue with this approach is that it is
+necessary to preselect which objective to maximize. We consider:
+
+                         Maximize   wX(y)
+                            Subject to:   dX(y) ≥휀                            (4)
+                                        y ∈D
+
+
+                                          1 3
+
+=== PAGE 10 ===
+                                                                                                                              J. C. García‑García et al.
+
+where 휀 represents the worst value dX that is allowed to be taken. It has been shown
+that if the solution to the problem (4) is unique, then it is a Pareto optimal solution.
+  Note that, unlike what happens with the exploitation measures, the exploration
+measures are independent of the function f(x). It allows the exploration measure to be
+updated each time a new point is obtained. In each major iteration, the surrogate model
+SX(x) is updated on the set of sampled points X, and it is necessary to know the value of
+the objective function f(x) at every point x ∈X , but the exploration measure dX(y) can
+be updated each time in problem (4), which is solved without the need to evaluate the
+objective function at these new points. We now formalize this. Let {y∗1, … , y∗j−1} be the
+previously generated points and let Zj ⊆X ∪{y∗1, … , y∗j−1} , we define the jth point y∗j to
+be added to the sampled points as an optimal solution of the problem:
+
+   Modified 휺-constrained method → Hard multi-point infill criterion
+
+                    Maximize   wX(yj)
+                      Subject to:    dZj(yj) ≥휀j                                 (5)
+                                                yj ∈D
+
+  The selection of values of 휀j is problematic as for many values of 휀j there will be no
+feasible  solution. A way of choosing  휀j  to avoid  this  is  to  set  휀j = 훽j훥j with
+훥j = Maximize x∈DdZj(x) and 0 ≤𝛽j < 1.
+  The problem (5) may contain many local minima and optimizers such as metaheuris-
+tics may be good choices to address it. These methods have been developed intensively
+for unconstrained optimization (García-Ródenas et al. 2019) leading to the considera-
+tion of another way to scalarize a bi-objective optimization problem. Assuming that the
+exploitation measure satisfies wX(y) > 0 for all y ∈D , the following sampling problem
+is stated:
+
+   Alternative scalarization approach → Soft multi-point infill criterion
+
+                   Maximize   dZj(yj)wX(yj)
+                                                                                    (6)                      Subject to:    yj ∈D
+
+If we compare the two problems (5) and (6), we observe that the problem (6) attempts
+to satisfy the constraints of the problem (5) in a soft way. For this reason, we refer to the
+approach (5) as hard and the criterion (6) as soft.
+  The sequential multi-point infill sampling criterion is summarized in Algorithm 2.
+
+
+
+
+
+1 3
+
+=== PAGE 11 ===
+A surrogate‑based cooperative optimization framework for…
+
+
+
+
+
+  Once the above definitions have been introduced, we will formalize the following
+concept.
+
+Definition 3  (SMISA) A Sequential Multi-point Infill Sampling Algorithm (SMISA)
+is any algorithm of the parallel surrogate-based optimization framework given in
+Fig. 1 in which the infill sampling criterion is defined by Algorithm 2.
+
+  The SMISA framework only includes sequential infill sampling processes. Other
+approaches, such as q-EI or multimodal optimization, do not belong to this algo-
+rithmic class. The objective in formulating this class of algorithms is to determine
+which can be included in the cooperative scheme. Furthermore, this unified over-
+view also allows the development of new algorithms by combining elements of the
+existing ones.
+
+
+3.2  Instances of sequential multi‑point infill sampling algorithms
+
+There are several algorithms described in the literature that fall within this frame-
+work. Two noteworthy examples are: EGO-PEI, developed in Zhan et al. (2017)
+and Parallel CORS-RBF, described in Regis and Shoemaker (2007c). This section
+outlines the realization of these algorithms as instances of SMISAs, and a new one
+is being proposed, which consists of a parallel version of the Lower Bound Confi-
+dence-based algorithm (Dennis and Torczon 1997).
+
+
+3.2.1  The Parallel CORS‑RBF
+
+The Parallel CORS-RBF is a hard approach in which the exploitation measure wX(s)
+is chosen as
+                              wX(x) = −SX(x),                                (7)
+                                            = −1 < 0being SX(s) a radial basis function. In this example 휓(s, x) = −s , and 𝜕𝜓𝜕s
+and it decreases for all x.
+  The Parallel CORS-RBF uses as exploration measure:
+
+                                          1 3
+
+=== PAGE 12 ===
+                                                                                                                              J. C. García‑García et al.
+
+                           dZ(x) = minimize ‖z −x‖2,                                          z∈Z                                       (8)
+where ‖ ⋅‖2 is the Euclidean norm. The measure dZ(x) calculates the shortest dis-
+tance between x and the elements of the set Z. The infill problems for Parallel
+CORS-RBF become:
+
+   Parallel CORS-RBF
+
+                     Minimize   SX(yj)
+                      Subject to:    dZj(yj) ≥휀j                                 (9)
+                                                yj ∈D
+where the set Zj is defined by Zj = X ∪{y∗1, … , y∗j−1} and the parameters 휀j are
+derived from the above parameters 훽j.
+
+3.2.2  The EGO‑PEI
+
+The EGO-PEI algorithm (Zhan et al. 2017) is based on kriging models. A simple
+kriging model can be built as follows:
+                                    f(x) = 휇+ 휀(x),                             (10)
+where 휇 is the mean of the Gaussian process, and 휀(x) is the noise term which is nor-
+mally distributed with mean zero and variance 휎2 . The errors on two points x, z ∈D ,
+i.e. 휀(x) and 휀(z) , are correlated and the correlation depends on the distance between
+these points:
+                     (         )
+                             휈∑
+                    Corr[휀(x), 휀(z)] = exp −    휃k|xk −zk|pk    .
+                                                k=1
+
+  EGO-PEI uses a soft multi-point infill sampling criterion in which the explora-
+tion measure is the product of correlations between the sampled points and the new
+point:
+           ∏
+                      dEGO-PEIZ       (x) =    (1 −Corr[휀(x), 휀(z)]).                                                                             (11)                                       z∈Z
+  Note that, dEGO-PEIZ      (x) satisfies the properties (1)–(3) of a exploration measure.
+  To define the exploitation measure the EGO-PEI algorithm chooses the expected
+improvement (Jones et al. 1998):
+        wX(x) = EIX(x) = 피(max{fmin −SX(x), 0})
+                              (fmin −SX(x) )                                                     (fmin −SX(x) )                                                                             (12)                                                                                                                       ,         = (fmin −SX(x)) 훷                             + 휎X(x) 휙
+                                   휎X(x)                   휎X(x)
+where fmin is the current best function value, i.e. fmin = minx∈Xf(x) ; 훷 and 휙 are the
+normal cumulative distribution and density functions, respectively.
+
+1 3
+
+=== PAGE 13 ===
+A surrogate‑based cooperative optimization framework for…
+
+  To demonstrate that the expected improvement (is an exploitation)    measure, we
+express EIX(x) = 휓(SX(x), x) where  휓(s, z) = 휎X(x)  z훷(z) + 휙(z)  and z(s, x) = fmin−s휎X(x) .                                              )
+                           휕휓                         휕휓(s,                                   x)                                                        −1                                  ⋅휕z                                                                                                                                              .                     =                            = 휎X(x)(훷(z) + z휙(z) + 휙 (z))(Applying the chain rule,                           휕s                                   휕z                                        휕s                                                                           휎X(x)
+
+                                                               2                    √From the definition of 휙(z) =   1                                                                             z2 , there holds that z휙(z) + 휙 (z) = 0 , and                               2휋e−1
+     𝜕𝜓(s, x)                                                             𝜕𝜓
+thus        = −𝛷(z) < 0 because 0 < 𝛷(z) < 1 for all z. The condition 𝜕s < 0 is       𝜕s
+satisfied.
+   Finally, the sampling problem is stated:
+
+  EGO-PEI
+
+                 Maximize   dEGO-PEI                                                      Zj      (yj)EIX(yj)
+                                                                             (13)
+                   Subject to:    yj ∈D
+where Zj = {y∗1, … , y∗j−1}.
+
+
+3.2.3  The parallel lower confidence bound‑based algorithm
+
+This section introduces a novel parallel surrogate-based optimization algorithm.
+This algorithm can be seen as a parallel version of the Lower Confidence Bound-
+based (LCB) algorithm proposed by Dennis and Torczon (1997). This method is
+based on kriging models, and it employs the infill sampling criterion:
+                      Minimize     SX(y) −훼휎X(y)
+                         Subject to:    y ∈D                              (14)
+
+where 𝛼> 0. A simple interpretation of this infill criterion within the SMISA con-
+siders −SX(x) as the exploitation measure, the standard deviation 휎X(y) ≥0 as the
+exploration measure, and the weighted sum method as optimizer for multiobjective
+optimization of (2).
+  We now re-interpret it as a soft infill sampling criterion, highlighting the great
+degree of generality of the soft approach. We chose
+
+                                     1
+                            wX(x) =                                       SX(x) −휇,                           (15)
+
+                                 dX(x) = 휎X(x);                             (16)
+where 𝜇< minx∈DSX(x) . The exploitation measure is decreasing in the surrogate
+model and positive. The soft infill sampling criterion becomes:
+                                            휎X(y)
+                       Maximize
+                                          SX(y) −휇                         (17)
+                            Subject to:    y ∈D
+
+
+                                          1 3
+
+=== PAGE 14 ===
+                                                                                                                              J. C. García‑García et al.
+
+We now show that problem (17) is equivalent to problem (14). We will apply a
+refinement of the arguments given in Jagannathan (1966) for fractional optimization.
+Both problems are parameterized, respectively by 휇 and 훼 . We will demonstrate that
+given an arbitrary value 𝛼> 0 there is a parameter 휇 so that the fractional problem
+has the same solutions. Let 𝛼> 0 and let y∗ be an optimal solution to the problem
+(14) for this value of the parameter 훼 , we define 휇= SX(y∗) −훼휎X(y∗) . From the
+optimality of y∗ for (14), the following holds:
+                 SX(y∗) −훼휎X(y∗) ≤SX(y) −훼휎X(y) for all y ∈D             (18)
+From the definition of 휇 , we express Eq. (18) as
+                  휇≤SX(y) −훼휎X(y) for all y ∈D                     (19)
+Because −훼휎X(y) ≤0 for all y, Eq. (19) leads to the inequality SX(y) −휇≥0 for all
+y ∈D . Using this inequality to express Eq. (19) as
+                            휎X(y)
+                                훼for all y ∈D                       (20)                          SX(y) −휇≤1
+which, on the other hand, holds as an equality for y = y∗
+                                  휎X(y∗)     1
+                                     훼                             (21)                                SX(y∗) −휇=
+and this in turn, proves the optimality of y∗ for the soft infill sampling criterion.
+  The identification of the exploration and exploitation measures in the infill sam-
+pling criterion allows the introduction of the parallelization procedure for the algo-
+rithm. The key point is that the standard deviation 휎X(y) does not depend on the
+values f(y) in kriging models. Both parametric infill sampling criteria are equivalent.
+The formulation (14) is computationally advantageous because some fractional opti-
+mization techniques, such as Dinkelbach’s method (Ródenas et al. 1999), lead to the
+resolution of a sequence of optimization problems with the same structure as (14)
+instead of solving a single problem of this kind. Finally, the parallel sampling prob-
+lem is stated:
+
+   Parallel-LCB
+                  Minimize   SX(yj) −훼휎Zj(yj)
+                    Subject to:    yj ∈D
+where Zj = X ∪{y∗1, … , y∗j−1}.
+  The upper confidence bound-based algorithm (Srinivas et al. 2010) is obtained
+by replacing −훼 with + 훼 in the infill sampling criterion. The interpretation of
+
+
+
+
+1 3
+
+=== PAGE 15 ===
+A surrogate‑based cooperative optimization framework for…
+
+
+
+
+
+Fig. 2   Multiple sequential multi-point infill sampling algorithms
+
+
+this algorithm within SMISA supports the use of the lower bounds instead of
+upper bounds.
+
+
+3.3  Coordination of the sequential multi‑point infill sampling algorithms
+
+We assume the case shown in Fig. 2 in which multiple surrogate models and mul-
+tiple exploitation/exploration measures are being used in the optimization. Cer-
+tain combinations of these options, in conjunction with a soft or hard approach,
+provide the available SMISAs. In this section we have developed a synchronous
+scheme for multiple SMISAs. This scheme is a generalization of a single SMISA
+to the case of considering multiple SMISAs.
+  The cooperation mechanisms are established in two ways: the first is to share
+the points generated in the updating of the surrogate models, and the second is
+that each SMISA takes into account, in the sampling process, the regions that
+are being explored by the rest of the SMISAs to avoid over-emphasis on these
+regions. The aim is to derive ensemble infill sampling criterion in which the per-
+formance will be better than their components SMISAs.
+  Algorithm 3 shows the cooperative scheme. In this approach, the infill sam-
+pling problems (5) and (6) are still solved in a sequential manner. When updating
+the exploration measures, both the points generated by a given SMISA and the
+rest of the SMISAs are taken into account.
+
+                                          1 3
+
+=== PAGE 16 ===
+                                                                                                                              J. C. García‑García et al.
+
+
+
+
+
+4  Convergence analysis
+
+In this section, we analyze the convergence of the cooperative algorithms using mul-
+tiple SMISAs. We denote by x∗∈D a solution of our optimization problem, i.e.,
+f(x∗) = minimize x∈Df(x).
+  The starting point for our analysis is provided by the following theorem showing
+that it is sufficient for an algorithm to generate a dense set of points in the feasible
+region to demonstrate its convergence.
+
+Theorem 1  (Torn and Zilinskas 1989) Let D be a compact set. Then an algorithm
+converges to the global minimum of every continuous function on D if and only if its
+sequence of iterations is everywhere dense in D.
+
+  Since every dense set has an infinite number of points, we will assume that
+the SMISAs do not perform the pruning operation and so retain all generated
+points (i.e k = +∞ ). We introduce the superscript (s) associated with the SMISA
+and the subscript n to refer to the nth internal iteration of the algorithm s. In this
+way, the following notation y(s)n  for all n and for s = 1, … , p refers to the nth gen-
+erated point by the SMISA s. We will begin our discussion on the convergence
+
+
+1 3
+
+=== PAGE 17 ===
+A surrogate‑based cooperative optimization framework for…
+
+of the cooperative approach assuming that a particular SMISA algorithm  s′
+employs the hard approach (Case a).
+
+Theorem 2  (Convergence of the cooperative algorithm: Case a) Let f(x) be continu-
+ous functions on a compact set D . Suppose that there exists a SMISA s′ , that employs
+a hard approach (5) satisfying the following assumptions:
+
+1.  the exploration measure d(sZn ) (y) is given by (8),
+2.  the rule to select the parameters 휀(sn  ) is:
+
+     𝜀(s                                                                                                                                              ) > 0,      n                                                                                            n             ) = 𝛽(sn  ) 𝛥(sn  ) where 𝛥(sn  ) = Maximizex∈D    d(sZn ) (x) and 0 ≤𝛽(sn  ) < 1 and limn→∞sup𝛽(s
+3.  the relationship {y(s1  ) , … , y(sn−1})  ⊆Z(sn  ) is satisfied, and
+4.   it generates an infinite sequence {y(s1  ) , y(s2  ) , …};
+         then the cooperative algorithm converges to the global minimum.
+
+Proof  See “Appendix 1”.                               ◻
+
+   Next, we will analyze the convergence of another configuration of the coop-
+erative algorithms, consisting in a particular SMISA using a soft approach (Case
+b).
+
+Theorem 3  (Convergence of the cooperative algorithm: Case b) Let f(x) be a con-
+tinuous function on a compact set D . Suppose that there exists a SMISA s′ that
+employs a soft approach (6), satisfying the following assumptions:
+
+1.  the exploration measures d(sZn ) (y) are given by (8),
+2.  the exploitation measure satisfies
+      0 < m < wX(x) < M for all x ∈D and for all X ⊂D,                   (22)
+3.  the relationship {y(s1  ) , … , y(sn−1})  ⊆Z(sn  ) holds, and
+4.   it generates an infinite sequence {y(s1  ) , y(s2  ) , …};
+         then this cooperative algorithm converges to a global minimum.
+
+Proof  See “Appendix 1”.                               ◻
+
+  Theorems 2 and 3 can be applied to a single SMISA, obtaining as corollar-
+ies two sufficient conditions of convergence for the algorithmic class SMISAs.
+In general, any sufficient condition of convergence of the cooperative algo-
+rithm should be applicable to a single SMISA and therefore would establish the
+convergence of the sole SMISA. The convergence of a certain SMISA s′ is an
+implicit assumption for any sufficient condition of convergence of a cooperative
+algorithm.
+
+
+                                          1 3
+
+=== PAGE 18 ===
+                                                                                                                              J. C. García‑García et al.
+
+5  Numerical experiments
+
+5.1  Parallel surrogate‑based optimization algorithms
+
+The algorithm proposed in this paper describes a cooperative strategy among a
+family of parallel surrogate-based optimization algorithms (defined in Sect. 3.1).
+As previously mentioned, each element of this algorithmic class  is called a
+SMISA. They share the points sampled to update the surrogate models and their
+exploration measures enable them to be coordinated. It is therefore essential to
+define SMISAs that may be complementary in the search tasks.
+   In this numerical experiment the selection of the parallel surrogate optimiza-
+tion algorithms has taken into account an important point found in the work of
+Díaz-Manríquez et al. (2011). Díaz-Manríquez et al. (2011) compared four meta-
+modeling techniques, polynomial approximation, kriging, radial basis functions
+(RBF) and support vector regression (SVR), in order to select the most suitable
+technique to be combined with evolutionary optimization algorithms. They found
+that the best approach to be used in low dimensionality problems can be kriging
+or even SVR. In contrast, when trying to optimize a high dimensional problem,
+then, the best technique is RBF. For this reason, two types of surrogate models
+have been used in the numerical experiments: RBF Thin Plate Spline (TPS) and
+kriging models.
+  We have chosen the following radial-basis-based algorithm: CORS-RBF, intro-
+duced in Regis and Shoemaker (2007c). Regis and Shoemaker reported good
+results for CORS-RBF compared to a parallel multistart derivative-based algo-
+rithm, a parallel multistart derivative-free trust-region algorithm, and a parallel
+evolutionary algorithm. The CORS-RBF method has a comparable performance
+to the parallel Gutmann-RBF method. The CORS-RBF algorithm can be a good
+state-of-the-art exponent in algorithms based on radial basis.
+  A state-of-the-art parallel EGO algorithm is the Constant Liar approach. Zhan
+et al. (2017) proposed the EGO-PEI algorithm and conducted a numerical experi-
+ment on 6 test problems, showing that the EGO-PEI algorithm performs signifi-
+cantly better than the Constant Liar approach. This result is the motivation for
+choosing EGO-PEI as a representative of the parallel algorithms based on kriging
+models.
+  As shown in Sect. 3.2 CORS-RBF and EGO-PEI algorithms are instances of
+this family of parallel surrogate optimization algorithms and they have been cho-
+sen as SMISAs; the resulting cooperative algorithm is named CPEI. A proper
+acronym for this algorithm could be CORS-RBF + EGO-PEI, but due to its exces-
+sive length we have preferred to shorten it to CPEI. We are interested in creating
+a strategy that combines the advantages of CORS-RBF and EGO-PEI regarding
+the dimensionality of the problem.
+  We also conduct a numerical experiment on the performance of Parallel Lower
+Confidence Bound-based algorithm in “Appendix 3”. Parallel LCB is proposed
+as a new instance of the SMISA framework and it is also based on kriging mod-
+els. For this reason, Parallel LCB is compared with EGO-PEI. This experiment
+
+
+1 3
+
+=== PAGE 19 ===
+A surrogate‑based cooperative optimization framework for…
+
+Table 1   The Dixon–Szegö test                                 Function        Z∗          휈   # local min  Domain Dbed
+                                Branin              0.3979   2    3           [−5, 10] × [0, 15]
+                                  Goldstein–Price      3.0000   2    4           [−2, 2]2
+                             Hartman 3      − 3.8628   3    4             [0, 1]3
+                             Hartman 6      − 3.3224   6    6             [0, 1]6
+                                Shekel 5      − 10.1532   4    5             [0, 10]4
+                                Shekel 7      − 10.4029   4    7             [0, 10]4
+                                Shekel 10      − 10.5364   4   10             [0, 10]4
+
+
+Table 2   The BBOB test suite                                 Function          Description
+
+                            F15               Rastrigin function
+                            F16               Weierstrass function
+                            F17               Schaffers F7 function
+                            F18               Schaffers F7 function, moderately ill-conditioned
+                            F19             Composite Griewank–Rosenbrock function F8F2
+                            F20              Schwefel function
+                            F21               Gallagher’s Gaussian 101-me peaks function
+                            F22               Gallagher’s Gaussian 21-hi peaks function
+                            F23              Katsuura function
+                            F24             Lunacek bi-Rastrigin function
+
+
+addresses the secondary objective of showing that SMISA contains novel algo-
+rithms that can be considered as part of the state of the art.
+
+5.2  Test problems
+
+We use seven benchmark functions taken from Dixon–Szegö test bed (Dixon and
+Szegö 1978) and ten benchmark noiseless functions taken from the Real-Parame-
+ter Black-Box Optimization Benchmarking (BBOB) test suite (Hansen et al. 2009),
+namely functions F15–F24. The first set of functions has been widely used in the
+literature and is composed of small-size problems (see Table 1 for descriptive sta-
+tistics); these test functions have one global minimum. All test functions of the sec-
+ond suite (see Table 2) have 10 dimensions and are multimodal, their actual search
+region is given as [−5, 5]10 . The test problems are analytic so we do not need to
+worry about the computational time.
+
+5.3  Experimental setup
+
+We use a thin plate spline RBF interpolation model for CORS-RBF and CPEI.
+The kriging models for EGO-PEI and CPEI are built using the DACE (Design and
+
+                                          1 3
+
+=== PAGE 20 ===
+                                                                                                                              J. C. García‑García et al.
+
+Analysis of Computer Experiments) toolbox (Lophaven et al. 2002) with the fol-
+lowing setting: Zero-order polynomial regression function (regpoly0), Gauss-
+ian correlation function (corrgauss) and the initial guess on the hyperparam-
+eter 휃 is set to 1. Note that the CPEI is convergent by applying Theorem 2. The
+parameters 훽n of CORS-RBF have been taken by cycling their values in the list
+{0.9, 0.75, 0.25, 0.05, 0.03, 0} and therefore the CPEI meets the hypothesis (2) of
+Theorem 2. Hypotheses (1) and (3) are satisfied due to the CORS-RBF definition
+and therefore CPEI and CORS-RBF are convergent by Theorem 2.
+  We use a SLHD sampling (Ye et al. 2000) to generate the initial design for all
+three algorithms. The size of the initial experiment was set to 2(휈+ 1) points. All
+algorithms use the same initial experimental design in order to mitigate the effect of
+the initial experiment on the performance. We ran twenty trials for each algorithm,
+for each value of q and for each test problem.
+  The three algorithms are run with q = 4 , q = 8 and q = 12 function evaluations
+per cycle. Each algorithm requires solving q infill sampling problems per main itera-
+tion. The pseudo-expected improvement function is optimized by Particle Swarm
+Optimization (PSO) (function particleswarm in MATLAB). The PSO algo-
+rithm is executed with the following setting:
+
+1. Swarm size: 50
+2. Maximum iterations: 100
+3.  Self adjustment weight ( c1 ): 1.49
+4.  Social adjustment weight ( c2 ): 1.49
+
+  The infill sampling criterion for CORS-RBF is a constrained optimization prob-
+lem and we use the Interior Point (IP) algorithm (function fmincon in MATLAB).
+The interior point method is executed using the default values and setting:
+
+1. Maximum iterations: 1000
+2. Maximum function evaluations: 3000
+
+  The experiments were done on a computer with the AMD Ryzen 5 1600X pro-
+cessor of 3.6 GHz and 6 cores for parallelization. The RAM available was 16 GB
+and the version of MATLAB used was R2017b. Note that in carrying out the experi-
+ments, a total of 244,784 points were generated by solving the corresponding sam-
+pling problems (optimization problems) in Dixon–Szegö test and 1,432,800 points
+in BBOB test suite. The computational cost of carrying out these experiments was
+20 computing days.
+
+
+5.4  Experiment 1: Analysis of the performance on a limited computational
+    budget
+
+Experiment 1 corresponds  to  the  practical  scenario  in which  computational
+resources limit the number of function evaluations that it is possible to perform. In
+this experiment that number has been set to a maximum of 100 principal iterations.
+
+1 3
+
+=== PAGE 21 ===
+A surrogate‑based cooperative optimization framework for…
+
+The goal was to test whether the proposed CPEI algorithm achieves an objective
+function value significantly better than EGO-PEI and CORS-RBF algorithms.
+   Tables 3 and 4 show respectively the mean and the standard deviation of the
+objective function values achieved in the 20 trials for the Dixon–Szegö and BBOB
+test suites. In addition, the Mann–Whitney–Wilcoxon signed rank test is used to
+identify whether or not two algorithms are significantly different. The algorithm in
+each row is compared to the CPEI method and the symbol “−” represents the fact
+that CPEI cannot be compared to itself. When the calculated p value is smaller than
+the significance level 훼= 0.05 , we reject the null hypothesis and both algorithms are
+significantly different with respect to the value of the objective function for a given
+number of cycles. In this case, we indicate with h = 1 that CPEI outperforms the
+other algorithm and with h = −1 , otherwise. We use the value h = 0 to indicate that
+the null hypothesis cannot be rejected.
+  When doing more function evaluations per iteration, it should be expected that
+the algorithm improves the objective function value in less wall-clock time. Zhan
+et al. (2017) has observed that when more points are included in one cycle, the best
+results are not necessarily obtained with the greatest q value. This phenomenon may
+come about because multi-point infill sampling problems [such as those defined in
+Eqs. (5) and (6)] are highly multi-modal and their optimization becomes increas-
+ingly difficult.1 A highlight supported by the numerical results is that this phe-
+nomenon is not present in our implementation of the CPEI algorithm, and the best
+results are obtained when q = 12 for all test problems. On the other hand, the best
+configuration of the EGO-PEI and CORS-RBF algorithms is reached respectively
+when q = 4 and q = 8 for problem F15. This is a relevant feature of the cooperative
+algorithms that makes it possible to take advantage of a larger number of processors.
+  The results confirm the initial assumption and agree with what is emphasized in
+the literature, that kriging models work well for low-dimensional problems such as
+the Dixon–Szegö test bed (fewer than 6 dimensions) while the radial basis models
+are a good alternative for the larger ones such as the BBOB test suite (10 dimen-
+sions). It has been observed that EGO-PEI outperforms CORS-RBF in Dixon–Szegö
+test bed whereas the opposite occurs for BBOB test suite. CPEI has behaved as the
+best alternative between CORS-RBF and EGO-PEI. If we consider the total of the
+17 test problems and for q = 12 , it is observed that CPEI wins in 4 problems to
+CORS-RBF ( h = 1 ), behaves like it in 13 problems ( h = 0 ) and CPEI is never worse
+than CORS-RBF ( h = −1 ). If we analyze the results for the EGO-PEI we find that
+CPEI wins over EGO-PEI in 6 problems ( h = 1 ), ties in 10 ( h = 0 ) and loses in 1
+( h = −1).
+   If we consider all values of q and count which configurations achieve the best
+results, we find that CPEI is the best option for 9 problems, CORS-RBF for 7 prob-
+lems and the EGO-PEI for 6 problems. When a tie occurs, all tied algorithms are
+considered the best option.
+
+
+
+1  Zhan et al. (2017) shows that the performance of the EGO-PEI is sensitive to the quality of the opti-
+mizer of the PEI function, defined in (6).
+
+                                          1 3
+
+=== PAGE 22 ===
+                                                                                                                             J. C. García‑García et al.
+
+
+
+
+    h – 0 0 – 0 1 – 0 0 – 0 0 – 0 0 – 0 1 – 1 1
+
+                  value    p – 0.6542 0.0731 – 0.8519 0.0111 – 0.3703 0.0522 – 0.4115 0.6813 – 0.1913 0.7938 – 0.4781 0.0137 – 0.0090 0.0022
+
+       SD  0.00 0.00 0.00 0.01 0.01 0.01 1.66 1.55 0.03 1.17 1.17 0.04 0.03 0.03 0.06 0.01 0.01 0.01 0.01 0.05 0.01
+   bed
+    test 12                                                                                                     3.30                                                                                                 3.28                                                                                             3.31                                                                                         3.84                                                                                     3.85                                                 9.62                     0.40 0.40 0.40 3.01 3.01 3.01 9.73                                                                  10.12 10.09 10.10 10.36 10.50 10.49 10.48 3.85    =                         −                        −                       −                      −                     −                    −            −           −    q  Avg.         − − − − − − −
+
+
+
+
+
+            1 1            Dixon–Szegö  h – 0 1 – 0 0 – − − – 0 0 – 0 0 – 0 1 – 1 1
+   the
+  on
+    test       value    p – 0.3507 0.0400 – 0.5257 0.0859 – 0.0045 0.0004 – 0.9405 0.3703 – 0.8519 0.0731 – 0.9702 0.0080 – 0.0017 0.0064    rank
+       signed       SD  0.00 0.00 0.00 0.01 0.01 0.01 2.92 1.54 0.03 1.70 1.62 0.04 1.71 0.03 1.82 0.01 0.01 0.01 0.01 0.05 0.01
+         Wilcoxon                                                                                                     3.30                                                                                                 3.27                                                                                             3.31                                                                                         3.84                                                                                     3.85                                                                                 3.85                                                             9.84                                                 9.59                     0.40 0.40 0.40 3.01 3.01 3.01 7.30                                                                                 10.36 10.12 10.49 9.81                                                                  10.12 9.98   the 8=                         −                        −                       −                      −                     −                    −                   −               −              −            −           −    q  Avg.         −  − − −
+   and
+
+
+
+            1 1        trials)
+    h – 0 0 – 0 0 – − − – 0 0 – 0 0 – 0 1 – 1 1
+  20
+   for
+    p – 0.4330 0.6813 – 0.9108 0.4330 – 0.0152 0.0169 – 0.2627 0.3135 – 0.2322 0.3135 – 0.9702 0.0228 – 0.0008 0.0007          deviation       value
+         standard   SD  0.00 0.00 0.00 0.01 0.01 0.01 3.30 2.55 1.15 2.54 1.17 1.99 2.86 0.03 2.72 0.01 0.01 0.01 0.01 0.05 0.02
+   and
+
+
+
+
+    4                                                                                                     3.29                                                                                                 3.26                                                                                             3.31                                                                                         3.84                                                                                     3.85                                                                                 3.85                                                                     9.32                                                         9.34                                                     9.66                                                 8.59                     0.40 0.40 0.40 3.01 3.01 3.01 6.56      (mean                                                                                           10.49 8.80                                                                            10.10 9.41    =                         −                        −                       −                      −                     −                    −                   −                 −                −              −             −            −           −    q  Avg.           −  −
+      value
+         function
+                     Algorithm       CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF          objective
+     The
+           Table 3    Function           Branin                  Goldprice              Shekel5              Shekel7                Shekel10                Hartman3                Hartman6
+
+1 3
+
+=== PAGE 23 ===
+A surrogate‑based cooperative optimization framework for…
+
+
+
+
+        1
+   h – 1 0 – − 1 – 1 0 – 1 0 – 1 0 – 1 0 – 0 0 – 0 0
+
+            value   p – 0.0001 0.7089 – 0.0040 0.0276 – 0.0001 0.9405 – 0.0001 0.7652 – 0.0002 0.0731 – 0.0001 0.7089 – 0.9702 0.6012 – 0.8813 0.4781
+
+                8.34        3.41 3.88 4.75 0.85 1.11 0.51 1.25 4.36 4.64 0.72 1.29 0.91 0.29 0.32 0.18 1.94 0.83 1.65 2.01 2.23 2.86     SD        15.44 14.53
+
+suite    12                                                       33.31                                                            38.18                                                                 35.57                                                                      19.77                                                                           34.41                3.88 52.17 2.65 250.55 254.80 247.85 38.04                                                                                44.14 46.36 44.65 185.85 186.47 185.84 312.60 311.94 312.41 45.83 46.02 46.47  =          −           −            −             −test              −               −  q  Avg.    − − −
+BBOB       1
+the  h – 1 0 – − 0 – 1 0 – 1 0 – 1 0 – 1 0 – 0 0 – 0 0
+on
+test
+            valuerank  p – 0.0001 0.1790 – 0.0124 0.6542 – 0.0001 0.2322 – 0.0001 0.1005 – 0.0017 0.5503 – 0.0003 0.3507 – 0.8813 0.9702 – 0.3507 0.4115
+signed
+                            4.25 4.65 5.28 0.63 1.10 1.04 3.23 4.81 3.87 1.16 0.94 0.94 0.25 0.39 0.28 1.99 1.35 1.64 1.90 2.01 2.94     SD   13.27 14.84 14.47
+Wilcoxon
+the  8                                                  37.59                                                       33.72                                                            37.31                                                                 32.47                                                                      20.47                                                                           30.73                5.80 53.84 0.03 249.21                                                253.11                                                      247.91                                                                                44.99 46.26 45.12 185.98 186.51 185.91 312.96 312.43 312.72 45.91 45.88 46.37  =          −           −            −             −              −               −
+       −        −         −          Avg.and q
+trials)
+20  h – 1 0 – 0 0 – 1 0 – 1 1 – 1 0 – 1 0 – 0 0 – 0 0
+for
+            valuedeviation  p – 0.0001 0.0859 – 0.5755 0.7089 – 0.0001 0.1560 – 0.0001 0.0251 – 0.0333 0.3135 – 0.0003 0.2790 – 0.5257 0.6274 – 0.6542 0.2471
+standard                        3.77 5.12 4.53 0.79 1.64 0.90 3.19 3.35 3.15 0.96 1.25 1.39 0.31 1.12 0.34 2.38 2.15 2.62 7.42 3.48 5.09     SD   14.01 15.46 21.37
+and
+(mean
+  4                                                       33.23                                                            36.62                                                                 31.55                                                                      19.35                                                                           29.09                    15.48 51.15 26.96 247.04 248.21 247.27 36.93                                                                                45.44 46.30 45.80 186.03 187.21 185.95 313.62 313.42 313.76 50.14 47.46 47.87  =          −           −            −             −              −               −value q  Avg.    − − −
+function
+           Algorithm       CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBFobjective
+ The
+Table 4    Function      F15      F16      F17      F18      F19      F20      F21      F22
+
+                                          1 3
+
+=== PAGE 24 ===
+                                                                                                                               J. C. García‑García et al.
+
+
+
+
+
+   h – 0 0 – 0 0
+
+            value   p –  0.0859  0.9405 – 0.4553 0.5755
+
+                0.63 0.43 0.34 7.61     SD                         11.74 11.33
+
+
+
+    12  =            212.68  212.97  212.77 116.64 115.49 117.97  q  Avg.
+
+
+
+
+       1
+   h – 0 − – 0 0
+
+            value   p –  0.2180  0.0333 – 0.4553 0.3317
+
+                0.54 0.55 0.63     SD                    11.77 12.25 19.78
+
+
+
+
+
+  8  =            213.34  213.04  212.87 118.79 116.32 126.17  q  Avg.
+
+
+
+
+         1
+   h – 0 0 – − 0
+
+            value   p –  0.6542  0.7652 – 0.0251 0.0930
+
+                0.61 0.66 0.81    8.92     SD                    10.90     15.76
+
+
+
+
+
+  4  =            213.39  213.54  213.29 127.30 120.27 133.60  q  Avg.
+           Algorithm       CPEI  EGO-PEI  CORS-RBF CPEI EGO-PEI CORS-RBF
+ (continued)
+Table 4  Function     F23        F24
+
+ 1 3
+
+=== PAGE 25 ===
+A surrogate‑based cooperative optimization framework for…
+
+   If we observe which algorithm is the worst for q = 12 , we observe that CPEI
+is worst in only two of the total of 17 problems: F21 and Shekel7. The con-
+clusion drawn from Experiment 1 is that the cooperation strategy improves the
+robustness of the resulting algorithm, showing that for the case analyzed and for
+the algorithms tested, CPEI is a good choice both for problems of small dimen-
+sions and for larger.
+
+
+5.5  Experiment 2: Analysis of performance to establish a predefined relative
+    error
+
+Experiment 1 compares the algorithms in terms of the objective function value for
+a given number of cycles; in Experiment 2, on the other hand, the number of itera-
+tions is not fixed and what is set is the relative error to be reached. The comparison
+is carried out in terms of number of cycles. Due to the great diversity of dimension
+in the test problems, we have considered several stopping criteria. For Dixon–Szegö
+problems (with dimension less than 10) we have used the same criterion as that used
+in Jakobsson et al. (2010), that is, the procedure stops if this relative error is smaller
+than 1% or a maximum of 100 major iterations has been reached. The difficulty in
+solving the BBOB test suite is very diverse and has led us to apply several relative
+errors. We have used a relative error of 150% for problems F15 and F24, of 20% for
+F18, of 5% for F16, of 2% for F21 and F23 and for the rest of the problems we have
+considered a relative error of 15% . The algorithm also stops if a maximum of 100
+major iterations is reached. In order to evaluate the effect of the choice of the rela-
+tive errors we have shown the progress of the algorithms on the BBOB test suite in
+Figs. 3 and 4. It can be observed that the algorithms maintain their ranking through-
+out the optimization process. Therefore, the choice of a given error affects the rate of
+convergence but not the ranking between them.
+  The metrics compared are the number of cycles needed to find the optimum of
+the benchmark problems and the success convergence rate to achieve a near optimal
+solution. Both tests are solved 20 times with each algorithm and each function and
+the mean and standard deviation of the number of cycles required to achieve the
+given relative error are reported. In addition, the convergence success rate is calcu-
+lated, i.e. the quotient between the number of times that a solution within the given
+relative error is reached and the number of attempts (in our case twenty), expressed
+as a percentage.
+   Tables 5 and 6 show the results for the Dixon–Szegö and BBOB test suites,
+respectively. In addition, the Mann–Whitney–Wilcoxon rank sum test is used to
+identify whether or not two algorithms are significantly different with respect to the
+number of cycles. For any algorithm A , we write h = 0 if A and CPEI are not sig-
+nificantly different, we write h = 1 if CPEI is significantly better than A at the 5%
+level of significance, and we write h = −1 , otherwise. The difference between this
+test and the one used in the Experiment 1 is that in this case we consider independ-
+ent samples instead of paired samples.
+  The first notable fact is that when the number of processors q is increased the
+three algorithms improve their performance. This result is essential for the efficient
+
+                                          1 3
+
+=== PAGE 26 ===
+                                                                                                                              J. C. García‑García et al.
+
+
+                   Methods on F15                                   Methods on F16
+
+                                                             CPEI-4P   234
+                                                 50                                                                 PEI-4P            -222                                          -246                       CPEI-4PPEI-4P
+   208                                        40                    CORS-4PCPEI-8P          -226                                          -248                    CORS-4PCPEI-8P
+                                                                 PEI-8P                                                                                                                                                 PEI-8P
+   182                                        30                                                      CORS-8P         -230                                          -250  value                                             20                       CPEI-12P             value                                                   CORS-8PCPEI-12P
+   156                                                         PEI-12P           -233                                          -252                        PEI-12P
+                                                 10                     CORS-12P                                                           CORS-12P   function 130                                                                                                                                                                                                                                 function -237                                          -254
+ best 104                                              80       90      100                                best -240                                              80       90      100
+ Mean 78                                                                                                                 Mean -244
+
+    52                                                                         -248
+
+    26                                                                         -251
+
+    0                                                                         -255
+      0          20          40          60          80         100        0          20          40          60          80         100
+                              # Iteration                                                        # Iteration
+                           (a)                                               (b)
+
+                   Methods on F17                                   Methods on F18
+
+                                                                                                                                                                           -18
+                                                                                                                                       CPEI-4P    -27                                             -33                       CPEI-4P                                                                                                                                                                           -20                                                                PEI-4P           6                                                                                                                                              PEI-4P
+                                                                                                                                                                           -22                                                                                                                      CORS-4P    -28                                             -34                    CORS-4P
+                                                                                                                                                                           -24                                                             CPEI-8P          1                                                                                                                                       CPEI-8P
+    -29                                                       -35                                                                PEI-8P                                                                                                                                              PEI-8P
+                                                     CORS-8P                                                                                                                      CORS-8P
+                                                                                                                                                                           -28    -30                                                       -36                                                             CPEI-12P                                                                                                                                       CPEI-12P  value
+                                                                                                                                                                           -30                                                                                                                                                        value -4-8                                              -26                                                                PEI-12P
+    -32                                             -37                     CORS-12P                                                              -32                        PEI-12PCORS-12P
+                                                                                 -13                                             -34   function -33                                             -38                                                                                                                          function
+ best -34                                              80       90      100                                best -17                                              80       90      100
+ Mean -36                                                                                                               Mean -22-26
+    -37
+                                                                                 -31
+    -38
+                                                                                 -36
+
+
+      0          20          40          60          80         100       0          20          40          60          80         100
+                             # Iteration                                                       # Iteration
+                           (c)                                              (d)
+
+                  Methods on F19
+                                                                      Methods on F20
+   61                                            46.5                       CPEI-4PPEI-4P           13521                                         189.5                       CPEI-4P
+                                                                                                                                                    PEI-4P                                                                                                                                                            189                                                46                    CORS-4P
+   59                                                                         12039                                                                                                                           CORS-4P                                                            CPEI-8P
+                                                                                                                                                                           188.5
+                                                                                                                                             CPEI-8P                                                               PEI-8P
+                                                                                                                                                            188   57                                            45.5                                                                         10557                                                     CORS-8P
+                                                                                                                           CORS-8P                                                                                                                                                                           187.5                                                            CPEI-12P  value                                                                                                                                                 PEI-8P                                                45
+                                                                                                                                             CPEI-12P                                                                                                                                                               value   55                                                               PEI-12P                                                                         9076                                                                                                                                                            187                                                                                                                                                   PEI-12P                                                      CORS-12P
+                                                     44.5                                                                                                                             CORS-12P                                                                                                                                                                           186.5
+   53                                                                         7594   function
+                                                                                                                                                            186                                                                                                                                                                                                                                                              function                                                      80       90      100
+                                                                                                                                                                   80       90      100   51                                                                         6112 best                                                                                                                               best
+
+                                                                         4631 Mean 50                                                                                                                     Mean
+   48                                                                    3149
+
+   46                                                                    1668
+
+   44                                                                    186
+     0          20          40          60          80         100          0          20          40          60          80         100
+                             # Iteration                                                          # Iteration
+                           (e)                                                       (f)
+
+Fig. 3   Average best objective function value found over twenty trials versus major iteration. Global opti-
+mization methods on the test functions F15–F20 (taken from the BBOB test suite)
+
+parallelization of the optimization of computationally expensive black-box prob-
+lems, allowing the use of a large number of processors. For this reason, we note the
+results obtained with q = 12 processors.
+
+1 3
+
+=== PAGE 27 ===
+A surrogate‑based cooperative optimization framework for…
+
+
+                   Methods on F21                                   Methods on F22
+
+                                                314                       CPEI-4P         115                                        51                       CPEI-4P
+   373                                                         PEI-4P                                                                         PEI-4P
+                                                      CORS-4P                                                                       107                                        50                    CORS-4P
+                                                             CPEI-8P                                                                                                                                        CPEI-8P   366                                         313.5
+                                                                 PEI-8P          100                                        49                         PEI-8P
+                                                                                                                       CORS-8P
+                                                                                                                                                       48                                                                                                                                        CPEI-12P  value 359                                       313                    CORS-8PCPEI-12P             value 92
+                                                                                                                                              PEI-12P   353                                         312.5                        PEI-12P
+                                                                                                                         CORS-12P                                                       CORS-12P        84                                        47   function 346                                       312                                                                                                                           function                                             46
+  best 339                                              80       90      100                                best 77                                               80       90      100
+                                                                       69
+   332  Mean                                                                                                                      Mean 61
+   325
+                                                                       54
+   319
+                                                                       46
+   312
+       0          20          40          60          80         100       0          20          40          60          80         100
+                              # Iteration                                                       # Iteration
+                         (a)                                               (b)
+
+                   Methods on F23                                   Methods on F24
+
+                                                             CPEI-4P                                                                    CPEI-4P
+   217                                         213.6                         PEI-4P          263                                       135                         PEI-4P
+                                                      CORS-4P                                                           CORS-4P
+   216                                         213.4                       CPEI-8P         247                                       130                       CPEI-8P
+                                                                 PEI-8P                                                                         PEI-8P
+  value 216                                         213.2                    CORS-8PCPEI-12P             value 230                                       125                    CORS-8PCPEI-12P
+                                                                       214                                                                                                                                              PEI-12P   215                                       213                        PEI-12P
+                                                                                                                                                     120                                                       CORS-12P                                                                                                                         CORS-12P
+                                                    212.8                                     197   function 215                                                                                                                                                                                                                               function
+  best 214                                              80       90      100                                best 181                                              80       90      100
+  Mean                                                                    165   214                                                                                                               Mean 148
+   214
+                                                                       132
+   213
+                                                                       115
+   213
+
+       0          20          40          60          80         100       0          20          40          60          80         100
+                              # Iteration                                                       # Iteration
+                         (c)                                              (d)
+
+Fig. 4   Average best objective function value found over twenty trials versus major iteration. Global opti-
+mization methods on the test functions F21–F24 (taken from the BBOB test suite)
+
+  Now we will analyze the best configuration of the algorithms, obtained when
+q = 12 . If we compare CPEI with CORS-RBF, we observe that CPEI is signif-
+icantly better than CORS-RBF in 6 of the 17 problems, in the other 11 prob-
+lems their differences are not significant. If we compare CPEI with EGO-PEI, we
+observe that in 4 problems CPEI is significantly better than EGO-PEI, in 3 prob-
+lems CPEI is significantly worse than EGO-PEI and in the rest of the problems (a
+total of 10) there are no significant differences between them. The advantage of
+CPEI over EGO-PEI is seen in the convergence rate. Using a significance level
+of 5% and the McNemar test on paired proportions we find that CPEI has a sig-
+nificantly better convergence rate than EGO-PEI on problems F15, F17, F18, F19
+and Hartman6. There are no significant differences for the rest of the problems.
+  To summarize,  if we analyze which is the best algorithm to solve a given
+problem, whether or not this improvement is statistically significant, we observe
+that CPEI is the best at 9 problems, EGO-PEI at 6 and CORS-RBF at 2. This
+shows that cooperation between CORS-RBF and EGO-PEI improves the baseline
+algorithms.
+
+                                          1 3
+
+=== PAGE 28 ===
+                                                                                                                             J. C. García‑García et al.
+
+
+  1%
+    %   100.0 100.0 100.0 100.0 100.0 100.0 95.0 90.0 100.0 95.0 95.0 100.0 100.0 100.0 95.0 100.0 100.0 100.0 100.0 75.0 100.0    within
+
+       1  1  1
+     h – − 1 – − 1 – − 1 – 0 0 – 0 1 – 0 1 – 0 0      solution
+
+ a
+   find            value     p – 0.0004 0.0000 – 0.0374 0.0000 – 0.0176 0.0144 – 0.2298 0.1593 – 0.1332 0.0011 – 0.3301 0.0001 – 0.6752 0.0780
+ to
+                      0.79 0.37 3.36 0.69 0.61 6.40 20.38 9.81 16.57 23.63 18.13 20.17 14.51 5.92 22.71 0.65 0.62 3.70 9.39 31.18 10.94    needed     SD
+
+         12
+    =                Avg.  3.90 3.15 9.45 8.95 8.50 17.85 30.16 17.83 43.75 25.63 20.79 30.30 16.65 13.60 33.89 3.00 3.20 6.85 13.00 19.20 16.70    q       percentage
+    %   100.0 100.0 100.0 100.0 100.0 100.0 45.0 90.0 100.0 95.0 90.0 90.0 95.0 100.0 70.0 100.0 100.0 100.0 100.0 60.0 100.0        convergence     1  1
+  the   h – − 1 – − 1 – 0 0 – 0 0 – 0 1 – 0 1 – 0 0
+  and
+   test            value     p – 0.0129 0.0000 – 0.0102 0.0000 – 0.2913 0.6541 – 0.3609 0.1320 – 0.3503 0.0286 – 0.9647 0.0015 – 0.2030 0.2028
+  sum
+   rank                      0.83 0.60 4.21 1.44 0.94 10.18 33.12 18.25 21.30 18.85 14.39 26.56 14.26 9.52 18.84 1.00 0.83 5.29 13.38 31.69 11.77        SD
+
+
+
+    8
+    =      Wilcoxon                Avg.  4.55 3.95 14.60 12.20 11.40 24.15 50.89 35.83 57.55 25.95 21.89 36.61 22.89 17.95 35.86 3.55 3.50 7.60 17.40 20.17 20.00    q
+  the
+      trials),  %   100.0 100.0 100.0 100.0 100.0 100.0 35.0 70.0 60.0 85.0 95.0 60.0 85.0 100.0 55.0 100.0 100.0 100.0 100.0 50.0 85.0
+ 20
+  for   h – 1− 1 – 1− 1 – 0 0 – 0 1 – 0 0 – 0 1 – 1− 0
+      deviation            value     p – 0.0193 0.0000 – 0.0028 0.0001 – 0.7652 0.1875 – 0.7997 0.0115 – 0.9513 0.1381 – 1.0000 0.0003 – 0.0037 0.9878
+      standard                      1.28 1.21 9.81 2.12 1.82 13.73 31.61 25.48 26.78 24.21 21.13 16.76 24.68 16.58 27.10 1.19 1.27 12.45 31.38 2.01 10.86        SD  and
+
+
+    4
+    =   (mean                Avg.  7.20 6.25 27.15 22.20 20.05 34.55 40.71 43.86 56.67 33.18 31.53 52.42 34.00 32.00 46.00 4.40 4.40 16.20 38.00 7.50 27.71    q
+    cyclesbed
+ oftest
+                                                                                                                                  EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF    number         Algorithm       CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI
+    The                Dixon–Szegö
+    the       Table 5 on  Function           Branin                  Goldprice              Shekel5              Shekel7                Shekel10                Hartman3                Hartman6
+
+1 3
+
+=== PAGE 29 ===
+A surrogate‑based cooperative optimization framework for…
+
+  %   100.0 5.0 85.0 75.0 95.0 55.0 100.0 55.0 100.0 100.0 0.0 90.0 100.0 60.0 100.0 100.0 100.0 100.0 95.0 100.0 100.0 95.0 95.0 90.0
+
+
+
+   h – 0 0 – 0 0 – 1 0 – 1 0 – 1 0 – 1 0 – 0 1 – 0 0
+suite
+test       value   p – 0.8039 0.9029 – 0.1309 0.3112 – 0.0000 0.7445 – – 0.8951 – 0.0002 0.3499 – 0.0001 0.0775 – 0.5139 0.0005 – 0.1431 0.1428
+BBOB
+the     SD   20.76 0.00 26.10 25.17 19.77 22.55 12.99 24.45 4.15 21.75 – 24.08 8.95 22.32 6.98 2.94 6.58 3.08 10.93 17.97 14.28 27.31 27.57 19.18
+on
+
+    12
+  =  q  Avg.   35.00 41.00 37.82 40.80 28.37 48.27 11.30 59.18 8.65 44.10 – 44.61 11.60 40.83 13.35 6.25 14.75 7.90 12.00 16.35 25.25 20.79 23.37 16.78percentage
+
+
+
+  %
+convergence            90.0 5.0 85.0 70.0 85.01 70.0 100.0 75.0 100.0 75.0 0.0 50.0 95.0 55.0 95.0 100.0 100.0 100.0 100.0 100.0 100.0 95.0 95.0 90.01
+the  h – 0 0 – − 0 – 1 1 – 1 0 – 1 0 – 0 1 – 0 1 – 0 −
+and
+test       value   p – 0.4211 0.1655 – 0.0006 0.4761 – 0.0000 0.0014 – – 0.9336 – 0.0238 0.8723 – 0.0973 0.0011 – 0.8709 0.0302 – 0.5191 0.0460
+sum
+rank     SD   22.62 0.00 22.60 21.73 13.72 24.12 3.33 21.60 5.18 21.63 – 23.45 22.47 32.42 15.10 3.81 11.74 5.37 18.60 28.62 23.80 29.38 19.73 13.79
+
+
+
+
+  8Wilcoxon =  q  Avg.   46.11 71.00 40.12 58.00 29.35 50.93 8.30 48.67 12.95 58.80 – 58.90 26.00 53.09 21.74 7.75 13.50 13.40 20.55 26.50 32.50 24.21 24.26 20.61
+the
+                65.0 5.0 35.0 65.0 65.0 55.0 100.0 65.0 100.0 75.0 0.0 25.0 90.0 55.0 65.0 100.0 100.0 100.0 95.0 95.0 90.0 70.0 80.0 80.0trials), %
+20
+for  h – 0 0 – 0 0 – 1 0 – 1 0 – 0 0 – 1 1 – 0 1 – 0 1
+deviation       value   p – 0.2857 0.3618 – 0.0647 0.4005 – 0.0001 0.1710 – – 0.7266 – 0.9641 0.9521 – 0.0027 0.0002 – 0.6503 0.0499 – 0.1450 0.0027
+standard     SD   15.45 0.00 19.86 27.39 26.69 24.70 7.22 27.53 14.28 17.51 – 15.34 22.80 32.33 25.58 5.15 18.82 7.17 28.39 20.44 23.02 22.24 32.42 7.87
+and
+
+
+  4(mean =  q  Avg.   43.00 64.00 35.29 71.23 51.23 64.55 14.75 66.38 21.85 74.47 – 78.60 41.17 43.36 41.08 11.00 24.30 20.00 30.68 22.26 40.39 22.21 35.75 28.13
+cycles
+of
+number  Algorithm       CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF CPEI EGO-PEI CORS-RBF
+ The
+Table 6    Function      F15      F16      F17      F18      F19      F20      F21      F22
+
+                                          1 3
+
+=== PAGE 30 ===
+                                                                                                                               J. C. García‑García et al.
+
+  %  100.0 100.0 100.0 55.0 70.0 45.0
+
+
+
+   h – 0 0 – 0 0
+
+            value   p –  0.5684  0.2488 – 0.7425 0.9696
+
+     SD  9.78 9.06 18.57 27.73 23.47 20.98
+
+    12
+  =  q  Avg.  8.00 9.35 15.20 43.09 44.43 44.11
+
+  %  100.0 100.0 100.0 50.0 50.0 30.0
+
+
+
+
+
+   h – 0 0 – 0 0
+
+            value   p –  0.2494  0.3934 – 0.5202 0.1861
+
+     SD  17.18 10.02 9.33 20.89 26.12 22.87
+
+
+
+
+  8
+  =  q  Avg.  16.00 10.45 10.45 64.30 53.60 41.67
+
+  %  100.0 95.0 90.0 25.0 35.0 20.0
+
+
+
+   h – 0 0 – 0 0
+
+            value   p –  0.6528  0.9650 – 0.0530 0.7302
+
+     SD  23.51 17.07 23.19 23.90 20.45 36.53
+
+
+
+
+  4
+  =  q  Avg.  29.05 23.32 28.61 36.40 67.00 48.00
+           Algorithm       CPEI  EGO-PEI  CORS-RBF CPEI EGO-PEI CORS-RBF (continued)
+Table 6  Function     F23        F24
+
+ 1 3
+
+=== PAGE 31 ===
+A surrogate‑based cooperative optimization framework for…
+
+6  Conclusions and future research
+
+Parallel surrogate-based optimization allows the wall-clock time needed for opti-
+mizing expensive objective functions to be reduced. The performance of these
+techniques varies from one problem to another depending on their characteristics,
+such as their dimensionality, the existence of noise, and so on. As suggested by
+the “No Free Lunch Theorem” (Wolpert and Macready 1997) no algorithm is best
+for solving all types of optimization problem. An area that is presently the subject
+of intensive research is to combine the best features from different algorithms to
+come up with a more effective algorithm in a wider domain of applications.
+  This paper introduces a framework to develop surrogate-based cooperative
+optimization strategies to address computationally expensive black-box prob-
+lems. The essential methodological contributions of this article are: (1) a formal
+definition of a class of parallel optimization algorithms based on a bi-objective
+approach; each algorithm of this class is called a Sequential Multi-point Infill
+Sampling Algorithm (SMISA); (2) a mechanism for the coordination of SMISAs
+and (3) a theoretical analysis on their convergence.
+  Within this framework, we have focused on the combination of a parallel RBF-
+based algorithm, CORS-RBF, and a parallel kriging-based method, EGO-PEI. The
+former algorithm is called CPEI, and has been designed with the goal of obtaining a
+more robust convergence algorithm in a wider class of optimization problems.
+   In the numerical experiments, we compared CPEI with CORS-RBF and EGO-
+PEI on the Dixon–Szegö test bed and the F15–F24 benchmark functions taken
+from the BBOB test suite. The results have two major highlight: (1) the reduction
+of wall-clock time with respect to the number of processors q and (2) the coop-
+erative strategy improves the convergence properties of the baseline algorithms in
+terms of relative error achieved and successful convergence rate.
+  This is a generic algorithmic class and allows multiple instances not analyzed
+in this study. As evidence of this, we have proposed a parallel version of the
+Lower Confidence Bound-based algorithm (Dennis and Torczon 1997). Another
+notable example is that of homogeneous cooperative strategies (García-Ródenas
+et al. 2017) i.e. using the same surrogate-based optimization method with differ-
+ent targets. The simplest example is to run different instances of an algorithm, for
+example CORS-RBF, but using different Latin hypercube designs and/or different
+hyperparameters for the RBF functions.
+  Emmerich et al. (2006) shows that the time complexity for the training of the
+kriging models is O(Nk3휈+ k2휈) , where N is the number of iterations needed to
+adjust the metamodel parameters, 휈 is the dimension of search space, and k is the
+number of training data points. The cooperative framework aims to implement
+massively parallelizable instances and this computational cost highlights the need
+to address the problem of restricting the number of points when updating the sur-
+rogate model. This issue constitutes a future line of research. A pilot experiment
+is discussed in “Appendix 2”: Pruning strategy but it will be necessary to make
+a comparison with other methods proposed in the literature, such as Liu et al.
+(2014) and Tian et al. (2019).
+
+
+                                          1 3
+
+=== PAGE 32 ===
+                                                                                                                              J. C. García‑García et al.
+
+Acknowledgements  This research was supported by Ministerio de Economía, Industria y Competitivi-
+dad-FEDER EU grant with number TRA2016-76914-C3-2-P and the FPU fellowship from Ministerio de
+Educación, Cultura y Deportes with number FPU16/00792. We would like to express our thanks to the
+two reviewers for their extremely valuable comments which have allowed us to improve the paper.
+
+Compliance with ethical standards 
+
+Conflict of interest  The authors declare that they have no conflict of interest.
+
+Open Access  This article is licensed under a Creative Commons Attribution 4.0 International License,
+which permits use, sharing, adaptation, distribution and reproduction in any medium or format, as long as
+you give appropriate credit to the original author(s) and the source, provide a link to the Creative Com-
+mons licence, and indicate if changes were made. The images or other third party material in this article
+are included in the article’s Creative Commons licence, unless indicated otherwise in a credit line to the
+material. If material is not included in the article’s Creative Commons licence and your intended use is
+not permitted by statutory regulation or exceeds the permitted use, you will need to obtain permission
+directly from the copyright holder. To view a copy of this licence, visit http://creat​iveco​mmons​.org/licen​
+ses/by/4.0/.
+
+
+Appendix 1
+
+This appendix sets out the proofs of the mathematical propositions contained in the
+article.
+
+  Theorem 2.
+
+                         ⋃p ⋃
+Proof  We will show that the set Y∞=   s=1   n≥1 y(s)n  is dense in D and, by using
+Theorem 1, the cooperative algorithm is convergent.
+  By contradiction, we⋃assume that the set Y∞ is not dense on D , thus the set
+Y(s ) ∪X0 , where Y(s ) =   n≥1 y(sn  ) , is not dense. We focus only on the SMISA s′ in
+the proof and we will delete the superscript (s ) associated with this SMISA to sim-
+plify the notation.
+  As the set Y ∪X0 is not dense on D , there exists a radius 𝛿1 > 0 and x1 ∈D such
+as the open ball B(x1, 훿1) satisfying:
+                      (Y ∪X0) ∩B(x1, 훿1) = { },                       (23)
+and Eq. (23) leads to:
+                   훥n = Maximize                            x∈D    dZn(x) ≥훿1 for all n ≥1.                 (24)
+  From hypothesis (2), lim supn→∞  𝛽n > 0 and thus there exists a parameter
+𝛿2 > 0 and a subsequence {nv} satisfying:
+                                      𝛽nv > 𝛿2 for all v.                            (25)
+   Using the Eqs. (24) and (25), we find:
+
+1 3
+
+=== PAGE 33 ===
+A surrogate‑based cooperative optimization framework for…
+
+                                𝜀nv = 𝛥nv𝛽nv > 𝛿1𝛿2 for all v.                       (26)
+  From here, we call 𝛿= 𝛿1𝛿2 > 0 and we denote the subsequence nv simply by v.
+   If v < v′ , from assumptions (1) and (3), then:
+                  }
+                         yv                 ∈Zv
+                                  ⇒d(yv, yv ) > 𝛿.                  (27)                              (yv ) ≥𝜀v > 𝛿                         dZv
+  The Eq. (27) guarantees that the open balls with centers yv and yv′ , and radius 훿2
+have an empty intersection, i.e
+               (   )   (    )                       𝛿          𝛿
+              B  yv,  ∩B  yv ,   = { }, for all v < v .                (28)                      2         2
+  On the other hand, the following inclusion holds:
+            ⋃ (  𝛿 )
+                 D ⊆   B  x,                                                                                 .                            (29)                                      4                                   x∈D
+  From the compactness of the set D , this covering has a finite sub-covering, i.e.
+there exist a finite set of centers z1, … , zm , such as:
+                      (   )      (   )                                𝛿              𝛿
+              D ⊂B  z1,  ∪⋯∪B zm,      .                     (30)                              4             4
+  The sequence {yv} contains an  infinite number  of  distinct terms because
+d(yv, yv ) > 𝛿> 0 for all v < v′ . Thus, there exists a ball containing two or more
+terms of {yv} . Let v1 and v2 be two different terms belonging to the same ball, then:
+                       ≤훿                                      d(yv1, yv2)   2.                             (31)
+  The relationship (31) is contradicts the Eq. (27). This contradiction proves that
+the set Y∞ is dense and the proof is completed.                   ◻
+
+  Theorem 3.
+
+                                               ⋃p
+Proof  Consider⋃ the case a by analogy. We will show that the set Y∞=   s=1 Y(s) ,
+where Y(s) =   n≥1 y(s)n   , is dense in D and, by using Theorem 1, the algorithm is
+convergent.
+  By contradiction, we assume that the set Y∞ is not dense on D , thus Y(s ) ∪X0 is
+not a dense set and this implies that there exist a radius 𝛿> 0 and a point x1 ∈D
+satisfying, B(x , 𝛿) ⊆D and
+
+                                                                         )                      B(x , 훿) ∩(Y(s                              ∪X0) = { }.                                                                             (32)
+
+
+
+                                          1 3
+
+=== PAGE 34 ===
+                                                                                                                              J. C. García‑García et al.
+
+  The proof is exclusively based on the SMISA s′ and for this reason we will omit
+the superscript s′ to simplify the notation.
+   Since the sequence {yn} is contained in the compact set D , there is a subsequence
+ynv that converges to y∗∈D . To simplify the notation we simply denote the subse-
+quence by {yv} . Since it is a convergent sequence, then it is a Cauchy sequence, and
+if 𝜀= M𝛿>m    0 there is a positive integer v0 such that:
+                    m
+                         d(yv, yv ) <                                         𝛿,    for all v, v ≥v0.                   (33)                 M
+  From which we obtain:
+                    m
+                            dZv(yv) <                                         𝛿,    for all v > v0.                     (34)                  M
+Let v1 > v0 be a positive integer and let t be the main iteration for the SMISA s′ in
+which the point yv1 has been obtained, then given Eq. (34) and assumption (2) :
+                         m
+                            dZv1(yv1)wXt(yv1) < M 𝛿M = m𝛿.                     (35)
+  From Eq. (32), it follows that dZv1(x ) > 𝛿 , and using the assumption (2),
+                                 dZv1(x )wXt(x ) > 𝛿m.                          (36)
+Finally, from the optimality of yv1 , we get:
+                       dZv1(yv1)wXt(yv1) ≥dZv1(x )wXt(x ) > 𝛿m,                 (37)
+which contradicts the Eq. (35) and the proof is completed.             ◻
+
+
+Appendix 2: Pruning strategy
+
+The multi-point infill sampling strategies, as they include points in groups of q, may
+have as result that even if the number of major iterations remains limited, the set of
+stored points will be of significant size.
+  Haftka et al. (2016) points out that the overhead cost of surrogate fitting and pre-
+diction may become large when the number of samples increases. It will be shown
+in a computational experiment. In this appendix we introduce the so-called pruning
+strategy that limits the number of points stored to a maximum of k points. When this
+value is exceeded, the strategy is activated and those points that provide less sam-
+pling information are deleted.
+  To define this strategy we introduce for each point x ∈X the following index:
+
+
+
+
+1 3
+
+=== PAGE 35 ===
+A surrogate‑based cooperative optimization framework for…
+
+                           훤X(x) = dX {x}(x)̂wX(x)                         (38)
+where ̂wX(x) = 휓(f(x), x) ≥0 , i.e. it is obtained by replacing the definition of wX(x)
+in the surrogate model with the function f(x) itself. This index estimates the infor-
+mation provided by the point x on the location of a solution to the optimization
+problem.
+  The problem to be solved is to find a subsample X′ ⊆X of cardinality k, denoted
+as |X | = k , which contains the maximum information. Mathematically, we write:
+             ∑
+                         maximize    𝛤X (x).                              X ⊆X∶|X |=k                                     (39)                                          x∈X
+  We propose a greedy algorithm to solve the previous combinatorial optimiza-
+tion problem. This algorithm removes the worst of the points ̃x and recalculates
+the index 훤 over the resulting set of points X  {̃x} . This procedure is repeated
+until a sample of cardinality k is obtained. Algorithm 4 shows a recursive coding
+of the greedy algorithm.
+
+
+
+
+
+  The overhead cost of surrogate fitting and prediction is cubic in the number
+of retained points and it may become considerable when the number of samples
+increase. This is the motivation to introduce the pruning strategy and due to this
+reason is recommendable to consider two set of samples, the first one obtained
+by the application of pruning rule, X′t , that is used to fit the surrogate models
+and the second one is the full samples Xt that act as a memory of the whole
+search process and it is only used in the definition of the exploration measures.
+   Figure 5  illustrates the pruning strategy used  to minimize the function
+f(x, y) = xy on the region [0, 1] × [0, 1] . The set of optimal solutions is repre-
+sented by the red segments (those solutions for which x = 0 or y = 0 ). On all
+the graphs, the contour lines are superimposed. Initially, the region [0, 1] × [0, 1]
+
+
+
+
+                                          1 3
+
+=== PAGE 36 ===
+                                                                                                                              J. C. García‑García et al.
+
+      Sample (100 points)         k=50
+              1                                                                 1
+
+
+               0.9                                                                             0.9
+
+
+               0.8                                                                             0.8
+
+
+               0.7                                                                             0.7
+
+
+               0.6                                                                             0.6
+
+
+               0.5                                                                             0.5
+
+
+               0.4                                                                             0.4
+
+
+               0.3                                                                             0.3
+
+
+               0.2                                                                             0.2
+
+
+               0.1                                                                             0.1
+
+
+              0               0     0.1    0.2    0.3    0.4    0.5    0.6    0.7    0.8    0.9     1   0 0     0.1    0.2    0.3    0.4    0.5    0.6    0.7    0.8    0.9     1
+             k=25              k=10
+              1                                                                   1
+
+
+               0.9                                                                               0.9
+
+
+               0.8                                                                               0.8
+
+
+               0.7                                                                               0.7
+
+
+               0.6                                                                               0.6
+
+
+               0.5                                                                               0.5
+
+
+               0.4                                                                               0.4
+
+
+               0.3                                                                               0.3
+
+
+               0.2                                                                               0.2
+
+
+               0.1                                                                               0.1
+
+
+              0                                                                   0
+               0     0.1    0.2    0.3    0.4    0.5    0.6    0.7    0.8    0.9     1      0     0.1    0.2    0.3    0.4    0.5    0.6    0.7    0.8    0.9     1
+
+                        Optimal solutions
+
+Fig. 5   Illustration of pruning strategy on the function f(x, y) = xy
+
+
+with 100 points is uniformly sampled. The circles are computed using as radius
+the value 12dX {x}(x) and they represent the areas of influence of each point x in
+the sample X. By chance, very close points exist in non-promising regions (small
+circles in the upper right corner). If we apply the pruning strategy to exclude 50
+points (figure k = 50 ) these points near to non-promising regions are eliminated.
+It is shown that the lower left corner contains more points in the sample than the
+upper right. If the pruning strategy is intensive (figure k = 10 ) the points try to
+approximate the set of optimal solutions.
+
+
+
+
+1 3
+
+=== PAGE 37 ===
+A surrogate‑based cooperative optimization framework for…
+
+
+                                                  Seconds per iteration                      Efficiency
+         -3
+                                             Original EGO
+      -3.05                                   Restricted EGO          4
+
+                                                                                        3.5  value
+        -3.1
+                                                                           3
+
+
+                                                                                        2.5   function -3.15                                                                                                                                         Seconds
+
+        -3.2                                                                  2   Objective
+                                                                                        1.5
+      -3.25
+
+                                                                           1
+         0      50     100    150    200    250    300    350    400               50     100    150    200    250    300    350    400
+                     Main iterations                                   Main iterations
+   (a) Objective function values versus iterations       (b) Computational time versus iterations
+
+Fig. 6   Comparison between EGO and EGO with pruning strategy. a Objective function values versus
+iterations, b computational time versus iterations
+
+
+   Figure 6 shows the mean efficiency and time required to update the surrogate
+kriging models within the EGO algorithm and when it is used in combination
+with the pruning strategy for k = 45 points. We have run 10 trials for both EGO
+versions and 400 main iterations have been applied to optimize the Hartman
+6 function. It can be seen how the computational cost of updating the kriging
+model increases and how the pruning strategy prevents this, whereas the effi-
+ciency is similar in both versions.
+
+Appendix 3: Comparative between EGO‑PEI and parallel lower
+confidence bound‑based algorithm
+
+Section 3.2.3 defines a parallel version of the Lower Confidence Bound-based
+(LCB) algorithm through the SMISA framework. The purpose of this experiment is
+to compare the performance of this novel algorithm and the EGO-PEI. This experi-
+ment is carried out on a BBOB test suite, setting q = 12 . Both approaches use the
+same experimental setup as in Sect. 5.3. i.e. the same kriging models and the same
+optimizer for the infill sampling criterion. The parameter 훼 of the Eq. (14) is set to 2.
+Table 7 shows the mean and standard deviation for the best objective function value
+reached in 100 major iterations. The results show that Parallel LCB wins in 7 prob-
+lems whereas EGO-PEI in 3. If we take into account the Wilcoxon signed rank test,
+
+
+
+
+
+                                          1 3
+
+=== PAGE 38 ===
+                                                                                                                              J. C. García‑García et al.
+
+Table 7   The objective function                                 Function    Algorithm    q = 12value (mean and standard
+deviation for 20 trials) and the                              Avg.      SD      p value    h
+Wilcoxon signed rank test on
+the BBOB test suite             F15      LCB            35.69    12.59    –         –
+                                    EGO-PEI        52.17    15.44    0.0019    1
+                            F16      LCB      − 248.74     4.76    –         –
+                                    EGO-PEI   − 254.80     3.88    0.0040   − 1
+                            F17      LCB       − 33.84     1.24    –         –
+                                    EGO-PEI    − 33.31     1.11    0.0930    0
+                            F18      LCB       − 26.48     3.85    –         –
+                                    EGO-PEI    − 19.77     4.36    0.0003    1
+                            F19      LCB            46.05     0.98    –         –
+                                    EGO-PEI        46.36     1.29    0.2959    0
+                            F20      LCB           186.02     0.34    –         –
+                                    EGO-PEI       186.47     0.32    0.0022    1
+                            F21      LCB           312.95     2.01    –         –
+                                    EGO-PEI       311.94     0.83    0.1913    0
+                            F22      LCB            49.71     6.27    –         –
+                                    EGO-PEI        46.02     2.23    0.3135    0
+                            F23      LCB           212.86     0.54    –         –
+                                    EGO-PEI       212.97     0.43    0.3317    0
+                            F24      LCB           110.17    11.10    –         –
+                                    EGO-PEI       115.49    11.74    0.1354    0
+
+
+we observe that the Parallel LCB outperforms EGO-PEI meaningfully in three test
+problems, and fails in one problem.
+
+
+References
+
+Beaucaire P, Beauthier Ch, Sainvitu C (2019) Multi-point infill sampling strategies exploiting mul-
+      tiple surrogate models. In: Proceedings of the genetic and evolutionary computation confer-
+     ence companion, GECCO ’19, New York, NY, USA. Association for Computing Machinery, pp
+    1559–1567
+Bischl B, Wessing S, Bauer N, Friedrichs K, Weihs C (2014) MOI-MBO: multiobjective infill for
+     parallel model-based optimization. Revised Selected Papers. In: Pardalos PM, Resende MGC,
+     Vogiatzis C, Walteros JL (eds) Learning and intelligent optimization: 8th international confer-
+     ence, Lion 8, Gainesville, FL, USA, February 16–21, 2014. Springer, Cham, pp 173–186
+Blanchard J, Beauthier C, Carletti T (2019) A surrogate-assisted cooperative co-evolutionary algo-
+     rithm using recursive differential grouping as decomposition strategy. In: 2019 IEEE congress on
+     evolutionary computation, CEC 2019—proceedings, pp 689–696
+Dennis JE, Torczon V (1997) Managing approximation models in optimisation. In: Alexandrov NM,
+     Hussaini N (eds) Multidisciplinary design optimisation: state-of-the-art. SIAM, Philadelphia, pp
+    330–347
+Díaz-Manríquez A, Toscano-Pulido G, Gómez-Flores W (2011) On the selection of surrogate models
+     in evolutionary optimization algorithms. In: 2011 IEEE congress of evolutionary computation
+    (CEC), pp 2155–2162
+
+1 3
+
+=== PAGE 39 ===
+A surrogate‑based cooperative optimization framework for…
+
+Díaz-Manríquez A, Toscano G, Barron-Zambrano JH, Tello-Leal E (2016) A review of surrogate
+     assisted multiobjective evolutionary algorithms. Computational intelligence and neuroscience
+     2016. Hindawi Publishing Corporation
+Dixon LCW, Szegö G (1978) The global optimization problem: an introduction. Towards Glob Optim
+    2:1–15
+Emmerich MTM, Giannakoglou KC, Naujoks B (2006)  Single- and  multiobjective  evolution-
+     ary optimization assisted by Gaussian random field metamodels. IEEE Trans Evol Comput
+     10(4):421–439
+Forrester AIJ, Keane AJ (2009) Recent advances in surrogate-based optimization. Prog Aerosp Sci
+     45(1–3):50–79
+García-Ródenas R, Linares LJ, López-Gómez JA (2017) A cooperative brain storm optimization algo-
+     rithm. In: 2017 IEEE congress on evolutionary computation (CEC), pp 838–845
+García-Ródenas R, Linares LJ, López-Gómez JA (2019) A memetic chaotic gravitational search algo-
+     rithm for unconstrained global optimization problems. Appl Soft Comput J 79:14–29
+Ginsbourger D, Riche R, Carraro L (2010) Kriging is well-suited to parallelize optimization, chap-
+      ter 6. In: Tenne Y, Goh C-K (eds) Computational intelligence in expensive optimization prob-
+     lems. Springer, Berlin, pp 131–162
+Gutmann H-M (2001) A  radial basis function method  for global optimization.  J Glob Optim
+     19(3):201–227
+Haftka RT, Villanueva D, Chaudhuri A (2016) Parallel surrogate-assisted global optimization with
+     expensive functions—a survey. Struct Multidiscip Optim 54(1):3–13
+Hansen N, Finck S, Ros R, Auger A (2009) Real-parameter black-box optimization benchmarking
+     2009: noiseless functions definitions. Technical Report RR-6829, INRIA
+Horn D, Bischl B (2016) Multi-objective parameter configuration of machine learning algorithms
+     using model-based optimization. In: 2016 IEEE symposium series on computational intelligence
+     (SSCI), pp 1–8
+Jagannathan R (1966) On some properties of programming problems in parametric form pertaining to
+     fractional programming. Manag Sci 12(7):609–615
+Jakobsson S, Patriksson M, Rudholm J, Wojciechowski A (2010) A method for simulation based opti-
+     mization using radial basis functions. Optim Eng 11(4):501–532
+Johnson ME, Moore LM, Ylvisaker D (1990) Minimax and maximin distance designs. J Stat Plan
+     Inference 26:131–148
+Jones DR, Schonlau M, Welch WJ (1998) Efficient global optimization of expensive black-box func-
+      tions. J Glob Optim 13(4):455–492
+Krige DG (1951) A statistical approach to some basic mine valuation problems on the Witwatersrand.
+      J Chem Met Min Soc S Afr 52(6):119–139
+Krityakierne T, Akhtar T, Shoemaker CA (2016) SOP: parallel surrogate global optimization with
+     Pareto center selection for computationally expensive single objective problems. J Glob Optim
+     66(3):417–437
+Liu B, Zhang Q, Gielen G (2014) A Gaussian process surrogate model assisted evolutionary algorithm
+     for medium scale expensive optimization problems. IEEE Trans Evol Comput 18(2):180–192
+Liu  J, Song W-P, Han Z-H, Zhang Y (2017) Efficient aerodynamic shape optimization of tran-
+     sonic wings using a parallel infilling strategy and surrogate models. Struct Multidiscip Optim
+     55(3):925–943
+Lophaven SN, Nielsen H, Sndergaard J (2002) DACE—a MATLAB kriging toolbox
+Martinez Zapotecas S, Coello Coello C (2013) MOEA/D assisted by rbf networks for expensive multi-
+     objective optimization problems. In: Genetic and evolutionary computation conference, GECCO
+     ’13, Amsterdam, The Netherlands, July 6–10, 2013, pp 1405–1412
+Müller J (2012) User guide for Modularized Surrogate Model Toolbox
+Omidvar MN, Yang M, Mei Y, Li X, Yao X (2017) DG2: a faster and more accurate differential
+     grouping for large-scale black-box optimization. IEEE Trans Evol Comput 21(6):929–942
+Parr JM, Keane AJ, Forrester AIJ, Holden CME (2012) Infill sampling criteria for surrogate-based
+     optimization with constraint handling. Eng Optim 44(10):1147–1166
+Potter MA, Jong KAD (1994) A cooperative coevolutionary approach to function optimization. In:
+     Proceedings of the international conference on evolutionary computation. The Third conference
+    on parallel problem solving from nature: parallel problem solving from nature, pp 249–257
+Regis RG, Shoemaker CA (2005) Constrained global optimization of expensive black box functions
+     using radial basis functions. J Glob Optim 31(1):153–171
+
+                                          1 3
+
+=== PAGE 40 ===
+                                                                                                                              J. C. García‑García et al.
+
+Regis RG, Shoemaker CA (2007a) A stochastic radial basis function method for the global optimiza-
+     tion of expensive functions. INFORMS J Comput 19(4):497–509
+Regis RG, Shoemaker CA (2007b) Improved strategies for radial basis function methods for global
+     optimization. J Glob Optim 37(1):113–135
+Regis RG, Shoemaker CA (2007c) Parallel radial basis function methods for the global optimization
+     of expensive functions. Eur J Oper Res 182(2):514–535
+Regis RG, Shoemaker CA (2009) Parallel stochastic global optimization using radial basis functions.
+   INFORMS J Comput 21(3):411–426
+Rezaveisi M, Sepehrnoori K, Johns RT (2014) Tie-simplex-based phase-behavior modeling in an
+   IMPEC reservoir simulator. SPE J 19(2):327–339
+Ródenas RG, López ML, Verastegui D (1999) Extensions of Dinkelbach’s algorithm for solving non-
+     linear fractional programming problems. Top 7(1):33–70
+Schonlau M (1997) Computer experiments and global optimization. Ph.D. thesis, University of Water-
+     loo, Waterloo, Ontario, Canada
+Sóbester A, Leary SJ, Keane AJ (2004) A parallel updating scheme for approximating and optimizing
+     high fidelity computer simulations. Struct Multidiscip Optim 27(5):371–383
+Srinivas N, Krause A, Kakade S, Seeger M (2010) Gaussian process optimization in the bandit set-
+      ting: no regret and experimental design. In: Proceedings of the 27th international conference
+    on international conference on machine learning, ICML’10, Madison, WI, USA. Omnipress, pp
+    1015–1022
+Tian J, Tan Y, Zeng J, Sun C, Jin Y (2019) Multi-objective infill criterion driven Gaussian process-
+     assisted particle swarm optimization of high-dimensional expensive problems. IEEE Trans Evol
+    Comput 23(3):459–472
+Torn A, Zilinskas A (1989) Global optimization, vol 350. Lecture Notes in Computer Science,
+     Springer, Berlin
+Viana FA, Haftka RT, Watson LT (2013) Efficient global optimization algorithm assisted by multiple
+     surrogate techniques. J Glob Optim 56(2):669–689
+Vu KK, D’Ambrosio C, Hamadi Y, Liberti L (2017) Surrogate-based methods for black-box optimiza-
+      tion. Int Trans Oper Res 24(3):393–424
+Wang Y, Liu H, Wei F, Zong T, Li X (2018) Cooperative coevolution with formula-based variable
+     grouping for large-scale global optimization. Evol Comput 26(4):569–596
+Wolpert DH, Macready WG (1997) No free lunch theorems for optimization. IEEE Trans Evol Com-
+     put 1(1):67–82
+Ye KQ, Li W, Sudjianto A (2000) Algorithmic construction of optimal symmetric Latin hypercube
+     designs. J Stat Plan Inference 90:145–159
+Yi M, Xiaodong L, Xin Y, Omidvar MN (2016) A competitive divide-and-conquer algorithm for
+     unconstrained large-scale black-box optimization. ACM Trans Math Soft 42(2):1–24
+Zhan D, Qian J, Cheng Y (2017) Pseudo expected improvement criterion for parallel EGO algorithm. J
+    Glob Optim 68(3):641–662
+
+Publisher’s Note  Springer Nature remains neutral with regard to jurisdictional claims in published
+maps and institutional affiliations.
+
+
+
+
+
+1 3
+
+=== PAGE 41 ===
+A surrogate‑based cooperative optimization framework for…
+
+Affiliations
+
+José Carlos García‑García1,2 · Ricardo García‑Ródenas1,2 · Esteve Codina3
+
+*  José Carlos García‑García
+    josecarlos.garcia@uclm.es
+1   Departamento de Matemáticas, Escuela Superior de Informática, Universidad de Castilla-La
+    Mancha, Paseo de la Universidad, 4, 13071 Ciudad Real, Spain
+2    Instituto de Matemática Aplicada a la Ciencia y la Ingeniería (IMACI), Universidad de
+     Castilla-La Mancha, Avda. Camilo José Cela, 3, 13071 Ciudad Real, Spain
+3    Estadística i Investigació Operativa, Universitat Politécnica de Catalunya, C5‑Carrer Jordi
+    Girona, 1–3, 08034 Barcelona, Spain
+
+
+
+
+
+                                          1 3

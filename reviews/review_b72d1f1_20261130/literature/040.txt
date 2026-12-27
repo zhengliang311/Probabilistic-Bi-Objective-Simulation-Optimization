@@ -1,0 +1,2641 @@
+
+=== PAGE 1 ===
+                    Journal of Artiﬁcial Intelligence Research 72 (2021) 667-715               Submitted 04/2021; published 11/2021
+
+
+
+
+                Output Space Entropy Search Framework for
+                     Multi-Objective Bayesian Optimization
+
+
+              Syrine Belakaria                                      syrine.belakaria@wsu.edu
+            Aryan Deshwal                                       aryan.deshwal@wsu.edu
+            Janardhan Rao Doppa                                    jana.doppa@wsu.edu
+                 School of Electrical Engineering and Computer Science
+               Washington State University
+                Pullman, Washington 99163, USA2021
+
+                                          Abstract
+
+                 We consider the problem of black-box multi-objective optimization (MOO) using expen-Nov
+                         sive function evaluations (also referred to as experiments), where the goal is to approximate
+3                     the true Pareto set of solutions by minimizing the total resource cost of experiments. For
+                     example, in hardware design optimization, we need to ﬁnd the designs that trade-oﬀper-
+                     formance, energy, and area overhead using expensive computational simulations. The key
+                       challenge is to select the sequence of experiments to uncover high-quality solutions using
+                    minimal resources. In this paper, we propose a general framework for solving MOO prob-
+                    lems based on the principle of output space entropy (OSE) search: select the experiment[cs.LG]                      that maximizes the information gained per unit resource cost about the true Pareto front.
+              We appropriately instantiate the principle of OSE search to derive eﬃcient algorithms for
+                     the following four MOO problem settings: 1) The most basic single-ﬁdelity setting, where
+                     experiments are expensive and accurate; 2) Handling black-box constraints which cannot
+                   be evaluated without performing experiments; 3) The discrete multi-ﬁdelity setting, where
+                     experiments can vary in the amount of resources consumed and their evaluation accuracy;
+                  and 4) The continuous-ﬁdelity setting, where continuous function approximations result in
+                    a huge space of experiments. Experiments on diverse synthetic and real-world benchmarks
+                   show that our OSE search based algorithms improve over state-of-the-art methods in terms
+                         of both computational-eﬃciency and accuracy of MOO solutions.
+
+
+               1. Introduction
+
+            Many engineering and scientiﬁc applications involve making design choices to optimizearXiv:2110.06980v2           multiple objectives. Some examples include tuning the knobs of a compiler to optimize per-
+               formance and eﬃciency of a set of software programs; designing new materials to optimize
+                 strength, elasticity, and durability; and designing hardware to optimize performance, power,
+             and area. There are a few common challenges in solving these kind of multi-objective opti-
+               mization (MOO) problems: 1) The objective functions are unknown and we need to perform
+                expensive experiments to evaluate each candidate design choice, where expense is measured
+                 in terms of the consumed resources (physical or computational). For example, performing
+               computational simulations and physical lab experiments for hardware optimization and ma-
+                   terial design applications respectively. 2) The objectives are conﬂicting in nature and all of
+             them cannot be optimized simultaneously. Therefore, we need to ﬁnd the Pareto optimal
+                  set of solutions. A solution is called Pareto optimal  if it cannot be improved in any of
+                the objectives without compromising some other objective. 3) The solutions may need to
+
+
+
+               ©2021 AI Access Foundation. All rights reserved.
+
+=== PAGE 2 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+satisfy black-box constraints, which cannot be evaluated without performing experiments.
+For example, in aviation power system design applications, we need to ﬁnd the designs that
+trade-oﬀtotal energy and mass while satisfying speciﬁc thresholds for motor temperature
+and voltage of cells. 4) We have the ability to perform multi-ﬁdelity experiments (discrete
+or continuous) to evaluate objective functions via cheaper approximations, which vary in
+the amount of resources consumed and their accuracy. For example, in hardware design op-
+timization, we can use multi-ﬁdelity simulators for design evaluations. We want to leverage
+this additional freedom to reduce the overall cost for optimization. Real-world MOO prob-
+lems come with two or more of the above challenges and the overall goal is to approximate
+the optimal Pareto set while minimizing the total resource cost of conducted experiments.
+   Bayesian Optimization (BO) (Shahriari, Swersky, Wang, Adams, & De Freitas, 2016)
+is an eﬀective framework to solve black-box optimization problems with expensive func-
+tion evaluations. The key idea behind BO is to build a cheap surrogate statistical model,
+e.g., Gaussian Process (Williams & Rasmussen, 2006), using the real experimental data;
+and employ it to intelligently select the sequence of experiments or function evaluations
+using an acquisition function, e.g., expected improvement (EI) and upper-conﬁdence bound
+(UCB). There is a large body of literature on single-objective BO algorithms (Shahriari
+et al., 2016) and their applications including hyper-parameter tuning of machine learning
+methods (Snoek, Larochelle, & Adams, 2012; Kotthoﬀ, Thornton, Hoos, Hutter, & Leyton-
+Brown, 2017).  However, there is relatively less work on the more challenging problem
+of BO for multiple objective functions (ﬁrst and second challenges) (Hern´andez-Lobato,
+Hernandez-Lobato, Shah, & Adams, 2016), very limited work on the constrained multi-
+objective optimization problem (third challenge), and no prior work on multi-objective op-
+timization in the multi-ﬁdelity setting (fourth challenge). To the best of our knowledge, this
+is the ﬁrst work on discrete and continuous-ﬁdelity settings for multi-objective BO within
+the ML literature as discussed in the related work section.
+   Prior work on multi-objective BO is lacking in the following ways. Many algorithms
+reduce the problem to single-objective optimization by designing appropriate acquisition
+functions, e.g., expected improvement in Pareto hypervolume (Knowles, 2006; Emmerich &
+Klinkenberg, 2008). This can potentially lead to aggressive exploitation behavior. Addition-
+ally, algorithms to optimize Pareto Hypervolume (PHV) based acquisition functions scale
+poorly as the number of objectives and the dimensionality of input space grows. There are
+also methods that rely on input space entropy based acquisition function (Hern´andez-Lobato
+et al., 2016) to select the candidate inputs for evaluation. However, it is computationally
+expensive to approximate and optimize this acquisition function.
+   In this paper, we study a general framework for solving a large-class of black-box MOO
+problems based on the principle of output space entropy (OSE) search (Wang & Jegelka,
+2017; Hoﬀman & Ghahramani, 2015). Our work is inspired by the prior success of the OSE
+principle for solving single-objective BO problems and is an extension of Wang and Jegelka
+(2017) to several multi-objective optimization settings. The key idea is to select the input
+and ﬁdelity vector (if applicable) that maximizes the information gain per unit resource
+cost about the optimal Pareto front in each iteration. Output space entropy search has
+many advantages over algorithms based on input space entropy search (Belakaria, Deshwal,
+& Doppa, 2019): a) it allows much tighter approximation; b) it is cheaper to compute; and
+c) it naturally lends itself to robust optimization with respect to the number of samples
+
+
+                                          668
+
+=== PAGE 3 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+used for acquisition function computation. We appropriately instantiate the OSE principle
+to derive eﬃcient algorithms for solving four qualitatively diﬀerent MOO problems: the
+most basic single-ﬁdelity setting (Belakaria et al., 2019), MOO with black-box constraints,
+discrete multi-ﬁdelity setting (Belakaria, Deshwal, & Doppa, 2020a), and continuous-ﬁdelity
+setting. Comprehensive experiments on diverse synthetic and real-world benchmarks show
+that our OSE search based algorithms are computationally-eﬃcient and perform better than
+the state-of-the-art algorithms.
+
+Contributions. The main contribution of this paper is the development and evaluation
+of multi-objective BO algorithms based on the principle of output space entropy search for
+four diﬀerent MOO problem settings. Speciﬁc contributions include the following:
+
+   • Development of an approach referred to as MESMO to solve the most basic MOO
+     problem in the single-ﬁdelity setting, where experiments are expensive and accurate
+      (Belakaria et al., 2019).
+
+   • Development of an approach referred to as MESMOC to handle MOO problems with
+     black-box constraints, which cannot be evaluated without performing experiments.
+
+   • Development of an approach referred to as MF-OSEMO to solve MOO problems in the
+      discrete multi-ﬁdelity setting, where experiments can vary in the amount of resources
+     consumed and their evaluation accuracy (Belakaria et al., 2020a).
+
+   • Development of an approach referred to as iMOCA to solve MOO problems in the
+      continuous-ﬁdelity setting, where continuous function approximations result in a huge
+     space of experiments with varying cost. We provide two qualitatively diﬀerent approx-
+     imations for iMOCA.
+
+   • Experimental evaluation on diverse synthetic and real-world benchmark problems to
+     demonstrate the eﬀectiveness of the proposed algorithms over existing MOO algo-
+     rithms and a naive continuous-ﬁdelity baseline.
+   • Open-source code for all methods: MESMO1, MESMOC2, MF-OSEMO3, and iMOCA4
+
+
+2. Background and Problem Setup
+
+In this section, we ﬁrst provide an overview of the generic Bayesian optimization framework.
+Next, we formally deﬁne the diﬀerent MOO problem settings considered in this work.
+
+
+2.1 Bayesian Optimization Framework
+
+Bayesian Optimization (BO) is a very eﬃcient framework to solve global optimization prob-
+lems using black-box evaluations of expensive objective functions. Let X ⊆ℜd be an input
+space. In the single-objective BO formulation, we are given an unknown real-valued objec-
+tive function f  : X 7→ℜ, which can evaluate each input x ∈X to produce an evaluation y
+= f(x). Each evaluation f(x) is expensive in terms of the consumed resources. The main
+
+ 1. github.com/belakaria/MESMO
+ 2. github.com/belakaria/MESMOC
+ 3. github.com/belakaria/MF-OSEMO
+ 4. github.com/belakaria/iMOCA
+
+
+                                          669
+
+=== PAGE 4 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+
+                   Evaluation of Blackbox                                           Optimal
+                         Functions                                                  Pareto Front M∗
+
+
+                                                                       Estimated                 𝒇𝟏(𝒙)    𝒇𝟐(𝒙)                                                                       Pareto                                                                           Front M\[
+                𝑥"                                  𝑥", 𝑦!, 𝑦#
+
+         Acquisition function              Learning
+            Optimization                 Statistical Models
+                             𝐺𝑃!
+      𝑥! = arg 𝑚𝑎𝑥𝛼# 𝑥, 𝐺𝑃$, 𝐺𝑃%        𝑮𝑷𝟏    𝑮𝑷𝟐                      Objective function Z7
+                             𝐺𝑃#    𝛼∈{ 𝑃𝑎𝑟𝐸𝐺𝑂, 𝑆𝑀𝑆𝑒𝑔𝑜,
+       PESMO, … , 𝑴𝑬𝑺𝑴𝑶}
+
+
+Figure 1: Overview of the Bayesian optimization process for two objective functions (k=2).
+
+
+goal is to ﬁnd an input x∗∈X that approximately optimizes f by performing a limited
+number of function evaluations. BO algorithms learn a cheap surrogate model from training
+data obtained from past function evaluations. They intelligently select the next input for
+evaluation by trading-oﬀexploration and exploitation to quickly direct the search towards
+optimal inputs. The three key elements of BO framework are:
+
+     1) Statistical Model of the true function f(x). Gaussian Process (GP) (Williams
+& Rasmussen, 2006) is the most commonly used model. A GP over a space X is a random
+process from X to ℜ.  It is characterized by a mean function µ : X 7→ℜand a covariance
+or kernel function κ : X × X 7→ℜ.  If a function f is sampled from GP(µ, κ), then f(x) is
+distributed normally N(µ(x), κ(x, x)) for a set of inputs from x ∈X.
+     2) Acquisition Function (α) to score the utility of evaluating a candidate input
+x ∈X based on the statistical model. Some popular acquisition functions in the single-
+objective literature include expected improvement (EI), upper conﬁdence bound (UCB),
+predictive entropy search (PES) (Hern´andez-Lobato, Hoﬀman, & Ghahramani, 2014), and
+max-value entropy search (MES) (Wang & Jegelka, 2017).
+
+     3) Optimization Procedure to select the best scoring candidate input according
+to α depending on statistical model. DIRECT (Jones, Perttunen, & Stuckman, 1993) is a
+very popular approach for acquisition function optimization.
+
+
+2.2 Multi-Objective Optimization Problem Setting Overview
+
+Multi-objective optimization (MOO) problems can be formalized in terms of the following
+key elements: number of objectives, necessity to satisfy black-box constraints, and avail-
+ability of cheaper approximations or ﬁdelities (discrete/continuous) for function evaluations.
+Below we provide a brief overview of the four diﬀerent MOO problem settings that are ad-
+dressed in this paper noting that a more detailed problem setup is speciﬁed under each
+technical section.
+
+
+                                          670
+
+=== PAGE 5 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+
+     Notation                              Deﬁnition
+       x, y, f, m                         bold notation represents vectors
+        x                               input vector of d dimensions
+            [n]                            set of ﬁrst n natural numbers {1, 2, · · · , n}
+     f1, f2, · · · , fK                              true objective functions
+    C1, C2, · · · , CL                             Constraints functions
+                 ˜fj         function sampled from the highest ﬁdelity of the jth Gaussian process model
+      X                                      Input space
+           I                                     Information gain
+        Y∗                  true pareto front of the objective functions [f1, f2, · · · , fK]
+        Y∗              s                   Pareto front of the sampled functions [˜f1, ˜f2, · · · , ˜fK]
+             Table 1: Table describing the general mathematical notations.
+
+
+Basic Multi-objective Optimization Problem. The goal is to maximize real-valued
+objective functions f1(x), f2(x), · · · , fK(x), with K ≥2, over continuous space X ⊆ℜd.
+Each evaluation (also called an experiment) of an input x ∈X produces a vector of objective
+values y = (y1, y2, · · · , yK) where yi = fi(x) for all i ∈{1, 2, · · · , K}.
+MOO Problem with Constraints. This is a generalization of the basic MOO problem,
+where we need to satisfy some black-box constraints. Our goal is to maximize real-valued
+objective functions f1(x), f2(x), · · · , fK(x), with K ≥2, while satisfying L black-box con-
+straints of the form C1(x) ≥0, C2(x) ≥0, · · · , CL(x) ≥0 over continuous space X ⊆ℜd.
+Each evaluation of an input x ∈X produces a vector of objective values and constraint
+values y = (yf1, yf2, · · · , yfK, yc1 · · · ycL) where yfj = fj(x) for all j ∈{1, 2, · · · , K} and
+yci = Ci(x) for all i ∈{1, 2, · · · , L}.
+MOO Problem with Discrete Multi-ﬁdelity Experiments. This is a general version
+of the MOO problem, where we have access to Mj ﬁdelities for each function fj that vary
+in the amount of resources consumed and the accuracy of evaluation. The evaluation of an
+input x ∈X with ﬁdelity vector m = [m1, m2, · · · , mK] produces an evaluation vector of K
+                                y(mK)K     ], where y(mj)j  = f(mj)j   (x) for all jvalues denoted by ym ≡[y(m1)                             1     , · · · ,                                                           ∈{1, 2, · · · , K}.
+MOO Problem with Continuous-ﬁdelity Experiments.  In this general version of
+the multi-ﬁdelity setting, we have access to gi(x, zi) where gi  is an alternative function
+through which we can evaluate cheaper approximations of fi by varying the ﬁdelity variable
+zi ∈Z (continuous function approximations). The evaluation of an input x ∈X with
+ﬁdelity vector z = [z1, z2, · · · , zK] produces an evaluation vector of K values denoted by
+y ≡[y1, y2, · · · , yK], where yi = gi(x, zi) for all i ∈{1, 2, · · · , K}.
+
+3. Related Work
+
+In this section, we discuss prior work from the BO literature that is related to the four
+MOO problem settings considered in this paper.
+
+Single-ﬁdelity Multi-Objective Optimization. There is a family of model based multi-
+objective BO algorithms that reduce the problem to single-objective optimization. The
+ParEGO method (Knowles, 2006) employs random scalarization for this purpose:  scalar
+
+
+                                          671
+
+=== PAGE 6 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+weights of K objective functions are sampled from a uniform distribution to construct a
+single-objective function and expected improvement is employed as the acquisition function
+to select the next input for evaluation. ParEGO is simple and fast, but more advanced
+approaches often outperform it. Many methods optimize the Pareto hypervolume (PHV)
+metric (Emmerich & Klinkenberg, 2008) that captures the quality of a candidate Pareto
+set. This is done by extending the standard acquisition functions to PHV objective, e.g.,
+expected improvement in PHV (EHI) (Emmerich & Klinkenberg, 2008) and probability of
+improvement in PHV (SUR) (Picheny, 2015). Unfortunately, algorithms to optimize PHV
+based acquisition functions scale very poorly and are not feasible for more than two objec-
+tives. SMSego is a relatively faster method (Ponweiser, Wagner, Biermann, & Vincze, 2008).
+To improve scalability, the gain in hypervolume is computed over a limited set of points:
+SMSego ﬁnds those set of points by optimizing the posterior means of the GPs. A common
+drawback of this family of algorithms is that reduction to single-objective optimization can
+potentially lead to more exploitation behavior resulting in sub-optimal solutions.
+
+  PAL (Zuluaga, Sergent, Krause, & P¨uschel, 2013), PESMO (Hern´andez-Lobato et al.,
+2016), and the concurrent works USeMO (Belakaria, Deshwal, Jayakodi, & Doppa, 2020b)
+and MESMO (Belakaria et al., 2019) are principled algorithms based on information theory.
+PAL tries to classify the input points based on the learned models into three categories:
+Pareto optimal, non-Pareto optimal, and uncertain. In each iteration, it selects the can-
+didate input for evaluation towards the goal of minimizing the size of uncertain set. PAL
+provides theoretical guarantees, but it is only applicable for input space X with ﬁnite set of
+discrete points. USeMO is a general framework that iteratively generates a cheap Pareto
+front using the surrogate models and then selects the input with highest uncertainty for
+evaluation. PESMO (Hern´andez-Lobato et al., 2016) relies on input space entropy based
+acquisition function and iteratively selects the input that maximizes the information gained
+about the optimal Pareto set X ∗. Unfortunately, optimizing this acquisition function poses
+signiﬁcant challenges: a) it requires a series of approximations, which can be potentially
+sub-optimal; b) the optimization, even after approximations, is expensive; and c) the per-
+formance is strongly dependent on the number of Monte-Carlo samples. In comparison, our
+proposed output space entropy based acquisition function partially overcomes the above
+challenges, and allows eﬃcient and robust optimization with respect to the number of sam-
+ples used for acquisition function computation. More speciﬁcally, the time complexities of
+acquisition function computation in PESMO and MESMO ignoring the time to solve the
+cheap MO problem that is common for both algorithms are O(SKm3) and O(SK) respec-
+tively, where S is the number of Monte-Carlo samples, K is the number of objectives, and
+m is the size of the sample Pareto set in PESMO. In fact, PESMO formulation relies on an
+expensive and high-dimensional (l · d dimensions) distribution over the input space, where
+l is size of the optimal Pareto set X ∗while MESMO relies on a computationally cheap and
+low-dimensional distribution over the output space (l · K dimensions, which is considerably
+less than l·d as K ≪d in practice). Additionally, Belakaria et al. (2019) demonstrated that
+MESMO is very robust and performs very well even with one sample.
+
+
+Constrained Multi-Objective Optimization. There exists very limited prior work to
+address constrained MO problems (Garrido-Merch´an & Hern´andez-Lobato, 2019; Feliot,
+Bect, & Vazquez, 2017). PESMOC (Garrido-Merch´an & Hern´andez-Lobato, 2019) is the
+
+
+                                          672
+
+=== PAGE 7 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+current state-of-the-art method for this problem setting. PESMOC extends the information-
+theoretic approach PESMO that relies on the principle of input space entropy search to the
+constrained setting. As a consequence, it inherits the drawbacks of PESMO. Our proposed
+MESMOC algorithm based on OSE search is intended to improve over PESMOC. MES-
+MOC+ (Fern´andez-S´anchez, Garrido-Merch´an, & Hern´andez-Lobato, 2020) is a concurrent
+work that also employs the principle of output space entropy search to solve constrained
+multi-objective optimization problems.  However, this paper uses a completely diﬀerent
+approximation of the information gain leading to a diﬀerent expression of the acquisition
+function. This method employs a series of complex mathematical approximations based on
+Assumed Density Filtering (ADF). Our proposed MESMOC algorithm uses the truncated
+Gaussian distribution approximation that results in a closed-form expression, fast, and
+easy to implement acquisition function. Additionally, the ADF based method (Fern´andez-
+S´anchez et al., 2020) considers blackbox constraints only in the acquisition function deﬁni-
+tion while MESMOC addresses the constraints both in the acquisition function expression
+and in the acquisition function optimization to ensure the selection of valid inputs.
+
+
+Multi-ﬁdelity Single-Objective Optimization. Acquisition functions (AFs) for single-
+ﬁdelity and single-objective BO are extensively studied (Shahriari et al., 2016). AFs can
+be broadly classiﬁed into two categories.  First, myopic AFs rely on improving a “local”
+measure of utility (e.g., expected improvement).  Second, non-myopic AFs measure the
+“global” utility of evaluating a candidate input for solving the black-box optimization prob-
+lem (e.g., predictive entropy search). Canonical examples of myopic acquisition function
+include expected improvement (EI) and upper-conﬁdence bound (UCB). EI was extended to
+multi-ﬁdelity setting (Huang, Allen, Notz, & Miller, 2006; Picheny, Ginsbourger, & et al.,
+2013a; Lam, Allaire, & et al, 2015).  The popular GP-UCB method (Srinivas, Krause,
+Kakade, & Seeger, 2009) was also extended to multi-ﬁdelity setting with discrete ﬁdeli-
+ties (Kandasamy, Dasarathy, Oliva, & et al, 2016) and continuous ﬁdelities (Kandasamy,
+Dasarathy, Schneider, & Poczos, 2017). Entropy based methods fall under the category of
+non-myopic AFs. Some examples include entropy search (ES) (Hennig & Schuler, 2012)
+and predictive entropy search (PES) (Hern´andez-Lobato et al., 2014). Their multi-ﬁdelity
+extensions include MT-ES (Swersky, Snoek, & Adams, 2013; Klein, Falkner, Bartels, Hen-
+nig, & Hutter, 2017) and MF-PES (Zhang, Hoang, & et al, 2017; McLeod, Osborne, &
+Roberts, 2017). Unfortunately, they inherit the computational diﬃculties of the original ES
+and PES. Max-value entropy search (MES) (Wang & Jegelka, 2017) and output space pre-
+dictive entropy search (Hoﬀman & Ghahramani, 2015) are recent approaches that rely on
+the principle of output space entropy (OSE) search. Prior work (Wang & Jegelka, 2017) has
+shown advantages of OSE search in terms of compute-time, robustness, and accuracy over
+input space entropy search methods. Recent work (Song, Chen, & Yue, 2019) proposed a
+general approach based on mutual information. Takeno, Fukuoka, Tsukada, Koyama, Shiga,
+Takeuchi, and Karasuyama (2019) extended MES to multi-ﬁdelity setting and showed its
+eﬀectiveness over MF-PES. MUMBO (Moss, Leslie, & Rayson, 2020) extended MES to the
+continuous-ﬁdelity and multi-task setting.
+
+
+Multi-ﬁdelity Multi-Objective Optimization. Prior work outside ML literature has
+considered domain-speciﬁc methods that employ single-ﬁdelity multi-objective approaches
+
+
+                                          673
+
+=== PAGE 8 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+in the context of multi-ﬁdelity setting by using the lower ﬁdelities only as an initialization
+(Kontogiannis, Demange, Kipouros, & et al., 2018; Ariyarit & et al., 2017).  Speciﬁcally,
+Ariyarit and et al. (2017) employs the single-ﬁdelity algorithm based on expected hypervol-
+ume improvement acquisition function and Kontogiannis et al. (2018) employs an algorithm
+that is very similar to SMSego. Also, both these methods model all ﬁdelities with the same
+GP and assume that higher ﬁdelity evaluation is a sum of lower-ﬁdelity evaluation and oﬀ-
+set error. These are strong assumptions and may not hold in general multi-ﬁdelity settings
+including the problems from our experimental evaluation. Our proposed MF-OSEMO (Be-
+lakaria et al., 2020a) and iMOCA algorithms (generalized versions of MESMO (Belakaria
+et al., 2019) solve MOO problem in discrete and continuous-ﬁdelity settings respectively
+using the principle of output space entropy search and leverage some technical ideas from
+the prior work on single-objective optimization. We are not aware of any prior work on
+generic discrete/continuous-ﬁdelity algorithms for MOO problems in the BO literature.
+
+
+4. MESMO Algorithm for the Basic MOO Problem
+
+In this section, we address the most basic MOO problem in the single-ﬁdelity setting,
+where the goal is to optimize multiple black-box objective functions. To solve this prob-
+lem, we propose an algorithm referred to as Max-value Entropy Search for Multi-objective
+Optimization (MESMO). In what follows, we ﬁrst describe the problem setup and surro-
+gate models. Next, we mathematically describe the output space entropy based acquisition
+function and provide an algorithmic approach to eﬃciently compute it.
+
+Problem Setup (Basic Multi-Objective Optimization Problem). The goal is to
+maximize real-valued objective functions f1(x), f2(x), · · · , fK(x), with K ≥2, over contin-
+uous space X ⊆ℜd. Each evaluation (also called an experiment) of an input x ∈X produces
+a vector of objective values y = (y1, y2, · · · , yK) where yi = fi(x) for all i ∈{1, 2, · · · , K}.
+We say that an point x Pareto-dominates another point x′  if fi(x) ≥fi(x′) ∀i and there
+exists some j ∈{1, 2, · · · , K} such that fj(x) > fj(x′). The optimal solution of MOO
+problem is a set of points X ∗⊂X such that no point x′ ∈X \ X ∗Pareto-dominates a point
+x ∈X ∗. The solution set X ∗is called the optimal Pareto set and the corresponding set
+of function values Y∗is called the optimal Pareto front. The goal of multi-objective BO is
+to approximate X ∗while minimizing the number of expensive function evaluations. In the
+application of hardware design optimization, x ∈X is a candidate hardware design; evalu-
+ation of of design x to get output objectives such as power, performance, and area involve
+performing computationally-expensive simulation to mimic the real hardware; and our goal
+is to ﬁnd the optimal Pareto set of hardware designs to trade-oﬀpower, performance, and
+area. Table 1 contains all the mathematical notations used in this section.
+
+Surrogate Models. Gaussian processes (GPs) are shown to be eﬀective surrogate models
+in prior work on single and multi-objective BO (Hern´andez-Lobato et al., 2014; Wang,
+Zhou, & Jegelka, 2016; Wang & Jegelka, 2017; Srinivas et al., 2009; Hern´andez-Lobato
+et al., 2016). Similar to prior work (Hern´andez-Lobato et al., 2016), we model the objective
+functions f1, f2, · · · , fK using K independent GP models GP1, GP2, · · · , GPK with zero
+                                                          i=1 be the training data from pastmean and i.i.d. observation noise. Let D = {(xi, yi)}t−1
+t−1 function evaluations, where xi ∈X is an input and yi = {yi1, yi2, · · · , yiK} is the output
+
+                                          674
+
+=== PAGE 9 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+vector resulting from evaluating functions f1, f2, · · · , fK at xi. We learn surrogate models
+GP1, GP2, · · · , GPK from D.
+
+4.1 MESMO Algorithm
+
+Output Space Entropy Based Acquisition Function.  Input space entropy based
+methods like PESMO (Hern´andez-Lobato et al., 2016) selects the next candidate input
+xt (for ease of notation, we drop the subscript in below discussion) by maximizing the
+information gain about the optimal Pareto set X ∗. The acquisition function based on input
+space entropy is given as follows:
+                    α(x) = I({x, y}, X ∗| D)                                         (4.1)
+                = H(X ∗| D) −Ey[H(X ∗| D ∪{x, y})]                    (4.2)
+                = H(y | D, x) −EX ∗[H(y | D, x, X ∗)]                     (4.3)
+   Information gain is deﬁned as the expected reduction in entropy H(.)5 of the posterior
+distribution P(X ∗| D) over the optimal Pareto set X ∗as given in equations (4.2) and (4.3)
+(resulting from symmetric property of information gain). This mathematical formulation
+relies on an expensive and high-dimensional (l·d dimensions) distribution P(X ∗| D), where
+l is size of the optimal Pareto set X ∗. Furthermore, optimizing the second term in r.h.s
+poses signiﬁcant challenges: a) it requires a series of approximations (Hern´andez-Lobato
+et al., 2016) which can be potentially sub-optimal; and b) the optimization, even after
+approximations, is expensive c) the performance is strongly dependent on the number of
+Monte-Carlo samples.
+   To overcome the above challenges of computing input space entropy based acquisition
+function, we take an alternative route and propose to maximize the information gain about
+the optimal Pareto front Y∗. This is equivalent to expected reduction in entropy over
+the Pareto front Y∗, which relies on a computationally cheap and low-dimensional (l · K
+dimensions, which is considerably less than l·d as K ≪d in practice) distribution P(Y∗| D).
+Our acquisition function that maximizes the information gain between the next candidate
+input for evaluation x and Pareto front Y∗is given as:
+                    α(x) = I({x, y}, Y∗| D)                                         (4.4)
+                = H(Y∗| D) −Ey[H(Y∗| D ∪{x, y})]                    (4.5)
+                = H(y | D, x) −EY∗[H(y | D, x, Y∗)]                     (4.6)
+   The ﬁrst term in the r.h.s of equation (4.6) (entropy of a factorizable K-dimensional
+Gaussian distribution P(y | D, x)) can be computed in closed form as shown below:
+                 XK                           K(1 + ln(2π))
+                H(y | D, x) =      2    +    ln(σj(x))                   (4.7)
+                                                      j=1
+
+where σ2i (x) is the predictive variance of ith GP at input x. The second term in the r.h.s of
+equation (4.6) is an expectation over the Pareto front Y∗. We can approximately compute
+ 5. The conditioning on D and x in H(y | D, x) is on ﬁxed values and not random variables
+
+
+                                          675
+
+=== PAGE 10 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+this term via Monte-Carlo sampling as shown below:
+
+               XS
+                  EY∗[H(y | D, x, Y∗)] ≃1S   [H(y | D, x, Y∗s )]                   (4.8)
+                                               s=1
+
+                                                  s denote a sample Pareto front. The main advan-where S is the number of samples and Y∗
+tages of our acquisition function are: computational eﬃciency and robustness to the number
+of samples. Our experiments demonstrate these advantages over input space entropy based
+acquisition function.
+   There are two key algorithmic steps to compute equation (4.8). We want to know: 1)
+                                                 s ?; and 2) and how to compute the entropy withhow to compute Pareto front samples Y∗
+                                                  s ? We provide solutions for these two questions.respect to a given Pareto front sample Y∗
+     1) Computing Pareto Front Samples via Cheap Multi-Objective optimiza-
+                                                     s , we ﬁrst sample functions from the posteriortion. To compute a Pareto front sample Y∗
+GP models via random Fourier features (Hern´andez-Lobato et al., 2014; Rahimi & Recht,
+2008) and then solve a cheap multi-objective optimization over the K sampled functions.
+       Sampling functions from posterior GP. Similar to prior work (Hern´andez-Lobato
+et al., 2014, 2016; Wang & Jegelka, 2017), we employ random Fourier features based sam-
+pling procedure. We approximate each GP prior as ˜f = φ(x)T θ, where θ ∼N(0, I). Thekey idea behind random Fourier features is to construct each function sample ˜f(x) as a
+ﬁnitely parametrized approximation: φ(x)T θ, where θ is sampled from its corresponding
+posterior distribution conditioned on the data D obtained from past function evaluations:
+θ|D ∼N(A−1ΦTyn, σ2A−1), where A = ΦTΦ + σ2I and ΦT = [φ(x1), · · · , φ(xt−1)].
+      Cheap MO solver. We sample  ˜fi from GP model GPi for each of the K functions
+as described above. A cheap multi-objective optimization problem over the K sampled
+                                                                                    s .  This cheap multi-functions ˜f1, ˜f2, · · · , ˜fk is solved to compute sample Pareto front Y∗
+objective optimization also allows us to capture the interactions between diﬀerent objectives.
+We employ the popular NSGA-II algorithm (Deb, Pratap, Agarwal, Meyarivan, & Fast,
+2002a) to solve the MO problem with cheap objective functions noting that any other
+algorithm can be used to similar eﬀect.
+     2) Entropy Computation with a Sample Pareto Front. Let Y∗                                                                                          s = {v1, · · · , vl}
+be the sample Pareto front, where l is the size of the Pareto front and each vi = {vi1, · · · , viK}
+is a K-vector evaluated at the K sampled functions. The following inequality holds for each
+                                                                                                    s ):component yj of the K-vector y = {y1, · · · , yK} in the entropy term H(y | D, x, Y∗
+
+                                                     js                                   yj ≤y∗                                      ∀j ∈{1, · · · , K}                             (4.9)
+where y∗js = max{v1                           j , · · · vlj}. The inequality essentially says that the jth component of y
+(i.e., yj) is upper-bounded by a value obtained by taking the maximum of jth components
+                                               s . This inequality can be proven by a contradictionof all l K-vectors in the Pareto front Y∗
+argument. Suppose there exists some component yj of y such that yj > y∗js. However, by
+deﬁnition, y is a non-dominated point because no point dominates it in the jth dimension.
+                          s , which is a contradiction. Therefore, our hypothesis that yj > y∗js isThis results in y ∈Y∗
+incorrect and inequality (4.9) holds.
+   By combining the inequality (4.9) and the fact that each function is modeled as a GP,
+we can approximate each component yj as a truncated Gaussian distribution since the
+
+
+                                          676
+
+=== PAGE 11 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+distribution of yj needs to satisfy yj ≤y∗js. Furthermore, a common property of entropy
+measure allows us to decompose the entropy of a set of independent variables into a sum
+over entropies of individual variables (Cover & Thomas, 2012):
+
+              XK
+                   H(y | D, x, Y∗                                                 s ) =    H(yj|D, x, y∗js)                      (4.10)
+                                            j=1
+
+   The r.h.s is a summation over entropies of K variables {y1, · · · , yK}. The probability
+distribution of each variable yj is a truncated Gaussian with upper bound y∗js (Michalowicz,
+Nichols, & Bucholtz, 2013). The diﬀerential entropy for each yj is given as:
+                 "                                          #
+                        (1 + ln(2π))                             s(x)φ(γjs(x))
+   H(yj | D, x, Y∗s ) ≃       2   + ln(σj(x)) + ln Φ(γjs(x)) −γj2Φ(γjs(x))        (4.11)
+
+                                                                                                        s ).   equation (4.10) and equation (4.11) give the followong expression of H(y | D, x, Y∗
+                  "                                          #
+      XK                         (1 + ln(2π))                             s(x)φ(γjs(x))
+  H(y | D, x, Y∗s ) ≃          + ln(σj(x)) + ln Φ(γjs(x))                     (4.12)                           2                     −γj2Φ(γjs(x))                    j=1
+
+                       y∗js−µj(x)   where γjs(x) =               , and φ and Φ are the p.d.f and c.d.f of a standard normal                          σj(x)
+distribution respectively. By combining equations (4.7) and (4.12) with equation (4.6), we
+get the ﬁnal form of our acquisition function as shown below:
+                             "                     #
+         XS XK   γjs(x)φ(γjs(x))
+                  α(x)                             Φ(γjs(x))                 (4.13)                                       −ln             ≃1S                              s=1 j=1    2Φ(γjs(x))
+
+A complete description of the MESMO algorithm is given in Algorithm 1. The blue colored
+steps correspond to computation of our output space entropy based acquisition function.
+
+
+5. MESMOC Algorithm for MOO Problem with Constraints
+
+In this section, we address the MOO problem with constraints, where the goal is to optimize
+multiple real-valued objective functions while satisfying several black-box constraints over
+continuous space. To solve this problem, we propose an algorithm referred to as Max-value
+Entropy Search for Multi-objective Optimization with Constraints (MESMOC). In what
+follows, we explain the technical details and acquisition function derivation.
+
+Problem Setup (MOO Problem with Constraints). This is a generalization of the
+basic MOO problem, where we need to satisfy some black-box constraints. Our goal is
+to maximize real-valued objective functions f1(x), f2(x), · · · , fK(x), with K ≥2, while
+satisfying L black-box constraints of the form C1(x) ≥0, C2(x) ≥0, · · · , CL(x) ≥0 over
+continuous space X ⊆ℜd. Each evaluation of an input x ∈X produces a vector of objective
+values and constraint values y = (yf1, yf2, · · · , yfK, yc1 · · · ycL) where yfj = fj(x) for all
+j ∈{1, 2, · · · , K} and yci = Ci(x) for all i ∈{1, 2, · · · , L}.We say that a valid input x
+(satisﬁes all constraints) Pareto-dominates another input x′ if fj(x) ≥fj(x′) ∀j and there
+
+                                          677
+
+=== PAGE 12 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+Algorithm 1 MESMO Algorithm
+Input: input space X; K blackbox objective functions f1(x), f2(x), · · · , fK(x); and maxi-
+mum no. of iterations Tmax
+  1: Initialize Gaussian process models GP1, · · · , GPK by evaluating at N0 initial points
+  2: for each iteration t = N0 + 1 to Tmax do
+  3:    Select xt ←arg maxx∈X αt(x), where αt(.) is computed as:
+  4:      for each sample s ∈1, · · · , S:
+  5:       Sample ˜fj ∼GPj,  ∀j ∈{1, · · · , K}
+  6:               s        Y∗          ←Pareto front of cheap multi-objective optimization over (˜f1, · · · , ˜fK)
+                                                                s as given in equation (4.13)  7:    Compute αt(.) based on the S samples of Y∗
+  8:   Evaluate xt: yt ←(f1(xt), · · · , fK(xt))
+  9:   Aggregate data: D ←D ∪{(xt, yt)}
+10:   Update models GP1, GP2, · · · , GPK
+11:    t ←t + 1
+12: end for
+13: return Pareto front of f1(x), f2(x), · · · , fK(x) based on D
+
+exists some j ∈{1, 2, · · · , K} such that fj(x) > fj(x′). The goal of multi-objective BO
+with constraints is to approximate the Pareto set over valid inputs X ∗while minimizing the
+number of expensive function evaluations. For example, in electric aviation power system
+design applications, we need to ﬁnd the designs that trade-oﬀtotal energy and the mass
+while satisfying speciﬁc thresholds for motor temperature and voltage of cells.  Table 1
+contains all the mathematical notations used in this section.
+
+Surrogate Models. Similar to section 4, we model the objective functions and black-box
+constraints by independent GP models GPf1, GPf2, · · · , GPfK and GPc1, GPc2, · · · , GPfK
+                                                                 i=1 be the training data fromwith zero mean and i.i.d. observation noise. Let D = {(xi, yi)}t−1
+past t−1 function evaluations, where xi ∈X is an input and yi = {yif1, · · · , yifK, yic1, · · · yicL}
+is the output vector resulting from evaluating the objective functions and constraints at xi.
+We learn surrogate models from D.
+
+5.1 MESMOC Algorithm
+
+Output Space Entropy Based Acquisition Function. To overcome the challenges of
+computing input space entropy based acquisition function, MESMO (Belakaria et al., 2019)
+proposed to maximize the information gain about the optimal Pareto front. However,
+MESMO did not address the challenge of constrained Pareto front. We propose an exten-
+sion of MESMO’s acquisition function to maximize the information gain between the next
+candidate input for evaluation x and constrained Pareto front Y∗given as:
+            α(x) = I({x, y}, Y∗| D) = H(y | D, x) −EY∗[H(y | D, x, Y∗)]          (5.1)
+In this case, the output vector y is K + L dimensional: y = (yf1, yf2, · · · , yfK, yc1 · · · ycL)
+where yfj = fj(x) for all j ∈{1, 2, · · · , K} and yci = Ci(x) for all i ∈{1, 2, · · · , L}.
+Consequently, the ﬁrst term in the r.h.s of equation (5.1), entropy of a factorizable (K +L)-
+dimensional Gaussian distribution P(y | D, x, can be computed in closed form as shown
+
+                                          678
+
+=== PAGE 13 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+                     Multiple               Posterior Estimation         Monte Carlo
+                   Blackbox                      of GPs                 Sampling
+                     functions
+                                        𝜇#                                                                                  GP! sampled
+                                                   𝐺𝑃#        function                                       𝑥!, 𝑦#
+                                              𝜎#                                       1𝒇𝟏               𝒇𝟏(𝒙)
+                                      𝜇"
+                                                  𝐺𝑃"     𝐺𝑃# sampled
+                                      𝑥!, 𝑦"                                          function
+               𝒇𝟐(𝒙)                   𝜎"                                        1𝒇𝟐
+
+                 𝒙𝒕Selected input vector
+
+              Maximize Information Gain               Computing Sample Pareto
+                  𝜶𝒕𝒙, = 𝑰  𝒙, 𝒚, 𝒀∗𝑫)                         fronts via Cheap MO
+                                     Sampled
+                                       Pareto front !(∗     Sampled                          ParetoSampledfront !(∗
+                                            Pareto fronts
+                                                                     𝒀𝒔∗
+                         Estimated
+                      Pareto front !*+,
+
+
+
+
+
+                                    Objective function 1#                                             Sampled function 81#
+
+
+Figure 2: Overview of the MESMO algorithm for two objective functions (K=2). We build
+            statistical models GP1, GP2 for the two objective functions f1(x) and f2(x) re-
+           spectively. First, we sample functions from the statistical models. We compute
+         sample pareto fronts by solving a cheap MO problem over the sampled functions.
+         Second, we select the best candidate input xt that maximizes the information
+          gain.  Finally, we evaluate the functions for xt to get (y1, y2) and update the
+            statistical models using the new training example.
+
+
+
+below:
+
+               XK    XL                  (K + C)(1 + ln(2π))
+        H(y | D, x) =         2      +    ln(σfj(x)) +    ln(σci(x))       (5.2)
+                                                j=1              i=1
+
+where σ2fj(x) and σ2ci(x) are the predictive variances of jth function and ith constraint GPs
+respectively at input x.
+   The l.h.s of equation (5.1) can be decomposed in a similar way to equation (4.8). There
+are two key algorithmic steps to compute this part of the equation: 1) The ﬁrst is how to
+                                       s ?; and 2) The second is how to compute the entropy withcompute Pareto front samples Y∗
+                                                   s ? We provide solutions for these two questionsrespect to a given Pareto front sample Y∗
+below.
+
+
+                                          679
+
+=== PAGE 14 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+      1) Computing Pareto Front Samples via Cheap Multi-Objective Opti-
+                                                          s , we ﬁrst sample functions and constraintsmization. To compute a Pareto front sample Y∗
+from the posterior GP models via random Fourier features (Hern´andez-Lobato et al., 2014;
+Rahimi & Recht, 2008) and then solve a cheap constrained multi-objective optimization
+over the K sampled functions and L sampled constraints.
+      Cheap MO solver. We sample  ˜fi from GP model GPfj for each of the K func-
+tions and ˜Ci from GP model GPci for each of the L constraints. A cheap constrained
+multi-objective optimization problem over the K sampled functions ˜f1, ˜f2, · · · , ˜fk and the
+                                                                                                            s .L sampled constraints ˜C1, ˜C2, · · · , ˜CL is solved to compute the sample Pareto front Y∗
+We employ the popular constrained NSGA-II algorithm (Deb et al., 2002a; Deb, Pratap,
+Agarwal, & Meyarivan, 2002b) to solve the constrained MO problem with cheap sampled
+objective functions and constrained.
+     2) Entropy Computation with a Sample Pareto Front. Let Y∗                                                                                          s = {v1, · · · , vl}be the sample Pareto front, where  l  is the size of the Pareto front and each vi  is a
+(K + L)-vector evaluated at the K sampled functions and L sampled constraints vi =
+{vif1, · · · , vifK, vic1, · · · , vicL}. The following inequality holds for each component yj of the
+                                                                                                  s ):(K + L)-vector y = {yf1, · · · , yfK, yc1, · · · ycL} in the entropy term H(y | D, x, Y∗
+                      yj ≤max{v1                                            j , · · · vlj}  ∀j ∈{f1, · · · , fK, c1, · · · , cL}                (5.3)
+   The inequality essentially says that the jth component of y (i.e., yj) is upper-bounded
+by a value obtained by taking the maximum of jth components of all l (K + L)-vectors
+                          s . This inequality had been proven by a contradiction for MESMOin the Pareto front Y∗
+(Belakaria et al., 2019) for j ∈{f1, · · · , fK}. We assume the same for j ∈{c1, · · · , cL}.
+   By combining the inequality (5.3) and the fact that each function is modeled as an inde-
+pendent GP, we can approximate each component yj as a truncated Gaussian distribution
+since the distribution of yj needs to satisfy yj ≤max{v1                                                                           j , · · · vlj}. Let yci∗                                                                                    s = max{v1ci, · · · vlci}
+and yfj∗s  =         fj,    vl         max{v1   · · ·  fj}. Furthermore, a common property of entropy measure allows
+us to decompose the entropy of a set of independent variables into a sum over entropies of
+individual variables (Cover & Thomas, 2012):
+
+          XK      XC
+          H(y D, x,  s ) =              x, yfj∗s  ) +             x, yci∗s  )           (5.4)                               |     Y∗       H(yfj|D,             H(yci|D,
+                                j=1                     i=1
+
+The r.h.s is a summation over entropies of (K +L)-variables y = {yf1, · · · , yfK, yc1, · · · ycL}.
+The diﬀerential entropy for each yj  is the entropy of a truncated Gaussian distribution
+(Michalowicz et al., 2013) and given by the following equations:
+                 "                                            #
+                       (1 + ln(2π))                                       s (x)φ(γfjs (x))
+            x, yfj∗s  )          + ln(σfj(x)) + ln Φ(γfjs (x))                        (5.5)  H(yfj|D,     ≃       2                         −γfj2Φ(γfjs (x))
+
+
+                       (1 + ln(2π))                                      s (x)φ(γcis (x))   H(yci|D, x, yci∗s  ) ≃       2   + ln(σci(x)) + ln Φ(γcis (x)) −γci2Φ(γcis (x))       (5.6)
+
+
+                                          680
+
+=== PAGE 15 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+Consequently we have:
+
+                  "                                            #
+      XK                         (1 + ln(2π))                                       s (x)φ(γfjs (x))
+ H(y D, x,  s )            + ln(σfj(x)) + ln Φ(γfjs (x))           |     Y∗ ≃                           2                         −γfj2Φ(γfjs (x))                    j=1
+      XL                         (1 + ln(2π))                                      s (x)φ(γcis (x))          +          + ln(σci(x)) + ln Φ(γcis (x))                       (5.7)                           2                          −γci2Φ(γcis (x))
+                     i=1
+
+
+                                                y s  −µfj (x)                          yci∗s  −µci(x)                fj∗                                                                                  , φ and Φ are the p.d.f and c.d.f of a                                               , γfjs (x) =   where γcis (x) =                           σci(x)                                                       σfj (x)
+standard normal distribution respectively. By combining equations (5.2) and (5.7) with
+equation (5.1), we get the ﬁnal form of our acquisition function as shown below:
+
+                                                         
+   XS XK           XL                      γfjs (x)φ(γfjs (x))                                                                  γcis (x)φ(γcis (x)) α(x)                                             Φ(γfjs (x)) +                                                                            Φ(γcis (x))   ≃1S                          −ln                                                         2Φ(γcis (x))  −ln
+                                                         i=1           s=1  j=1   2Φ(γfjs (x))
+                                                                                           (5.8)
+
+
+A complete description of the MESMOC algorithm is given in Algorithm 2.
+
+
+Algorithm 2 MESMOC Algorithm
+Input: input space X; K blackbox functions f1(x), f2(x), · · · , fK(x); L blackbox constraints
+C1(x), C2(x), · · · , CL(x); and maximum no. of iterations Tmax
+  1: Initialize Gaussian process models GPf1, GPf2, · · · , GPfK and GPc1, GPc2, · · · , GPcL by
+    evaluating at N0 initial points
+  2: for each iteration t = N0 + 1 to Tmax do
+  3:    Select xt ←arg maxx∈X αt(x)
+                s.t (µc1 ≥0, · · · , µcL ≥0)
+  4:    αt(.) is computed as:
+  5:      for each sample s ∈1, · · · , S:
+  6:       Sample ˜fj ∼GPfj,  ∀j ∈{1, · · · , K}
+  7:       Sample ˜Ci ∼GPci,   ∀i ∈{1, · · · , L}
+  8:       // Solve cheap MOO over (˜f1, · · · , ˜fK) constrained by (˜C1, · · · , ˜CL)
+  9:               s        Y∗         ←arg maxx∈X (˜f1, · · · , ˜fK)
+                s.t (˜C1 ≥0, · · · , ˜CL ≥0)
+                                                                s as given in equation (5.8)10:    Compute αt(.) based on the S samples of Y∗
+11:   Evaluate xt; yt ←(f1(xt), · · · , fK(xt), C1(xt), · · · , CL(xt))
+12:   Aggregate data: D ←D ∪{(xt, yt)}
+13:   Update models GPf1, GPf2, · · · , GPfK and GPc1, GPc2, · · · , GPcL
+14:    t ←t + 1
+15: end for
+16: return Pareto front of f1(x), f2(x), · · · , fK(x) based on D
+
+
+
+                                          681
+
+=== PAGE 16 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+6. MF-OSEMO Algorithm for Discrete Multi-Fidelity MOO Problem
+
+In this section, we address the multi-ﬁdelity version of MOO problem, where we have
+access to multiple ﬁdelities for each function that vary in the amount of resources consumed
+and the accuracy of evaluation. To solve this problem, we propose an algorithm referred
+to as Multi-Fidelity Output Space Entropy Search for Multi-objective Optimization (MF-
+OSEMO). We ﬁrst describe the complete details related to the multi-ﬁdelity MOO problem.
+Subsequently, we explain our proposed MF-OSEMO algorithm with two mathematically
+diﬀerent approximations of the output space entropy based acquisition function.
+
+Problem Setup (Discrete Multi-Fidelity MOO Problem). This is a general version
+of the MOO problem, where we have access to Mj ﬁdelities for each function fj that vary
+in the amount of resources consumed and the accuracy of evaluation. The evaluation of an
+input x ∈X with ﬁdelity vector m = [m1, m2, · · · , mK] produces an evaluation vector of K
+values denoted by ym ≡[y(m1)1     , · · · , y(mK)K     ], where y(mj)j  = f(mj)j   (x) for all j ∈{1, 2, · · · , K}.
+Let λ(mj)j    be the cost of evaluating ith function fj at mj          ﬁdelity, where mj=Mj                                           ∈[Mj]
+corresponds to the highest ﬁdelity for fj. Our goal is to approximate the optimal Pareto
+set X ∗over the highest ﬁdelities functions while minimizing the overall cost of function
+evaluations (experiments). For example, in power system design optimization, we need to
+ﬁnd designs that trade-oﬀcost, size, eﬃciency, and thermal tolerance using multi-ﬁdelity
+simulators for design evaluations. Table 2 contains all the mathematical notations used in
+this section (MF-OSEMO).
+
+Cost of Function Evaluations. The total normalized evaluation cost is
+λ(m)       j=1  λ(mj)j   /λ(Mj)j       . We normalize the total cost since the cost units can be  ≡PK
+diﬀerent for diﬀerent objectives (e.g. cost unit for f1 is computation time while cost unit
+for f2 could be memory space size). If the cost is known, it can be directly injected in the
+latter expression. However, in some real world settings, the cost of a function evaluation
+can be only known after the function evaluation. For example, in hyper-parameter tuning
+of a neural network, the cost of the experiment is deﬁned by the training and inference time.
+However, we cannot know the exact needed time until after the experiment is ﬁnalised. In
+this case, the cost can be modeled by an independent Gaussian process. The predictive
+mean can be used during the optimization. Our goal is to approximate X ∗by minimizing
+the overall cost of function evaluations.
+
+Multi-Fidelity Gaussian Process Model. Let D =     y(m)i     i=1 be the training data                                                          {(xi,     )}t−1
+from past     function evaluations, where xi       is an input and y(m)i  = [y(m1)1     ,      , y(mK)K     ]        t−1                ∈X                                                · · ·
+is the output vector resulting from evaluating functions f(m1)1     , f(m2)2     ,      , f(mk)K   at xi. Gaus-                                                                                                           · · ·
+sian processes (GPs) are known to be eﬀective surrogate models in prior work on single and
+multi-objective BO (Srinivas et al., 2009; Hern´andez-Lobato et al., 2016). We learn K sur-
+rogate models GP1, GP2, · · · , GPK from D, where each GPj corresponds to the jth function
+fj. In our setting, each function has multiple ﬁdelities. So one ideal property desired for the
+surrogate model of a single function is to take into account all the ﬁdelities in a single model.
+Multi-ﬁdelity GPs (MF-GP) are capable of modeling functions with multiple ﬁdelities in a
+single model. Hence, each of our surrogate model GPj is a multi-ﬁdelity GP.
+
+                                          682
+
+=== PAGE 17 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+
+       Notation                                   Deﬁnition
+                             , f(mK)K                   functions the mj ﬁdelity of the true objective functions  f(m1)1     , f(m1)2     , · · ·
+             ˜f(mj)j                      function sampled from jth Gaussian process model at mjth ﬁdelity
+    M1, M2, · · · , MK                              no. of ﬁdelities for each function
+ m = [m1, m2, · · · , mK]                      ﬁdelity vector where each ﬁdelity mj ∈[Mj]          ymjj                        jth function fj evaluated at mjth ﬁdelity where mj                                                                      ∈[Mj]
+                                                                                                                                    , y(mK)K     ]        ym                           output vector equivalent to [y(m1)1     , · · ·
+           λ(mj)j                               cost of evaluating jth function fj at mjth ﬁdelity
+          λ(m)                              total normalized cost λ(m)     j=1  λ(mj)j   /λ(Mj)j                                  ≡PK
+         Y∗             true pareto front of the objective functions [f1, f2, · · · , fK] (the highest ﬁdelities )
+         Y∗                 s                      Pareto front of the sampled highest ﬁdelities [˜f1, ˜f2, · · · , ˜fK]
+
+Table 2: Table describing additional mathematical notations used in this section (MF-
+      OSEMO).
+
+
+
+    Speciﬁcally, we use the MF-GP model as proposed in Kennedy and O’Hagan (2000),
+Takeno et al. (2019). We describe the complete details of the MF-GP model below for
+the sake of completeness. One key thing to note about MF-GP model is that the kernel
+function (k((xi, mi), (xj, mj))) is dependent on both the input and the ﬁdelity. For a given
+input x, the MF-GP model returns a vector (one for each ﬁdelity) of predictive mean, a
+vector of predictive variance, and a matrix of predictive covariance. The MF-GP model
+has two advantages. The ﬁrst is that all ﬁdelities are integrated into one single GP. The
+second is that diﬀerence among ﬁdelities are adaptively estimated without any additional
+feature representation for ﬁdelities.  It should be noted that we employ an independent
+multi-ﬁdelity GP for each function.
+
+We describe full details of a MF-GP model for one objective function fj (without loss of
+generality) below:
+   Let y(1)j  (x), . . . , y(Mj)j   (x) represent the values obtained by evaluating the function fj at
+its 1st, 2nd, . . . , Mjth ﬁdelity respectively. In a MF-GP model, each ﬁdelity is represented
+by a Gaussian process and the observation is modeled as
+
+                        y(mj)j   (x) = f(mj)j   (x) + ϵ,   ϵ       σ2noise).                                    ∼N(0,
+Let f(1)j            k1(x, x′)) be a Gaussian process for the 1st ﬁdelity i.e. mj = 1, where      ∼GP(0,
+k1 : Rd ×Rd →R is a suitable kernel. The output for successively ﬁdelities mj = 2, . . . , Mj
+is recursively deﬁned as
+                          f(mj)j   (x) = f(mj−1)j     (x) + f(mj−1)je     (x),                        (6.1)
+where, f(mj−1)je               ke(x, x′)) with ke :                    It is assumed that f(mj−1)je        is           ∼GP(0,              Rd × Rd →R.
+conditionally independent from all ﬁdelities lower than mj. As a result, the kernel for a
+pair of points evaluated at the same ﬁdelity becomes:
+                       kmj(x, x′) ≡k1(x, x′) + (mj −1)ke(x, x′)                     (6.2)
+
+
+                                          683
+
+=== PAGE 18 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+and as a result, the output for mjth ﬁdelity is also modeled as a Gaussian process:
+
+                               f(mj)j            kmj(x, x′)).                          ∼GP(0,
+The kernel function for a pair of inputs evaluated at diﬀerent ﬁdelities mj and m′j is:
+
+                                                           (m′j)               k((x, mj), (x′, m′j)) = cov  f(mj)j    (x), fj    (x′) = kmj(x, x′)
+
+where mj ≤m′                       j and cov represents covariance.  Using a kernel matrix K ∈Rn×n in
+which the p, q element is deﬁned by k((x, mpj), (x′, mqj)), all ﬁdelities f(1)j   , . . . , f(Mj)j    can be
+integrated into one common Gaussian process by which predictive mean and variance are
+obtained as
+
+            µ(mj)(x) = K + σ2noiseI−1Y,                                                (6.3)
+                                           n  (x)⊤K + σ2noiseI−1k(mj)n   (x),        (6.4)            σ2(mj)(x) = k((x, mj), (x, mj)) −k(mj)
+where k(mj)n   (x)        mj), (x1, mj1)), . . . , k((x, mj), (xn, mjn)))⊤and             ≡(k((x,
+        (mj1)Y = (y 1    (x1), . . . , y(mjn)n    (xn))⊤. We also deﬁne σ2(mjm′j)(x) as the predictive covariance
+between (x, mj) and (x, m′j), i.e., covariance for identical x at diﬀerent ﬁdelities:
+
+
+                                             n  (x)⊤K + σ2noiseI−1kn   (x).       (6.5)           σ2(mjm′j)(x) = k((x, mj), (x, m′j)) −k(mj)                      (m′j)
+
+6.1 MF-OSEMO Algorithm with Two Approximations
+
+We describe our proposed acquisition function for the multi-ﬁdelity MOO problem setting.
+We leverage the information-theoretic principle of output space information gain to develop
+an eﬃcient and robust acquisition function. This method is applicable for the general case,
+where at each iteration, the objective functions can be evaluated at diﬀerent ﬁdelities.
+   The key idea behind the proposed acquisition function is to ﬁnd the pair {x, m} that
+maximizes the information gain about the Pareto front of the highest ﬁdelities (de-
+noted by Y∗) per unit cost, where {x, m} represents a candidate input x evaluated at a
+vector of ﬁdelities m = [m1, m2, · · · , mK]. This idea can be expressed mathematically as
+given below:
+
+                         α(x, m) = I({x, y(m)}, Y∗| D)/λ(m)                        (6.6)
+where λ(m) is the total normalized cost of evaluating the objective functions at m and D
+is the data collected so far. Figure 3 provides an overview of the MF-OSEMO algorithm.
+The information gain in equation (6.6) is deﬁned as the expected reduction in entropy H(.)
+of the posterior distribution P(Y∗| D) as a result of evaluating x at ﬁdelity vector m:
+            I({x, y(m)}, Y∗| D) = H(Y∗| D) −Ey(m)[H(Y∗| D ∪{x, y(m)})]         (6.7)
+                   = H(y(m) | D, x) −EY∗[H(y(m) | D, x, Y∗)]          (6.8)
+
+
+                                          684
+
+=== PAGE 19 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+         Multiple Blackbox functions            Posterior Estimation         Monte Carlo
+           with Multiple fidelities                     of MF-GPs               Sampling
+                  Cost
+                                            𝜇5                                                                                        Highest ?idelity
+                                          (.7)               𝑀𝐹𝐺𝑃5  𝑀𝐹𝐺𝑃5 sample                                          𝑥+, 𝑦5                                                   (𝑴𝟏)                                                  𝜎5                                       J𝒇𝟏           (𝟏)       (𝒎𝟏)     (𝑴𝟏)      𝒇𝟏  …  𝒇𝟏  … 𝒇𝟏
+                                         𝜇-                              Highest ?idelity
+                                          (./)               𝑀𝐹𝐺𝑃-  𝑀𝐹𝐺𝑃- sample                                          𝑥+, 𝑦-
+           (𝟏)       (𝒎𝟐)     (𝑴𝟐)                                                                            J𝒇𝟐(𝑴𝟐)      𝒇𝟐  …  𝒇𝟐  … 𝒇𝟐                     𝜎-
+
+           (𝒙𝒕, 𝒎𝒕)  Selected input and fidelity vector
+        Maximize Information Gain per                      Computing Sample Pareto
+         Unit Cost 𝜶𝒕𝒙, 𝒎= 𝑰  𝒙,𝒚(𝒎)𝝀(𝒎):𝒀∗𝑫)                             fronts via Cheap MO
+                                 Sampled                                                      Sampled
+                                   Pareto front '(∗         Sampled                               Pareto front '(∗
+                                          Pareto fronts 𝒀𝒔∗
+
+                    Estimated
+                  Pareto front '#]1
+
+
+
+
+                              Objective function [5(\7)                                                      Sampled function _[5(\7)
+
+
+Figure 3: Overview of the MF-OSEMO algorithm for two objective functions (K=2). We
+          build multi-ﬁdelity statistical models MFGP1, MFGP2 for the two objective
+          functions f1(x) and f2(x) with M1 and M2 ﬁldelities respectively.  First, we
+         sample highest ﬁdelity functions from the statistical models. We compute sample
+          pareto fronts by solving a cheap MO problem over the sampled functions. Second,
+        we select the best candidate input xt and ﬁdelity vector mt = (m1, m2) that
+         maximizes the information gain per unit cost . Finally, we evaluate the functions
+           for xt at ﬁdelities mt to get (y(m1)1     , y(m2)2    ) and update the statistical models using
+          the new training example.
+
+
+
+equation (6.8) follows from equation (6.7) as a result of the symmetric property of infor-
+mation gain. The ﬁrst term in the r.h.s of equation (6.8) is the entropy of a factorizable
+K-dimensional Gaussian distribution P(y(m) | D, x)) which can be computed in closed form
+as shown below:
+
+                 XK                           K(1 + ln(2π))
+                H(y(m)  D, x) =         +    ln(σ(mj)j   (x))                (6.9)                                            |              2
+                                                      j=1
+
+where σ(mj)j   (x) is the predictive variance of jth surrogate model GPj at input x and ﬁdelity
+mj. The second term in the r.h.s of equation (6.8) is an expectation over the Pareto front
+
+
+                                          685
+
+=== PAGE 20 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+of the highest ﬁdelities Y∗. We can approximately compute this term via Monte-Carlo
+sampling as shown below:
+
+
+               XS
+                EY∗[H(y(m) | D, x, Y∗)] ≃1S    [H(y(m) | D, x, Y∗s )]              (6.10)
+                                               s=1
+
+                                                    s denote a sample Pareto front obtained overwhere S  is the number of samples and Y∗
+the highest ﬁdelity functions sample from K surrogate models. The main advantages of
+our acquisition function are: cost eﬃciency, computational-eﬃciency, and robustness to the
+number of samples. Our experiments demonstrate these advantages over state-of-the-art
+single ﬁdelity AFs for multi-objective optimization.
+   There are two key algorithmic steps to compute equation (6.10). The ﬁrst is computing
+                            s ; and the second is computing the entropy with respect to a givenPareto front samples Y∗
+                           s . We provide solutions for these two steps below.Pareto front sample Y∗
+     1) Computing Pareto Front Samples via Cheap Multi-Objective optimiza-
+                                                    s , we ﬁrst sample highest ﬁdelity functions fromtion. To compute a Pareto front sample Y∗
+the posterior MF-GP models via random Fourier features (Hern´andez-Lobato et al., 2014;
+Rahimi & Recht, 2008) and then solve a cheap multi-objective optimization over the K
+sampled high ﬁdelity functions.  It is important to note that we are sampling only the
+highest ﬁdelity function from each MF-GP surrogate model.
+       Sampling functions from the posterior of MF-GP model.  Similar to prior work
+(Hern´andez-Lobato et al., 2014, 2016; Wang & Jegelka, 2017), we employ random Fourier
+features based sampling procedure. We approximate each GP prior of the highest ﬁdelity
+as ˜f(M) = φ(x)T θ, where θ ∼N(0, I).  The key idea behind random Fourier featuresis to construct each function sample ˜f(M)(x) as a ﬁnitely parametrized approximation:
+φ(x)T θ, where θ is sampled from its corresponding posterior distribution conditioned on
+the data D obtained from past function evaluations: θ|D ∼N(A−1ΦTyn, σ2A−1), where
+A = ΦTΦ + σ2I and ΦT = [φ(x1), · · · , φ(xt−1)].
+      Cheap MO solver. We sample ˜f(Mi)i    from each surrogate model             as de-                                 MF −GPi
+scribed above. A cheap multi-objective optimization problem over the K sampled functions
+˜f(M1)1     , ˜f(M2)2     ,      , ˜f(MK)K     is solved to compute the sample Pareto front   s . This cheap multi-                    · · ·                                         Y∗
+objective optimization also allows us to capture the interactions between diﬀerent objectives.
+We employ the popular NSGA-II algorithm (Deb et al., 2002a) to solve the MO problem
+with cheap objective functions noting that any other algorithm can be used.
+     2) Entropy Computation with a Sample Pareto Front. Let Y∗                                                                                          s = {v1, · · · , vl}
+be the sample Pareto front, where l is the size of the Pareto front and each vi = {vi1, · · · , viK}
+is a K-vector evaluated at the K sampled high ﬁdelity functions. The following inequality
+                                                                   y(mk)Kholds for each component y(mj)j    of the K-vector y(m) = {y(m1)                                                                   1     , · · · ,                                                                 } in the entropy
+                           s ):term H(y(m) | D, x, Y∗
+
+                                                       js                               y(mj)j   ≤y∗                                        ∀j ∈{1, · · · , K}                         (6.11)
+where y∗js = max{v1                           j , · · · vlj}. The inequality essentially says that the jth component of ym
+(i.e., ymjj  ) is upper-bounded by a value obtained by taking the maximum of jth components
+
+
+                                          686
+
+=== PAGE 21 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+                                                             s . The proof of 6.11 can be divided intoof all l vectors {v1, · · · , vl} in the Pareto front Y∗
+two cases:
+
+   Case I. If yj is evaluated at its highest ﬁdelity (i.e mj = Mj), inequality (6.11) can be
+proven by a contradiction argument. Suppose there exists some component y(Mj)j     of y(M)
+such that y(Mj)j  > y∗js. However, by deﬁnition, y(M) is a non-dominated point because no
+                                                                               s which is a contradiction.point dominates it in the jth dimension. This results in y(M) ∈Y∗
+Therefore, our hypothesis that y(Mj)j  > y∗js is incorrect and inequality (6.11) holds.
+   Case II. If yj  is evaluated at one of its lower ﬁdelities (i.e, mj  ̸= Mj), the proof
+follows from the assumption that the value of lower ﬁdelity of a objective is usually smaller
+
+                                                                            jthan the corresponding higher ﬁdelity, i.e., y(mj)j   ≤y(Mj)                                     ≤y∗js.  This is especially true
+for most real-world experiments. For example, in optimizing a neural network’s accuracy
+with respect to its hyperparameters, a commonly employed ﬁdelity is the number of data
+samples used for training.  It is reasonable to believe that the accuracy is always higher
+for the higher ﬁdelity (more data samples to train on) when compared to a lower ﬁdelity
+(less data samples). By combining the inequality (6.11) and the fact that each function
+is modeled as an independent MF-GP, a common property of entropy measure allows us
+to decompose the entropy of a set of independent variables into a sum over entropies of
+individual variables (Cover & Thomas, 2012):
+
+
+              XK
+                   H(y(m)  D, x,  s ) =    H(y(mj)j       x, y∗js)                  (6.12)                                                  |     Y∗               |D,
+                                            j=1
+
+The computation of equation (6.12) requires the computation of the entropy of p(y(mj)j       x, y∗js).                                                                              |D,
+This is a conditional distribution that depends on the value of mj and can be expressed as
+H(y(mj)j       x, y(mj)j         js). This entropy is dealt with in two cases.       |D,      ≤y∗
+   First, for mj = Mj, the density function of this probability is approximated by trun-
+cated Gaussian distribution and its entropy can be expressed as (Michalowicz et al., 2013):
+
+
+                       + ln(2π))
+        H(y(Mj)j       x, y(Mj)j         js)         + ln(σ(Mj)j   (x)) + ln Φ(γ(Mj)s   (x))                |D,      ≤y∗  ≃(1   2
+                                                   s   (x)φ(γ(Mj)s   (x))
+                                                                                       (6.13)                             −γ(Mj)                                       2Φ(γ(Mj)s   (x))
+
+
+
+                                  (x)                      y∗js−µ (Mj)jwhere γ(Mj)s   (x) =     (Mj)       , and φ and Φ are the p.d.f and c.d.f of a standard normal
+                     σ j    (x)
+distribution respectively.
+   Second, for mj  Mj, the density function of p(y(mj)j       x, y∗js) can be computed using                       ̸=                                 |D,
+two diﬀerent approximations as described below.
+
+Approximation 1 (MF-OSEMO-TG): As a consequence of Case II, which states that
+             js also holds for all lower ﬁdelities, the entropy of p(y(mj)jy(mj)j   ≤y∗                                                                |D, x, y∗js) can also be
+
+                                          687
+
+=== PAGE 22 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+approximated by the entropy of a truncated Gaussian distribution and expressed as follow:
+
+                       + ln(2π))
+        H(y(mj)j       x, y(mj)j         js)         + ln(σ(mj)j   (x)) + ln Φ(γ(mj)s   (x))                |D,      ≤y∗  ≃(1   2
+                                                   s   (x)φ(γ(mj)s   (x))
+                                                                                       (6.14)                              −γ(mj)                                        2Φ(γ(mj)s   (x))
+
+                     y∗    (mj)                   js−µ j   (x)where γ(mj)s   (x) =     (mj)       .
+                    σ j    (x)
+
+
+Approximation 2 (MF-OSEMO-NI):  Although equation (6.14) is suﬃcient for com-
+puting the entropy for mj ̸= Mj, it can be improved by conditioning on a tighter inequality
+                                                                             js. As we show below, this im-             js as compared to the general one, i.e., y(mj)j   ≤y∗y(Mj)j   ≤y∗
+provement comes at the expense of not obtaining a ﬁnal closed-form expression, but it can
+be eﬃciently computed via numerical integration. We apply the derivation of the entropy
+based on numerical integration for single-objective problem, proposed in (Takeno et al.,
+2019), for the multi-objective setting.
+Now, for calculating H(y(mj)j       x, y(mj)j         js) by replacing p(y(mj)j       x, y(mj)j         js) with                           |D,      ≤y∗                     |D,      ≤y∗
+p(y(mj)j       x, y(Mj)j         js) and using Bayes’ theorem, we have:       |D,      ≤y∗
+                                                                            j     , D, x)p(y(mj)j     , D, x)                                       p(y(Mj)j   ≤y∗js|y(mj)            p(y(mj)j       x, y(Mj)j         js) =                  |D,      ≤y∗                                                   (6.15)                                                          x)                                                 p(y(Mj)j   ≤y∗js|D,
+                                x) and p(y(mj)j     , D, x) can be obtained from the predic-Both the densities, p(y(Mj)j   ≤y∗js|D,
+tive distribution of MF-GP model and is given as follows:
+                                           φ(γ(mj)j   (x))
+                            p(y(mj)j     , D, x) =                                          (6.16)
+                                              σ(mj)j
+                                       x) = Φ(γ(Mj)s   (x)))                       (6.17)                           p(y(Mj)j   ≤y∗js|D,
+                       (mj)   (mj)
+                     y j  −µ j   (x)where γ(mj)j   (x) =      (mj)         . Since MF-GP represents all ﬁdelities as one uniﬁed Gaus-
+                     σ j    (x)
+sian process, the joint marginal distribution p(y(Mj)j     , y(mj)j      x) can be immediately ob-                                                       |D,
+tained from the posterior distribution of the corresponding model GPj as given below:
+                          p(y(Mj)j    |y(mj)                                                 j     , x, D) ∼N(µj(x), s2j(x))                     (6.18)
+                σ2(mjMj)j        (x)(y j(mj) −µ mjj  (x))                             (σ2(mjMj)j        (x))2where µj(x) =                    and s2j(x) = σ2(Mj)j    (x)                         . As a result,                          σ2(mj)j     (x)                 −   σ2(mj)j     (x)
+                      j     , D, x) is expressed as the cumulative distribution of the Gaussian inp(y(Mj)j   ≤y∗js|y(mj)
+(6.18):
+                                                    y∗js −µj(x) )                  (6.19)                       p(y(Mj)j               j     , D, x) = Φ(                     ≤y∗js|y(mj)               sj(x)
+
+
+                                          688
+
+=== PAGE 23 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+Algorithm 3 MF-OSEMO Algorithm
+Input: input space X; K blackbox objective functions where each function fj has multiple ﬁdelities Mj
+ {f1(1) (x), · · · , f1(M1) (x)}, · · · , {fK(1) (x), · · · , fK(MK) (x)}  ; and total budget λT otal
+ 1: Initialize multi-ﬁdelity Gaussian process models GP1, · · · , GPK by evaluating at initial points D
+ 2: While λt ≤λtotal do
+ 3:    for each sample s ∈1, · · · , S:
+ 4:     Sample highest-ﬁdelity functions ˜fi(Mi) ∼GPi,   ∀i ∈{1, · · · , K}
+ 5:    Y∗s ←Pareto front of cheap multi-objective optimization over (˜f1(M1) , · · · , ˜fK(MK) )
+ 6:   Find the next point to evaluate: select (xt, mt) ←arg maxx∈X,m αt(x, m, Y∗)
+ 7:   Update the total cost consumed: λt ←λt + λ(mt)
+ 8:   Aggregate data: D ←D ∪{(xt, ymt )}
+ 9:   Update models GP1, · · · , GPK
+10:    t ←t + 1
+11: end while
+12: return Pareto front and Pareto set of f1(x), · · · , fK(x) based on D
+13: Procedure αt(x, m, Y∗s )
+14: // Computes information gain (I) about the posterior of true Pareto front (Y∗) per unit cost as a result
+    of evaluating x
+15: // I = H1 - H2;  where H1 = Entropy of y(m) conditioned on D and x
+   //                  and H2 = Expected entropy of y(m) conditioned on D, x and (Y∗)
+16: Set H1 = H(y(m) | D, x) = K(1 + ln(2π))/2 + PKj=1 ln(σj(mj) (x)) (entropy of K-factorizable Gaussian)
+17: To compute H2 ≃1S PSs=1 PKj=1 H(y j(mj) |D, x, y∗js), initialize H2 = 0
+18: for each sample Y∗s do
+19:    for j ∈1 · · · K do
+20:      Set y∗js = maximum of jth component of all vectors in Y∗s
+21:       If mj = Mj   // if evaluating jth function at highest ﬁdelity
+22:      H2 += H(y j(Mj) |D, x, yj(Mj) ≤y∗js) (entropy of truncated Gaussian p(y j(Mj) |D, x, yj(Mj) ≤y∗js))
+23:        If mj ̸= Mj   // if evaluating jth function at lower ﬁdelity
+24:          // two approximations are provided
+25:            If approximation = TG
+26:          H2  +=  H(y j(mj) |D, x, y j(mj)   ≤     y∗js)   (entropy    of   truncated   Gaussian
+         p(y j(Mj) |D, x, yj(mj) ≤y∗js))
+27:            If approximation = NI
+28:          H2 += H(y j(mj) |D, x, yj(Mj) ≤y∗js) (entropy computed via numerical integration)
+29:   end for
+30: end for
+31: Divide by number of samples: H2 = H2/S
+32: return (H1 −H2)/λ(m)
+
+
+By substituting (6.16), (6.17), and 6.19 into (6.15) we get:
+                                   Z
+             H(y(mj)j         y(Mj)j         js) =     Ψ(y(mj)j    ) log(Ψ(y(mj)j   ))dy(mj)j            (6.20)                     |D,x,    ≤y∗   −
+
+                       y∗            (Mj)        (mj)                       js−µj(x) Φ(γ s    (x)))φ(γ j    (x))
+                                )           (mj)             . Since this integral is over one-dimensionWith Ψ(y(mj)j    ) = Φ(   sj(x)
+                                     σ j
+variable y(mj)j     , numerical integration can result in a tight approximation.
+  A complete description of the MF-OSEMO algorithm is given in Algorithm 3. The blue
+colored steps correspond to computation of our acquisition function via sampling.
+
+
+
+                                          689
+
+=== PAGE 24 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+7. iMOCA Algorithm for Continuous-Fidelity MOO Problem
+
+In this section, we address the continuous-ﬁdelity MOO problem, we have access to al-
+ternative functions through which we can evaluate cheaper approximations of objective
+functions by varying a continuous ﬁdelity variable.  To solve this problem, we propose
+an algorithm referred to as information-Theoretic Multi-Objective Bayesian Optimization
+with Continuous Approximations (iMOCA). We ﬁrst describe the complete details related
+to the continuous-ﬁdelity MOO problem. Subsequently, we explain our proposed iMOCA
+algorithm with two mathematically diﬀerent approximations of the output space entropy
+based acquisition function.
+
+Problem Setup (Continuous-Fidelity MOO Problem). The continuous-ﬁdelity MOO
+problem is the general version of the discrete multi-ﬁdelity setting where we have access
+to gi(x, zi) where gi  is an alternative function through which we can evaluate cheaper
+approximations of fi by varying the ﬁdelity variable zi ∈Z (continuous function approx-
+imations).  Without loss of generality, let Z=[0, 1] be the ﬁdelity space.  Fidelities for
+each function fi vary in the amount of resources consumed and the accuracy of eval-
+uation, where zi=0 and z∗i =1 refer to the lowest and highest ﬁdelity respectively.  At
+the highest ﬁdelity z∗i , gi(x, z∗i ) = fi(x).  The evaluation of an input x ∈X with ﬁ-
+delity vector z = [z1, z2, · · · , zK] produces an evaluation vector of K values denoted by
+y ≡[y1, y2, · · · , yK], where yi = gi(x, zi) for all i ∈{1, 2, · · · , K}.  Let Ci(x, zi) be the
+cost of evaluating gi(x, zi). Our goal is to approximate the optimal Pareto set X ∗over the
+highest ﬁdelities functions while minimizing the overall cost of function evaluations (exper-
+iments). For example, in rocket launching research, we need to ﬁnd designs that trade-oﬀ
+return-time and angular distance using continuous-ﬁdelity simulators (e.g., varying toler-
+ance parameter to trade-oﬀsimulation time and accuracy) for design evaluations. Table 3
+contains all the mathematical notations used in this section (iMOCA).
+
+Cost of Function Evaluations.  The total normalized cost of function evaluation is
+     PK
+                                                     i )). We normalize the cost of each function by the cost of             i=1C(x, z) =                (Ci(x, zi)/Ci(x, z∗
+its highest ﬁdelity because the cost units of diﬀerent objectives can be diﬀerent. If the cost
+is known, it can be directly injected in the latter expression. However, in some real-world
+settings, the cost of a function evaluation can be only known after the function evaluation.
+In this case, the cost can be modeled by an independent Gaussian process. The predictive
+mean can be used during the optimization. The ﬁnal goal is to recover X ∗while minimizing
+the total cost of function evaluations.
+
+                                                                                   i=1 be theContinuous-Fidelity GPs as Surrogate Models.  Let D = {(xi, yi, zi)}t−1
+training data from past t-1 function evaluations, where xi ∈X  is an input and yi =
+[y1, y2, · · · , yK] is the output vector resulting from evaluating functions g1, g2, · · · , gK for
+xi at ﬁdelities z1, z2, · · · , zK respectively. We learn from D, K surrogate statistical models
+GP1, · · · , GPK, where each model GPj corresponds to the jth function gj.  Continuous
+ﬁdelity GPs (CF-GPs) are capable of modeling functions with continuous ﬁdelities within
+a single model. Hence, we employ CF-GPs to build surrogate statistical models for each
+function.  Speciﬁcally, we use the CF-GP model proposed in (Kandasamy et al., 2017).
+W.l.o.g, we assume that our functions gj are deﬁned over the spaces X = [0, 1]d and Z =
+[0, 1].  Let gj ∼GPj(0, κj) such that yj = gj(zj, x) + ϵ, where ϵ ∼N(0, η2) and κ  :
+
+                                          690
+
+=== PAGE 25 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+(Z × X)2 →R is the prior covariance matrix deﬁned on the product of input and ﬁdelity
+spaces.
+                           κj([zj, x], [z′j, x′]) = κjX (x, x′) · κjZ(zj, z′j)
+where κjX , κjZ are radial kernels over X and Z spaces respectively. Z controls the smooth-
+ness of gj over the ﬁdelity space to be able to share information across diﬀerent ﬁdelities.
+A key advantage of this model is that it integrates all ﬁdelities into one single GP for infor-
+mation sharing. We denote the posterior mean and standard deviation of gj conditioned on
+D by µgj(x, zj) and σgj(x, zj). We denote the posterior mean and standard deviation of the
+highest ﬁdelity functions fj(x) = gj(x, z∗j ) by µfj(x) = µgj(x, z∗j ) and σfj(x) = σgj(x, z∗j )
+respectively. We deﬁne σ2gj,fj(x) as the predictive co-variance between a lower ﬁdelity zj
+and the highest ﬁdelity z∗j at the same x.
+
+      Notation                               Deﬁnition
+      g1, g2, · · · , gK              General objective functions with low and high ﬁdelities
+                  ˜gj             Function sampled from the jth Gaussian process model at ﬁdelity zj
+      z1, z2, · · · , zK                  The ﬁdelity variables for each function
+          z                                             Fidelities vector
+ z∗= [z∗1, z∗2, · · · , z∗K]             Fidelities vector with all ﬁdelities at their highest value
+            yj                           jth function gj evaluated at ﬁdelity zj
+  y = [y1, y2, · · · , yK]          Output vector resulting from evaluating g1, g2, · · · , gK
+                                           for xi at ﬁdelities z1, z2, · · · , zK respectively
+   f = [f1, f2, · · · , fK]       Output vector resulting from evaluating functions f1, f2, · · · , fK
+                                                        K respectively                        or equivalently g1, g2, · · · , gK for xi at ﬁdelities z∗1, z∗2, · · · , z∗
+        Cj(x, zj)                   Cost of evaluating jth functionPK gj at ﬁdelity zj
+                                                                                                                                                i ))                                                                       i=1                                                                           (Ci(x, zi)/Ci(x, z∗        C(x, z)                 Total normalized cost C(x, z) =
+       Z                                           Fidelity space
+                  t                   Reduced ﬁdelity space for function gj at iteration t          Z(j)
+         Zr                               Reduced ﬁdelity space
+            ξ                                      Information gap
+           β(j)t                 Exploration/exploitation parameter for function gj at iteration t
+
+
+Table 3: Mathematical notations and  their associated deﬁnition used  in  this  section
+       (iMOCA)
+
+
+
+
+7.1 iMOCA Algorithm with Two Approximations
+
+We ﬁrst describe the key idea behind our proposed iMOCA algorithm including the main
+challenges. Next, we present our algorithmic solution to address those challenges.
+
+Key Idea of iMOCA: The acquisition function behind iMOCA employs principle of
+output space entropy search to select the sequence of input and ﬁdelity-vector (one for
+each objective) pairs. iMOCA is applicable for solving MO problems in both continuous
+and discrete ﬁdelity settings. The key idea is to ﬁnd the pair {xt, zt} that maximizes the
+information gain I per unit cost about the Pareto front of the highest ﬁdelities (denoted by
+
+
+                                          691
+
+=== PAGE 26 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+Y∗), where {xt, zt} represents a candidate input xt evaluated at a vector of ﬁdelities zt =
+[z1, z2, · · · , zK] at iteration t. Importantly, iMOCA performs joint search over input space
+X and reduced ﬁdelity space Zr over ﬁdelity vectors for this selection.
+  (xt, zt) ←arg maxx∈X,z∈Zr αt(x, z) , where  αt(x, z) = I({x, y, z}, Y∗|D)/C(x, z)  (7.1)
+
+In the following sections, we describe the details and steps of our proposed algorithm
+iMOCA. We start by explaining the bottlenecks of continuous ﬁdelity optimization due
+to the inﬁnite size of the ﬁdelity space followed by describing a principled approach to
+reduce the ﬁdelity space.  Subsequently, we present the computational steps of our pro-
+posed acquisition function: Information gain per unit cost for each candidate input and
+ﬁdelity-vector pair.
+
+7.1.1 Approach to Reduce Fidelity Search Space
+
+In this work, we focus primarily on MO problems with continuous ﬁdelity space.  The
+continuity of this space results in inﬁnite number of ﬁdelity choices.  Thus, selecting an
+informative and meaningful ﬁdelity becomes a major bottleneck.  Therefore, we reduce
+the search space over ﬁdelity-vector variables in a principled manner guided by the learned
+statistical models (Kandasamy et al., 2017). Our ﬁdelity space reduction method is inspired
+from BOCA for single-objective optimization (Kandasamy et al., 2017). We apply the
+method in BOCA to each of the objective functions to be optimized in MO setting.
+  A favourable setting for continuous-ﬁdelity methods would be for the lower ﬁdelities
+gj to be informative about the highest ﬁdelity fj. Let hj be the bandwith parameter of
+the ﬁdelity kernel κjZ and let ξ  : Z →[0, 1] be a measure∥zj−z∗j ∥   of the gap in information
+                                                                     for the squared exponential                                                                     hjabout gj(., z∗j ) when queried at zj ̸= z∗                                                      j with ξ(zj) ≈
+kernels (Kandasamy et al., 2017). A larger hj will result in gj being smoother across Z.
+Consequently, lower ﬁdelities will be more informative about fj and the information gap
+ξ(zj) will be smaller.
+   To determine an informative ﬁdelity for each function in iteration t, we reduce the space
+                                                     t  deﬁned as follows:Z and select zj from the subset Z(j)
+
+                   t  (x) =                   j }, σgj(x, zj) > γ(zj), ξ(zj) >           Z(j)      {{zj ∈Z\{z∗                               β(j)t ∥ξ∥∞} ∪{z∗j }}      (7.2)
+
+                          Cj(x,zj)                1
+where γ(zj) = ξ(zj)(                         Cj(x,z∗j ))q and q = pj+d+2 with pj, d the dimensions                                                                              of Z and X respec-                             p
+tively. Without loss of generality, we assume that pj = 1. β(j)t =   0.5d   log (2tl + 1) is                                                                                                                     ·
+the exploration/exploitation parameter (Kandasamy et al., 2017). where, l is the eﬀective
+L1 diameter of X and is computed by scaling each dimension by the inverse of the band-
+width of the SE kernel for that dimension. We denote by Zr = {Z(j)                                                                                                          t   , j ∈{1 . . . K}}, the
+reduced ﬁdelity space for all K functions.
+  We ﬁlter out the ﬁdelities for each objective function at BO iteration t using the above-
+mentioned two conditions. We provide intuitive explanation of these conditions below.
+The ﬁrst condition σgj(x, zj) > γ(zj): A reasonable multi-ﬁdelity strategy would query
+the cheaper ﬁdelities in the beginning to learn about the function gj by consuming the least
+possible cost budget and later query from higher ﬁdelities in order to gain more accurate
+
+
+                                          692
+
+=== PAGE 27 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+information. Since the ﬁnal goal is to optimize fj, the algorithm should also query from the
+highest-ﬁdelity. However, the algorithm might never query from higher ﬁdelities due to their
+high cost. This condition will make sure that lower ﬁdelities are likely to be queried, but
+not excessively and the algorithm will move toward querying higher ﬁdelities as iterations
+progress. Since γ(zj) is monotonically increasing in Cj, this condition can be easily satisﬁed
+by cheap ﬁdelities. However, if a ﬁdelity is very far from z∗j , then the information gap ξ
+will increase and hence, uninformative ﬁdelities would be discarded. Therefore, γ(zj) will
+guarantee achieving a good trade-oﬀbetween resource cost and information.
+The second condition ξ(zj) > β(j)t      We recall that  if the ﬁrst subset of    t    is                                ∥ξ∥∞:                                       Z(j)
+empty, the algorithm will automatically evaluate the highest-ﬁdelity z∗j . However, if it is
+not empty, and since the ﬁdelity space is continuous (inﬁnite number of choices for zj), the
+algorithm might query ﬁdelities that are very close to z∗j and would cost nearly the same
+as z∗j without being as informative as z∗j . The goal of this condition is to prevent such
+situations by excluding ﬁdelities in the small neighborhood of z∗j and querying z∗j instead.
+Since β(j)t   increases with t and ξ is increasing as we move away from z∗j , this neighborhood
+is shrinking and the algorithm will eventually query z∗j .
+
+7.1.2 Naive-CFMO: A Simple Continuous-Fidelity MO Baseline
+
+In this section, we ﬁrst describe a simple baseline approach referred to as Naive-CFMO
+to solve continuous-ﬁdelity MO problems by combining the above-mentioned ﬁdelity space
+reduction approach with existing multi-objective BO methods. Next, we explain the key
+drawbacks of Naive-CFMO and how our proposed iMOCA algorithm overcomes them.
+  A straightforward way to construct a continuous-ﬁdelity MO method is to perform a
+two step selection process similar to the continuous-ﬁdelity single-objective BO algorithm
+proposed in (Kandasamy et al., 2017):
+
+    Step 1) Select the input x that maximizes the acquisition function at the highest
+ﬁdelity. This can be done using any existing multi-objective BO algorithm.
+
+    Step 2) Evaluate x at the cheapest valid ﬁdelity for each function in the reduced
+ﬁdelity space    t  (x) computed using the reduction approach mentioned in the previous              Z(j)
+section. Since we are studying information gain based methods in this work, we instantiate
+Naive-CFMO using the state-of-the-art information-theoretic MESMO algorithm (Belakaria
+et al., 2019) for Step 1. Algorithm 5 shows the complete pseudo-code of Naive-CFMO.
+
+Drawbacks of Naive-CFMO: Unfortunately, Naive-CFMO has two major drawbacks.
+
+   • The acquisition function solely relies on the highest-ﬁdelity fj.  Therefore, it does
+     not capture and leverage the statistical relation between diﬀerent ﬁdelities and full-
+     information provided by the global function gj.
+   • Generally, there  is a dependency between the ﬁdelity space and the input space
+      in continuous-ﬁdelity problems.  Therefore, selecting an input that maximizes the
+      highest-ﬁdelity and then evaluating it at a diﬀerent ﬁdelity can result in a mismatch
+      in the evaluation process leading to poor performance and slower convergence.
+
+iMOCA vs. Naive-CFMO: Our proposed iMOCA algorithm overcomes the drawbacks
+of Naive-CFMO as follows.
+
+
+                                          693
+
+=== PAGE 28 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+   • iMOCA’s acquisition function maximizes the information gain per unit cost across all
+      ﬁdelities by capturing the relation between ﬁdelities and the impact of resource cost
+     on information gain.
+
+   • iMOCA performs joint search over input and ﬁdelity space to select the input variable
+    x ∈X and ﬁdelity variables z ∈Zr while maximizing the proposed acquisition func-
+      tion. Indeed, our experimental results demonstrate the advantages of iMOCA over
+    Naive-CFMO.
+
+7.1.3 Information-Theoretic Continuous-Fidelity Acquisition Function
+
+In this section, we explain the technical details of the acquisition function behind iMOCA.
+We propose two approximations for the computation of information gain per unit cost.
+   The information gain in equation (7.1) is deﬁned as the expected reduction in entropy
+H(.) of the posterior distribution P(Y∗|D) due to evaluating x at ﬁdelity vector z. Based
+on the symmetric property of information gain, the latter can be rewritten as follows:
+
+                I({x, y, z}, Y∗|D) = H(y|D, x, z) −EY∗[H(y|D, x, z, Y∗)]             (7.3)
+
+In equation (7.3), the ﬁrst term is the entropy of a K-dimensional Gaussian distribution
+that can be computed in closed form as follows:
+
+
+             XK
+                                  x, z) =                                                 ln(√ 2πe σgj(x, zj))                       (7.4)                     H(y|D,
+                                         j=1
+
+   In equation (7.3), the second term is an expectation over the Pareto front of the highest
+ﬁdelities Y∗. This term can be approximated using Monte-Carlo sampling:
+
+               XS
+                  EY∗[H(y|D, x, z, Y∗)] ≃1S   [H(y|D, x, z, Y∗s )]                  (7.5)
+                                               s=1
+
+                                                  s denote a sample Pareto front obtained over thewhere S is the number of samples and Y∗
+highest ﬁdelity functions sampled from K surrogate models. To compute equation (7.5),
+                                                                                    s and to compute thewe provide algorithmic solutions to construct Pareto front samples Y∗
+                                                                  s .entropy with respect to a given Pareto front sample Y∗
+1) Computing Pareto Front Samples: We ﬁrst sample highest ﬁdelity functions
+˜f1, · · · , ˜fK from the posterior CF-GP models via random Fourier features (Hern´andez-
+Lobato et al., 2014; Rahimi & Recht, 2008). This is done similar to prior work (Hern´andez-
+Lobato et al., 2016; Wang & Jegelka, 2017). We solve a cheap MO optimization problem
+over the K sampled functions ˜f1, · · · , ˜fK using the popular NSGA-II algorithm (Deb et al.,
+                                                       s .2002a) to compute the sample Pareto front Y∗
+2) Entropy Computation for a Given Pareto Front Sample: Let Y∗                                                                                          s = {v1, · · · , vl}
+be the sample Pareto front, where l is the size of the Pareto front and each vi = {vi1, · · · , viK}
+
+                                          694
+
+=== PAGE 29 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+is a K-vector evaluated at the K sampled highest-ﬁdelity functions. The following inequality
+                                                                                                      s ):holds for each component yj of y = (y1, · · · , yK) in the entropy term H(y|D, x, z, Y∗
+
+                                              s                                      ∀j ∈{1, · · · , K}                             (7.6)                                   yj ≤fj∗
+where fj∗s = max{v1                           j , · · · vlj}. Essentially, this inequality says that the jth component of y
+(i.e., yj) is upper-bounded by a value, which is the maximum of jth components of all l
+                                                    s .  Inequality (7.6) holds by the same proof ofvectors {v1, · · · , vl} in the Pareto front Y∗
+(6.11). For the ease of notation, we drop the dependency on x and z. We use fj to denote
+fj(x) = gj(x, z∗j ), the evaluation of the highest ﬁdelity at x and yj to denote gj(x, zj) the
+                                                         j .evaluation of gj at a lower ﬁdelity zj ̸= z∗
+   By combining the inequality (7.6) and the fact that each function is modeled as an
+independent CF-GP, a common property of entropy measure allows us to decompose the
+entropy of a set of independent variables into a sum over entropies of individual variables
+(Cover & Thomas, 2012):
+
+             XK
+                                                                             s )                     (7.7)                   H(y|D, x, z, Y∗                                               s ) =    H(yj|D, x, zj, fj∗
+                                           j=1
+
+The computation of (7.7) requires the computation of the entropy of         x, zj, fj∗s  ).                                                                      p(yj|D,
+This is a conditional distribution that depends on the value of zj and can be expressed as
+                         s  ). This entropy can be computed using two diﬀerent approximationsH(yj|D, x, zj, yj ≤fj∗
+as described below.
+
+   Truncated Gaussian Approximation (iMOCA-T):  As a consequence of (7.6),
+which states that yj ≤fj∗s  also holds for all ﬁdelities, the entropy of p(yj|D, x, zj, fj∗s ) can
+also be approximated by the entropy of a truncated Gaussian distribution and expressed as
+follows:
+
+                                                                                 fj∗s                                                                     s   φ(γ(gj)s   )                                                                   −µgj                                                          where γ(gj)s  =               √ 2πe σgj) + ln Φ(γ(gj)s   )         x, zj, yj     s )H(yj|D,      ≤fj∗ ≃ln(                     −γ(gj)                                                         2Φ(γ(gj)s   )                     σgj
+                                                                                           (7.8)
+
+From equations (7.5), (7.4), and (7.8), we get the ﬁnal expression of iMOCA-T as shown
+below:
+                                  "                    #
+            XK XS                             1               γ(gj)s   φ(γ(gj)s   )
+               αt(x, z, Y∗) ≃    z)S                     −ln(Φ(γ(gj)s   ))             (7.9)                                     j=1 s=1    2Φ(γ(gj)s   )                            C(x,
+
+   Extended-skew Gaussian Approximation (iMOCA-E): Although equation (7.9)
+is suﬃcient for computing the entropy, this entropy can be mathematically interpreted and
+computed with a diﬀerent approximation. The condition yj      s  , is originally expressed                                           ≤fj∗
+as fj      s  . Substituting this condition with it’s original equivalent, the entropy becomes    ≤fj∗
+                         s  ). Since yj is an evaluation of the function gj while fj is an evaluationH(yj|D, x, zj, fj ≤fj∗
+                                                       s  can be approximated by an extended-skewof the function fj, we observe that yj|fj ≤fj∗
+
+                                          695
+
+=== PAGE 30 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+Gaussian (ESG) distribution (Moss et al., 2020; Azzalini, 1985).  It has been shown that
+the diﬀerential entropy of an ESG does not have a closed form expression (Arellano-Valle,
+CONTRERAS-REYES, & Genton, 2013).  Therefore, we derive a simpliﬁed expression
+where most of the terms are analytical by manipulating the components of the entropy. We
+apply the derivation of the entropy based on ESG formulation, proposed by Moss et al.
+(2020), to the multi-objective setting.
+
+   In order to simplify the                                                                        s  ), let us deﬁne the normalized                            calculation H(yj|D, x, zj, fj ≤fj∗                           yj−µgj
+                                               s  .  Γfj∗s   is distributed as an ESG with p.d.f whosevariable Γfj∗s  as Γfj∗s ∼    γgj   |fj ≤fj∗
+mean µΓfj∗s  and variance σΓfj∗s  are deﬁned in Appendix A. We deﬁne the predictive corre-
+                                    σ2
+lation between yj and fj as τ =   gj,fj . The entropy can be computed using the following                                         σgj σfj
+expression. Due to lack of space, we only provide the ﬁnal expression. Complete derivation
+for equations (7.10) and (7.11) are provided in Appendix A.
+
+                                                                            2 φ(γ(fj)s   )γ(fj)s                    √ 2πe σgj) + ln(Φ(γ(fj)s   ))                  x, zj, fj     s )        H(yj|D,      ≤fj∗ ≃ln(               −τ                                                                      2Φ(γ(fj)s   )
+                                   "             #
+
+                                                                  s                                                ln(Φ(γ(fj) −τu ))                    (7.10)                             −Eu∼Γfj∗s     √ 1                                   −τ 2
+
+
+From equations (7.5), (7.4) and (7.10), the ﬁnal expression of iMOCA-E can be expressed
+as follow:
+
+                       "                              "             ##
+       XK XS               1                2 γ(fj)s   φ(γ(fj)s   )                                         sαt(x, z,                        τ                            s   )) +          ln(Φ(γ(fj) −τu ))      Y∗) ≃    z)S                                           −ln(Φ(γ(fj)    Eu∼Γfj∗s     √ 1                      j=1 s=1      2Φ(γ(fj)s   )             C(x,                                       −τ 2
+                                                                                       (7.11)
+
+
+The expression given by equation (7.11) is mostly analytical except for the last term. We                             q
+                                                                                    ) as the integral
+                                                                                                   sperform numerical integration via Simpson’s rule using µΓfj∗s ∓γ  σ(Γfj∗
+limits. Since this integral is over one-dimension variable, numerical integration can result
+in a tight approximation with low computational cost. Complete pseudo-code of iMOCA is
+shown in Algorithm 4.
+
+   Generality of the Two Approximations: We observe that for any ﬁxed value of
+x, when we choose the highest-ﬁdelity for each function z=z∗, a) For iMOCA-T, we will
+have gi = fj; and b) For iMOCA-E, we will have τ = 1. Consequently, both equation (7.9)
+and equation (7.11) will degenerate to the acquisition function of MESMO optimizing only
+highest-ﬁdelity functions given in equation (4.13) in section 4.
+
+The main advantages of our proposed acquisition function are: cost-eﬃciency, computational-
+eﬃciency, and robustness to the number of Monte-Carlo samples. Indeed, our experiments
+demonstrate these advantages over state-of-the-art single-ﬁdelity MO algorithms.
+
+
+                                          696
+
+=== PAGE 31 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+
+Algorithm 4 iMOCA Algorithm         Algorithm 5 Naive-CFMO Algorithm
+  Input: input space X; K blackbox functions fj and     Input: input space X; K blackbox functions fj and
+ their continuous approximations gj; total budget Ctotal    their continuous approximations gj; total budget Ctotal
+
+ 1: Initialize   continuous   ﬁdelity  Gaussian   process  1: Initialize   continuous   ﬁdelity  Gaussian   process
+   GP1, · · · , GPK by initial points D                   GP1, · · · , GPK by evaluating at initial points D
+ 2: While Ct ≤Ctotal do                                   2: While Ct ≤Ctotal do
+ 3:    for each sample s ∈1, · · · , S:                         3:    for each sample s ∈1, · · · , S:
+ 4:     Sample highest-ﬁdelity functions ˜fj ∼GPj(., z∗j )  4:     Sample highest-ﬁdelity functions ˜fj ∼GPj(., z∗j )
+ 5:    Y∗s ←Solve cheap MOO over ( ˜f1, · · · , ˜fK)         5:    Y∗s ←Solve cheap MOO over ( ˜f1, · · · , ˜fK)
+ 6:   Find the query based on Y∗= {Y∗s , s ∈{1 . . . S}}    6:   Find the query based on Y∗= {Y∗s , s ∈{1 . . . S}}:
+ 7:   // Choose one of the two approximations            7:   // Use eq (4.13) for αt (MESMO)
+ 8:    If approx = T // Use eq (7.9) for αt (iMOCA-T)    8:    select xt ←arg maxx∈X  αt(x, Y∗)
+ 9:      select (xt, zt) ←arg maxx∈X,z∈Zr  αt(x, z, Y∗)   9:   for  j ∈1 · · · K do
+10:    If approx = E // Use eq (7.11) for αt (iMOCA-E)  10:      select zj ←arg                       Ci(xt, zj)                                                                          minzj∈Z(j)t  (xt)∪{z∗j }11:      select (xt, zt) ←arg maxx∈X,z∈Zr  αt(x, z, Y∗)
+                                                       11:    Fidelity vector zt ←[z1 . . . zK]
+12:   Update the total cost: Ct ←Ct + C(xt, zt)         12:   Update the total cost: Ct ←Ct + C(xt, zt)
+13:   Aggregate data: D ←D ∪{(xt, yt, zt)}            13:   Aggregate data: D ←D ∪{(xt, yt, zt)}
+14:   Update models GP1, · · · , GPK                    14:   Update models GP1, · · · , GPK
+15:    t ←t + 1                                        15:    t ←t + 1
+16: end while                                         16: end while
+17: return Pareto front and Pareto set of black-box func- 17: return Pareto front and Pareto set of black-box func-
+    tions f1(x), · · · , fK(x)                                     tions f1(x), · · · , fK(x)
+
+
+8. Experiments and Results
+
+In this section, we ﬁrst describe the experimental evaluation of MESMO (single-ﬁdelity al-
+gorithm), MF-OSEMO (discrete multi-ﬁdelity algorithm) and iMOCA (continuous-ﬁdelity
+algorithm) on synthetic and real-world engineering problems. Subsequently, we present ex-
+perimental results of MESMOC (constrained MO algorithm) on two real-world engineering
+problems, namely, electriﬁed aviation power system design and analog circuit design.
+
+
+8.1 Experimental Evaluation of iMOCA, MF-OSEMO, and MESMO
+
+We mainly present the results for iMOCA with MESMO and MF-OSEMO as baselines for
+the following reasons: First, iMOCA is the generalisation of both MESMO and MF-OSEMO
+to the most general setting (continuous-ﬁdelity); and second, the performance, robustness,
+and eﬀectiveness of MESMO and MF-OSEMO have been shown in (Belakaria et al., 2019)
+and (Belakaria et al., 2020a) respectively.
+
+Experimental Setup.  In our experiments, we employed CF-GP models as described
+in section 7 with squared exponential kernels. We initialize the surrogate models of all
+functions with the same number of points selected randomly from both lower and higher
+ﬁdelities. We compare iMOCA with several baselines:  six state-of-the-art single-ﬁdelity
+MO algorithms (ParEGO, SMSego, EHI, SUR, PESMO, and MESMO) and one naive
+continuous-ﬁdelity baseline that we proposed in Section 7.1.2. We employ the code for
+ParEGO, PESMO, SMSego, EHI, and SUR from the BO library Spearmint6. The code
+for all four of our algorithms are available in public Github repositories. We provide more
+details about the algorithms parameters, libraries, and computational resources in the Ap-
+
+ 6. github.com/HIPS/Spearmint/tree/PESM
+
+
+                                          697
+
+=== PAGE 32 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+pendix B.2.  For experiments in discrete ﬁdelity setting, the number of ﬁdelities is very
+limited. Thus, the ﬁdelity space reduction method deem meaningless in this case. There-
+fore, we employ iMOCA without ﬁdelity space reduction for those scenarios. Additionally,
+we compare to the state-of-the-art discrete ﬁdelity method MF-OSEMO. MF-OSEMO has
+two variants: MF-OSEMO-TG and MF-OSEMO-NI. Since MF-OSEMO-TG has the same
+formulation as iMOCA-T and provide similar results, we compare only to MF-OSEMO-NI.
+
+8.1.1 Synthetic Benchmarks
+
+We evaluate our most general algorithm iMOCA and baselines on four diﬀerent synthetic
+benchmarks. We construct two problems using a combination of benchmark functions
+for continuous-ﬁdelity and single-objective optimization (Surjanovic & Bingham, 2020):
+Branin,Currin (with K=2, d=2) and Ackley, Rosen, Sphere (with K=3, d=5). To show
+the eﬀectiveness of iMOCA on settings with discrete ﬁdelities, we employ two of the known
+general MO benchmarks: QV (with K=2, d=8) and DTLZ1 (with K=6, d=5) (Habib,
+Singh, & et al., 2019; Shu, Jiang, Zhou, Shao, Hu, & Meng, 2018). We provide their
+complete details in Appendix B.1. The titles of plots in Fig. 4, Fig. 8, and Fig. 5 denote
+the corresponding experiments.
+
+8.1.2 Real-world Engineering Design Optimization Problems
+
+We evaluate iMOCA and baselines on four real-world design optimization problems from
+diverse engineering domains. We provide the details of these problems below.
+
+1) Analog Circuit Design Optimization. Design of a voltage regulator via Cadence
+circuit simulator that imitate the real hardware (Belakaria, Zhou, Deshwal, Doppa, Pande,
+& Heo, 2020d; Hong & et al, 2019). The simulation time can be adjusted to vary the
+simulation from fast and inaccurate to long and accurate. Each candidate circuit design is
+deﬁned by 33 input variables (d=33). We optimize nine objectives: eﬃciency, four output
+voltages, and four output ripples. This problem has a continuous-ﬁdelity space with cost
+varying from 10 mins to 120 mins.
+
+2) Panel Structure Design for Large Vessels. The deck structure in large vessels
+commonly require the design of panels resisting uni-axial compression in the direction of
+the stiﬀeners (Zhu, Wang, & Collette, 2014). We consider optimizing the trade-oﬀbetween
+two objective functions: weight and strength of the panel. These functions depend on six
+input variables (d=6): one of them is the number of stiﬀeners used and ﬁve others relating
+to the plate thickness and stiﬀener dimensions. This problem has a discrete ﬁdelity setting:
+two ﬁdelities with computational costs 1 min and 21 mins respectively.
+
+3) Rocket Launching Simulation.  Rocket launching studies (Hasbun, 2012) require
+several long and computationally-expensive simulations to reach an optimal design.  In
+this problem, we have three input variables (d = 3): mass of fuel, launch height, and
+launch angle. The three objective functions are return time, angular distance, and diﬀerence
+between the launch angle and the radius at the point of launch.  The simulator has a
+parameter that can be adjusted to perform continuous ﬁdelity simulations. We employ the
+parameter range to vary the cost from 0.05 to 30 mins.
+
+
+                                          698
+
+=== PAGE 33 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+4) Network-On-Chip Design. Communication infrastructure is critical for eﬃcient data
+movement in hardware chips (Joardar et al., 2018; Deshwal et al., 2019; Choi et al., 2018;
+Das et al., 2017) and they are designed using cycle-accurate simulators. We consider a
+dataset of 1024 conﬁgurations of a network-on-chip with ten input variables (d=10) (Che,
+Boyer, Meng, Tarjan, Sheaﬀer, Lee, & et al., 2009). We optimize two objectives: latency and
+energy. This problem has two discrete ﬁdelities with costs 3 mins and 45 mins respectively.
+
+
+8.1.3 Results and Discussion
+
+
+We compare iMOCA with both approximations (iMOCA-T and iMOCA-E) to all baselines.
+We employ two known metrics for evaluating the quality of a given Pareto front: Pareto
+hypervolume (PHV ) metric and R2 indicator. PHV  (Zitzler, 1999) is deﬁned as the vol-
+ume between a reference point and the given Pareto front; and R2 (Picheny, Wagner, &
+Ginsbourger, 2013b) is a distance-based metric deﬁned as the average distance between two
+Pareto-fronts. We report both the diﬀerence in the hyper-volume, and the average distance
+between an optimal Pareto front (F∗) and the best recovered Pareto front estimated by
+optimizing the posterior mean of the models at the highest ﬁdelities (Hern´andez-Lobato
+et al., 2016). The mean and variance of PHV and R2 metrics across 10 diﬀerent runs are
+reported as a function of the total cost.
+
+    Fig. 4 shows the PHV results of all the baselines and iMOCA for synthetic and real-
+world experiments (Fig. 5 shows the corresponding R2 results). We observe that iMOCA
+consistently outperforms all baselines. Both iMOCA-T and iMOCA-E have lower converge
+cost.  Additionally, iMOCA-E shows a better convergence rate than iMOCA-T. This re-
+sult can be explained by its tighter approximation. Nevertheless, iMOCA-T displays very
+close or sometimes better results than iMOCA-E. This demonstrates that even with loose
+approximation, using the iMOCA-T approximation can provide consistently competitive
+results using less computation time.  For experiments with the discrete ﬁdelity setting,
+iMOCA most of the times outperformed MF-OSEMO or produced very close results. It is
+important to note that MF-OSEMO is an algorithm designed speciﬁcally for the discrete-
+ﬁdelity setting. Therefore, the competitive performance of iMOCA shows its eﬀectiveness
+and generalisability.
+
+   Figure 8 in appendix B.3 shows the results of evaluating iMOCA and PESMO with
+varying number of Monte-Carlo samples S ∈{1, 10, 100}.  For ease of comparison and
+readability, we present these results in two diﬀerent ﬁgures side by side. We observe that
+the convergence rate of PESMO is dramatically aﬀected by the number of MC samples S.
+However, iMOCA-T and iMOCA-E maintain a better performance consistently even with a
+single sample. These results strongly demonstrate that our method iMOCA is much more
+robust to the number of Monte-Carlo samples.
+
+Cost Reduction Factor. We also provide the cost reduction factor for experiments with
+continuous ﬁdelities, which is the percentage of gain in the convergence cost when compared
+to the best performing baseline (the earliest cost for which any of the single-ﬁdelity baselines
+converge). Although this metric gives advantage to baselines, the results in Table 4 show a
+consistently high gain ranging from 52.1% to 85%.
+
+
+                                          699
+
+=== PAGE 34 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+
+Figure 4: Results of iMOCA and the baselines algorithms on synthetic benchmarks and
+          real-world problems. The PHV metric is presented against the total resource
+          cost of function evaluations.
+
+
+
+
+
+                                          700
+
+=== PAGE 35 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+
+Figure 5: Results of iMOCA and the baselines algorithms on synthetic benchmarks and
+          real-world problems. The R2 metric is presented against the total resource cost
+           of function evaluations.
+
+
+
+
+
+                                          701
+
+=== PAGE 36 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+Table 4: Best convergence cost from all baselines CB, Worst convergence cost for iMOCA
+         C, and cost reduction factor G.
+
+                 Name  BC  ARS    Circuit  Rocket
+                   CB     200   300    115000  9500
+                    C      30    100    55000   2000
+                  G     85%  66.6%  52.1%   78.9%
+
+
+8.2 Experimental Evaluation of MESMOC
+
+Experimental Setup: In this section, we compare MESMOC with PESMOC (Garrido-
+Merch´an & Hern´andez-Lobato, 2019), the state-of-the-art BO algorithm for solving con-
+strained MO problems and MESMOC+ (Fern´andez-S´anchez et al., 2020), the concurrent
+approach which also relies on the same principle of output space entropy search. Due to
+lack of BO approaches for constrained MO setting, we also compare to known genetic al-
+gorithms: NSGA-II (Deb et al., 2002a) and MOEAD (Zhang & Li, 2007). However, they
+require large number of function evaluations to converge which is not practical for the op-
+timization of expensive functions. We employ a GP based statistical model with squared
+exponential (SE) kernel in all our experiments. The hyper-parameters are estimated after
+every ﬁve function evaluations (iterations). We initialize the GP models for all functions by
+sampling the initial points at random. We employ the code for PESMOC and MESMOC+
+from the BO library Spearmint7. We employ NSGA-II and MOEAD from the Platypus
+library8. Our code for MESMOC is available at the following Github repository 9. We
+provide additional details about the algorithms parameters, libraries, and computational
+resources in the Appendix B.2.
+
+8.2.1 Real-world Engineering Design Problems
+
+Below we provide the details of the two real-world problems and associated optimization
+task that are employed for our experimental evaluation.
+
+1) Electriﬁed Aviation Power System Design. We consider optimizing the design of
+electriﬁed aviation power system of unmanned aerial vehicle (UAV) via a time-based static
+simulation. The UAV system architecture consists of a central Li-ion battery pack, hex-
+bridge DC-AC inverters, PMSM motors, and necessary wiring (Belakaria, Jackson, Cao,
+Doppa, & Lu, 2020c). Each candidate input consists of a set of 5 (d=5) variable design
+parameters such as the battery pack conﬁguration (battery cells in series, battery cells in
+parallel) and motor size (number of motors, motor stator winding length, motor stator
+winding turns). We minimize two objective functions: mass and total energy. This problem
+
+
+ 7. github.com/EduardoGarrido90/Spearmint
+ 8. platypus.readthedocs.io/en/latest/getting-started.html#installing-platypus
+ 9. github.com/belakaria/MESMOC
+
+
+                                          702
+
+=== PAGE 37 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+has 5 black-box constraints:
+
+                  C0 : Maximum ﬁnal depth of discharge ≤75%
+                  C1 : Minimum cell voltage ≥3V
+                  C2 : Maximum motor temperature ≤125°C
+                  C3 : Maximum inverter temperature ≤120°C
+                  C5 : Maximum modulation index ≤1.3
+
+2) Analog Circuit Optimization Domain. We consider optimizing the design of a multi-
+output switched-capacitor voltage regulator via Cadence circuit simulator that imitates the
+real hardware (Belakaria et al., 2020d). This circuit relies on a dynamic frequency switching
+clock. Each candidate circuit design is deﬁned by 33 input variables (d=33). The ﬁrst 24
+variables are the width, length, and unit of the eight capacitors of the circuit Wi, Li, Mi ∀i ∈
+1 · · · 8. The remaining input variables are four output voltage references Vrefi ∀i ∈1 · · · 4 and
+four resistances Ri ∀i ∈1 · · · 4 and a switching frequency f. We optimize nine objectives:
+maximize eﬃciency Eff, maximize four output voltages Vo1 · · · Vo4, and minimize four
+output ripples OR1 · · · OR4. Our problem has a total of nine constraints. Since some of
+the constraints have upper bounds and lower bounds, they are deﬁned in the problem by
+15 diﬀerent constraints:
+
+              X8
+        C0 : Cptotal ≃20nF with Cptotal =    (1.955WiLi + 0.54(Wi + Li))Mi
+                                                i=1
+        C1 to C4 : Voi ≥Vrefi ∀∈1 · · · 4
+        C5 to C8  :  ORlb ≤ORi ≤ORub ∀i ∈1 · · · 4
+        C9 : Eff ≤100%
+where ORlb and ORub are the predeﬁned lower-bound and upper-bound of ORi respectively.
+Cptotal is the total capacitance of the circuit.
+
+
+8.2.2 Results and Discussion
+
+We evaluate the performance of our algorithm and the baselines using the Pareto hyper-
+volume (PHV) metric. PHV is a commonly employed metric to measure the quality of
+a given Pareto front (Zitzler, 1999). Figure 6 shows that MESMOC outperforms existing
+baselines. It recovers a better Pareto front with a signiﬁcant gain in the number of function
+evaluations. Both of these experiments are motivated by real-wold engineering applications
+where further analysis of the designs in the Pareto front is crucial.
+
+Electriﬁed Aviation Power System Design. In this setting, the input space is discrete
+with 250,000 combinations of design parameters. Out of the entire design space, only 9% of
+design combinations passed all the constraints and only ﬁve points are in the optimal Pareto
+front. From a domain expert perspective, satisfying all the constraints is critical. Hence,
+the results reported for the hypervolume include only points that satisfy all the constraints.
+Despite the hardness of the problem, 90% (180 out of 200 inputs) of the designs selected
+by MESMOC satisfy all the constraints while for MESMOC+, PESMOC, MOEAD, and
+
+
+                                          703
+
+=== PAGE 38 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+NSGA-II, this was 49% (98 out of 200), 1.5% (3 out of 200 inputs), 9.5% (19 out of 200
+inputs), and 7.5% (15 out of 200 inputs) respectively. MESMOC was not able to recover all
+the ﬁve points from the optimal Pareto front. However, it was able to closely approximate
+the optimal Pareto front and recover better designs than the baselines.
+
+Analog Circuit Design Optimization. In this setting, the input space is continuous,
+consequently there is an inﬁnite number of candidate designs. From a domain expert per-
+spective, satisfying all the constraints is not critical and is impossible to achieve. The main
+goal is to satisfy most of the constraints (and getting close to satisfying the threshold for
+violated constraints) while reaching the best possible objective values. Therefore, the re-
+sults reported for the hypervolume include all the evaluated points. In this experiment, the
+eﬃciency of circuit is the most important objective function. The table in Figure 2 shows
+the optimized circuit parameters from diﬀerent algorithms.
+
+
+
+
+
+Figure 6: Results of diﬀerent constrained multi-objective algorithms including MESMOC.
+        The PHV metric is shown as a function of the number function evaluations.
+
+
+
+
+          SPECS        NSGA-II        PESMOC        MESMOC
+             𝑉!"#$(V)       0.6        0.5       0.52       0.53       0.63       0.52
+             𝑉!"#%(V)      0.55      0.62       0.55       0.61       0.51       0.53
+             𝑉!"#&(V)      1.06      1.06       1.07       1.12       1.05       1.13
+             𝑉!"#'(V)      1.07      1.09       1.09       1.06       1.05       1.06
+           𝑉($(mV)     699.6     713.1     677.10     760.60     678.40     551.62
+             𝑉(% (mV)     700.4     712.2     690.70     725.70     520.61     632.80
+              𝑉(& (V)      1.10      1.06       1.08       1.15       1.12       1.16
+              𝑉(' (V)      1.09      1.09       1.08       0.99       1.14       1.08
+              Eff (%)      73.26     71.85     76.20      74.82      88.81      88.53
+
+
+Figure 7: Comparison table of optimized circuit parameters obtained from diﬀerent algo-
+         rithms (designs are selected from the Pareto set prioritized by eﬃciency)
+
+
+
+                                          704
+
+=== PAGE 39 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+    All algorithms can generate design parameters for the circuit that meets the voltage
+reference requirements. The optimized circuit using MESMOC can achieve the highest
+conversion eﬃciency of 88.81% (12.61% improvement when compared with PESMOC with
+ﬁxed frequency optimization and 17.86% improvement when compared with NSGA-II) with
+similar output ripples.  The circuit with optimized parameters can generate the target
+output voltages within the range of 0.52V to 0.76V (1/3x ratio) and 0.99V to 1.17V (2/3x
+ratio) under the loads varying from 14 Ohms to 1697 Ohms.
+
+
+9. Summary and Future Work
+
+We introduced a novel and general framework for solving multi-objective (MO) Bayesian
+optimization problems based on the principle of output space entropy (OSE) search. The
+key idea is to select the sequence of experiments that maximize the information gained per
+unit cost about the optimal Pareto front. We instantiated this principle appropriately to
+solve a variety of MO problems from the most basic setting and its constrained version to
+the multi-ﬁdelity and continuous-ﬁdelity settings. Our comprehensive experimental results
+on both synthetic and real-world benchmarks showed that all our OSE based algorithms
+yield consistently better results than state-of-the-art methods, and are more eﬃcient and
+robust than methods based on input space entropy search.
+
+   Future work includes extending this framework to handle high-dimensional BO problems
+(Oh, Gavves, & Welling, 2018) and combinatorial spaces, e.g., sets, sequences, and graphs
+(Doppa, 2021; Deshwal, Belakaria, Doppa, & Fern, 2020; Oh, Tomczak, Gavves, & Welling,
+2019; Deshwal, Belakaria, & Doppa, 2021b, 2021a); and investigating important scientiﬁc
+applications including biological sequence design (Yang, Wu, & Arnold, 2019) and molecule
+design (Deshwal, Simon, & Doppa, 2021).
+
+Acknowledgements. Some of the material in this paper was ﬁrst published at NeurIPS-
+2019 (Belakaria et al., 2019) and AAAI-2020 (Belakaria et al., 2020a). The authors grate-
+fully acknowledge the support from National Science Foundation (NSF) grants IIS-1845922,
+OAC-1910213, and SII-2030159. The views expressed are those of the authors and do not
+reﬂect the oﬃcial policy or position of the NSF.
+
+
+Appendix A. Full Derivation of iMOCA’s Acquisition Function
+
+Our goal is to derive a full approximation for iMOCA algorithm.  In this appendix, we
+provide the technical details of the extended-skew Gaussian approximation (iMOCA-E) for
+the computation of the information gain per unit cost.
+
+   The information gain in equation (7.1) is deﬁned as the expected reduction in entropy
+H(.) of the posterior distribution P(Y∗|D) due to evaluating x at ﬁdelity vector z. Based
+on the symmetric property of information gain, we can rewrite it as shown below:
+
+
+                I({x, y, z}, Y∗|D) = H(y|D, x, z) −EY∗[H(y|D, x, z, Y∗)]           (A.1)
+
+
+                                          705
+
+=== PAGE 40 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+In equation (A.1), the ﬁrst term is the entropy of a K-dimensional Gaussian distribution
+that can be computed in closed form as follows:
+
+             XK
+                                  x, z) =                                                 ln(√ 2πe σgj(x, zj))                    (A.2)                     H(y|D,
+                                         j=1
+
+The second term of equation (A.1) is an expectation over the Pareto front of the highest
+ﬁdelities Y∗. This term can be approximated using Monte-Carlo sampling:
+               XS
+                  EY∗[H(y|D, x, z, Y∗)] ≃1S   [H(y|D, x, z, Y∗s )]               (A.3)
+                                               s=1
+
+In the main paper, we showed that :
+
+
+                                              s                                   yj ≤fj∗                                      ∀j ∈{1, · · · , K}                         (A.4)
+
+By combining the inequality (A.4) and the fact that each function is modeled as an indepen-
+dent CF-GP, a common property of entropy measure allows us to decompose the entropy
+of a set of independent variables into a sum over entropies of individual variables (Cover &
+Thomas, 2012):
+
+             XK
+                                                                             s )                  (A.5)                   H(y|D, x, z, Y∗                                               s ) ≃    H(yj|D, x, zj, fj∗
+                                           j=1
+
+In what follows, we provide details of iMOCA-E approximation to compute         x, zj, fj∗s  ).                                                               H(yj|D,
+   The condition yj      s  , is originally expressed as fj      s  .  Substituting this condi-               ≤fj∗                     ≤fj∗
+                                                                                            s  ). Since yj istion with it’s original equivalent, the entropy becomes H(yj|D, x, zj, fj ≤fj∗
+an evaluation of the function gj and fj is an evaluation of the function fj, we make the
+                                 s  can be approximated by an extended-skew Gaussian (ESG)observation that yj|fj ≤fj∗
+distribution (Azzalini, 1985).  It had been shown that the diﬀerential entropy of an ESG
+does not have a closed-form expression (Arellano-Valle et al., 2013).  Therefore, we de-
+rive a simpliﬁed expression where most of the terms are analytical by manipulating the
+components of the entropy as shown below.
+                                                                           s  ), we start by deriving an   In order to simplify the calculation H(yj|D, x, zj, fj ≤fj∗
+expression for its probability distribution. Based on the deﬁnition of the conditional distri-
+                                                                                               σfj
+bution of a bi-variate normal, fj|yj is normally distributed with mean µfj + σgj τ(yj −µgj)
+                                         σ2
+and variance σ2fj(1 −τ)2, where τ = σgjgj,fjσfj  is the predictive correlation between yj and fj.
+                                                                                   s  as shown below:We can now write the cumulative distribution function for yj|fj ≤fj∗
+                                               !                                                                                                 σfj
+                                           R u      θ−µgj       fj∗                                                                                           s −µfj − σgj τ(θ−µgj )
+                            −∞φ    σgj  Φ    qσ2 (1−τ)2      dθ
+                     P(yj      fj     s )                                           fj P(yj              s ) =    ≤u,  ≤fj∗ =     ≤u|fj ≤fj∗       P(fj     s )                        ≤fj∗                  σgjΦ   fj∗s −µfj                                                                                      σfj
+
+
+                                          706
+
+=== PAGE 41 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+                                                          yj−µgj
+                                                                                 s  . After diﬀerentiatingLet us deﬁne the normalized variable Γfj∗s  as Γfj∗s ∼   γgj   |fj ≤fj∗
+with respect to u, we can express the probability density function for Γfj∗s  as:
+
+                                    φ(u)       s                         P(u) =         Φ(γ(fj) −τu )                          √ 1                                       Φ(γ(fj)s   )                                 −τ 2
+which is the density of an ESG with mean and variance deﬁned as follows:
+                                           "            #
+                          φ(γ(fj)s   )                 2 φ(γ(fj)s   )          φ(γ(fj)s   )            = τ              ,   = 1                 γ(fj)s  +                   (A.6)               µΓfj∗s                σΓfj∗s    −τ                         Φ(γ(fj)s   )                Φ(γ(fj)s   )          Φ(γ(fj)s   )
+Therefore, we can express the entropy of the ESG as shown below:
+                                 Z
+                         H(Γfj∗s ) = −   P(u) ln(P(u))du                       (A.7)
+We also derive a more simpliﬁed expression of the iMOCA-E acquisition function based on
+                                           ) can be decomposed as follows:
+                                                 sESG. For a ﬁxed sample fsj∗, H(Γfj∗                       "                                  #
+
+                                                                                 s
+                                                                                     ))        (A.8)                                            −τu                                                               s   ))
+                                                                                   2          H(Γfj∗s ) = Eu∼Γfj∗s   −ln(φ(u)) + ln(Φ(γ(fj)                                                    −ln(Φ(γ(fj)√ 1                                           −τ
+We expand the ﬁrst term as shown below:
+                                       1         1
+                    Eu∼Γfj∗s  [−ln(φ(u))] = 2 ln(2π) + 2Eu∼Γfj∗s  u2                (A.9)
+From the mean and variance of Γfj∗s  in equation (A.6), we get:
+                                                                2 φ(γ(fj)s   )γ(fj)s
+                   Eu∼Γfj∗s  u2 = µ2Γfj∗s + σΓfj∗s = 1 −τ                          (A.10)                                                             Φ(γ(fj)s   )
+We note that the ﬁnal entropy can be computed using the following expression.
+
+                                                     s ) = H(Γfj∗s ) + ln(σgj)                (A.11)                    H(yj|D, x, zj, yj ≤fj∗
+By combining equations (A.8) and (A.11), we get:
+                                                                            2 φ(γ(fj)s   )γ(fj)s                    √ 2πe σgj) + ln(Φ(γ(fj)s   ))                  x, zj, fj     s )        H(yj|D,      ≤fj∗ ≃ln(               −τ                                                                      2Φ(γ(fj)s   )
+                                   "             #
+
+                                                                  s                                                ln(Φ(γ(fj) −τu ))                  (A.12)                             −Eu∼Γfj∗s     √ 1                                   −τ 2
+   From equations (A.3), (A.2), and (A.12), the ﬁnal expression of iMOCA-E can be ex-
+pressed as follows:
+       XK XS                1              2 γ(fj)s   φ(γ(fj)s   )                                        s αt(x, z,                       τ                            s   )) +         [ln(Φ(γ(fj) −τu ))]       Y∗) ≃    z)S                                           −ln(Φ(γ(fj)    Eu∼Γfj∗s    √ 1                       j=1 s=1    2Φ(γ(fj)s   )              C(x,                                      −τ 2
+Since the diﬀerential entropy of an ESG cannot be computed analytically, we perform nu-
+                                                               as the integral limits.  Inmerical integration via Simpson’s rule using µΓfj∗s ∓γqσΓfj∗s
+practice, we set γ to 5. Since this integral is over one-dimension variable, numerical inte-
+gration can result in a tight approximation with small amount of computation.
+
+
+                                          707
+
+=== PAGE 42 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+Appendix B. Additional Experiments and Results
+
+B.1 Description of Synthetic Benchmarks
+
+In what follows, we provide complete details of the synthetic benchmarks employed in
+this paper.  Since our algorithm is designed for maximization settings, we provide the
+benchmarks in their maximization form.
+
+1) Branin, Currin experiment
+
+In this experiment, we construct a multi-objective problem using a combination of existing
+single-objective optimization benchmarks (Kandasamy et al., 2017).  It has two functions
+with two dimensions (K=2 and d=2).
+   Branin Function: We use the following function where C(z) = 0.05 + z6.5
+                                          1 + c(z)x1 −r)2 + s(1 −t(z))cos(x1) + s            g(x, z) = − a(x2 −b(z)x2
+   where a = 1, b(z) = 5.1/(4π2) −0.01(1 −z), c(z) = 5/π −0.1(1 −z), r = 6, s = 10 and
+t(z) = 1/(8π) + 0.05(1 −z).
+   Currin Exponential Function: We use C(z) = 0.1 + z2
+                                            2300x31 + 1900x21 + 2092x1 + 60       g(x, z) =    1           exp  −1                                                               .         −   −0.1(1 −z)      2x2        100x31 + 500x21 + 4x1 + 20
+
+2) Ackley, Rosen, Sphere experiment
+
+In this experiment, we construct a multi-objective problem using a combination of existing
+single-objective optimization benchmarks (Wu & Frazier, 2018). It has three functions with
+ﬁve dimensions (K=3 and d=5). For all functions, we employed C(z) = 0.05 + z6.5
+   Ackley Function
+
+             v                                  u            "           #
+            u Xd     Xd               t1              1
+ g(x, z) = − −20 exp −0.2  d    x2i −exp  d    cos(2πxi) + e + 20−0.01(1 −z)
+                                   i=1               i=1
+
+   Rosenbrock Function:
+
+        Xd−1 h                                                                     2               g(x, z) = −    100 xi+1 −x2i + 0.01(1 −z) + (1 −xi)2i
+                             i=1
+
+   Sphere Function:
+             Xd
+
+                                                                             i                             g(x, z) = −    x2                                        −0.01(1 −z)
+                                           i=1
+
+3) DTLZ1 experiment
+
+In this experiment, we solve a problem from the general multi-objective optimization
+benchmarks (Habib et al., 2019). We have six functions with ﬁve dimensions (K=6 and
+
+
+                                          708
+
+=== PAGE 43 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+d=5) with a discrete ﬁdelity setting. Each function has three ﬁdelities in which z takes
+three values from {0.2, 0.6, 1} with z∗=1. The cost of evaluating each ﬁdelity function is
+C(z)={0.01, 0.1, 1}
+
+                                  gj(x, z) = fj(x) −e(x, z)
+    f1(x) = −(1 + r)0.5Π5i=1xi
+                                     i=1xi with j = 2 . . . 5    fj(x) = −(1 + r)0.5(1 −x6−j+1)Π6−j
+    f6(x) = −(1 Pd+ r)0.5(1 −x1)
+    r = 100[d        +   i=1((xi −0.5)2) −cos(10π(xi −0.5))]        Pd
+    e(x, z) =   i=1 α(z)cos(10πα(z)xi + 0.5πα(z) + π) with α(z) = 1 −z
+
+4) QV experiment
+
+In this experiment, we solve a problem from the general multi-objective optimization bench-
+marks (Shu et al., 2018). We have two functions with eight dimensions (K=2 and d=8)
+with a discrete ﬁdelity setting.
+   Function 1 has only one ﬁdelity which is the highest ﬁdelity
+
+            Xd                          1
+                                                                                  4                          f1(x) =        (x2i     + 10))                          −(1d      −20πxi
+                                          i=1
+
+   Function 2 has two ﬁdelities with cost {0.1, 1} respectively and the following expres-
+sions:
+                                                                                                    1                      Pd
+                                         i=1((xi              + 10))   High ﬁdelity: f2(x, High) =    d1                        −(          −1.5)2 −20π(xi −1.5)         4   1
+                                      1     i=1(α[i](xi              + 10))   Low ﬁdelity: f2(x, Low) =   d((Pd                       −(              −1.5)2 −20π(xi −1.5)         4
+   with α=[0.9, 1.1, 0.9, 1.1, 0.9, 1.1, 0.9, 1.1]
+
+
+B.2 Additional Information About Experimental Setup
+
+Experimental Setup For Our Proposed Algorithms:
+
+   • The hyper-parameters are estimated after every ﬁve function evaluations (BO iter-
+      ations) for MESMO and MESMOC. For iMOCA and MF-OSEMO, the number of
+      evaluations would be higher due to the low cost of lower ﬁdelities.  Therefore, the
+     hyper-parameters are estimated every twenty iterations.
+
+   • During the computation of Pareto front samples, we solve a cheap MO optimization
+     problem over sampled functions using NSGA-II. We use Platypus10 library for the im-
+      plementation. For NSGA-II, the most important parameter is the number of function
+       calls. We experimented with several values. We noticed that increasing this number
+     does not result in any performance improvement for our algorithms. Therefore, we
+     ﬁxed it to 1500 for all our experiments.
+
+Parameters Used for NSAG-II and MOEAD as Constrained Baselines:
+
+10. platypus.readthedocs.io/en/latest/getting-started.html#installing-platypus
+
+
+                                          709
+
+=== PAGE 44 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+   • Since we allow only 200 evaluations for MESMOC and PESMOC, we also set the
+     number of functions evaluations for NSGA-II and MOEAD to 200. We leave any
+     other parameter to the default value provided by the Platypus library.
+
+Computational Resources
+
+   • We performed all experiments on a machine with the following conﬁguration: Intel
+     i7-7700K CPU @ 4.20GHz with 8 cores and 32 GB memory.
+
+
+B.3 Additional Results
+
+
+
+
+
+Figure 8: Results of synthetic benchmarks showing the eﬀect of varying the number of
+         Monte-Carlo samples for iMOCA, MESMO, and PESMO. The hypervolume dif-
+          ference is shown against the total resource cost of function evaluations.
+
+
+
+
+References
+
+Arellano-Valle, R. B., CONTRERAS-REYES, J. E., & Genton, M. G. (2013). Shannon
+     entropy and mutual information for multivariate skew-elliptical distributions. Scan-
+     dinavian Journal of Statistics, 40(1).
+
+Ariyarit, A., & et al. (2017).  Multi-ﬁdelity multi-objective eﬃcient global optimization
+      applied to airfoil design problems. Applied Sciences, 7(12).
+
+Azzalini, A. (1985). A class of distributions which includes the normal ones. Scandinavian
+     Journal of Statistics.
+
+
+                                          710
+
+=== PAGE 45 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+Belakaria, S., Deshwal, A., & Doppa, J. R. (2019). Max-value entropy search for multi-
+      objective Bayesian optimization.  In Conference on Neural Information Processing
+     Systems, pp. 7823–7833.
+
+Belakaria, S., Deshwal, A., & Doppa, J. R. (2020a). Multi-ﬁdelity multi-objective Bayesian
+      optimization: An output space entropy search approach.. In AAAI, pp. 10035–10043.
+
+Belakaria, S., Deshwal, A., Jayakodi, N. K., & Doppa, J. R. (2020b). Uncertainty-aware
+      search framework for multi-objective Bayesian optimization. In AAAI conference on
+      artiﬁcial intelligence.
+
+Belakaria, S., Jackson, D., Cao, Y., Doppa, J. R., & Lu, X. (2020c).  Machine learning
+     enabled fast multi-objective optimization for electriﬁed aviation power system design.
+     In IEEE Energy Conversion Congress and Exposition (ECCE).
+
+Belakaria, S., Zhou, Z., Deshwal, A., Doppa, J. R., Pande, P., & Heo, D. (2020d). De-
+      sign of multi-output switched-capacitor voltage regulator via machine learning.  In
+      Proceedings of the Twenty-Third IEEE/ACM Design Automation and Test in Europe
+     Conference (DATE).
+
+Che, S., Boyer, M., Meng, J., Tarjan, D., Sheaﬀer, J. W., Lee, S., & et al. (2009). Rodinia: A
+     benchmark suite for heterogeneous computing. In 2009 IEEE international symposium
+     on workload characterization (IISWC).
+
+Choi et al. (2018). On-chip communication network for eﬃcient training of deep convolu-
+      tional networks on heterogeneous manycore systems. IEEE Transactions on Comput-
+      ers (TC), 67(5), 672–686.
+
+Cover, T. M., & Thomas, J. A. (2012). Elements of information theory. John Wiley and
+     Sons.
+
+Das et al. (2017). Design-space exploration and optimization of an energy-eﬃcient and reli-
+      able 3D small-world network-on-chip. IEEE Transactions on Computer-Aided Design
+      of Integrated Circuits and Systems (TCAD), 36(5), 719–732.
+
+Deb, K., Pratap, A., Agarwal, S., Meyarivan, T., & Fast, A. (2002a).  Nsga-ii.  IEEE
+     Transactions on Evolutionary Computation, 6(2), 182–197.
+
+Deb, K., Pratap, A., Agarwal, S., & Meyarivan, T. (2002b). A fast and elitist multiobjective
+      genetic algorithm: Nsga-ii. IEEE transactions on evolutionary computation, 6(2), 182–
+      197.
+
+Deshwal, A., Belakaria, S., & Doppa, J. R. (2021a).  Bayesian optimization over hybrid
+      spaces.  In Proceedings of the 38th International Conference on Machine Learn-
+      ing (ICML), Vol. 139 of Proceedings of Machine Learning Research, pp. 2632–2643.
+    PMLR.
+
+Deshwal, A., Belakaria, S., & Doppa, J. R. (2021b). Mercer features for eﬃcient combinato-
+       rial bayesian optimization. In Thirty-Fifth AAAI Conference on Artiﬁcial Intelligence
+     (AAAI), pp. 7210–7218. AAAI Press.
+
+Deshwal, A., Belakaria, S., Doppa, J. R., & Fern, A. (2020). Optimizing discrete spaces via
+     expensive evaluations: A learning to search framework. In The Thirty-Fourth AAAI
+     Conference on Artiﬁcial Intelligence (AAAI), pp. 3773–3780. AAAI Press.
+
+
+                                          711
+
+=== PAGE 46 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+Deshwal, A., Simon, C., & Doppa, J. R. (2021).  Bayesian optimization of nanoporous
+      materials. ChemRxiv.
+
+Deshwal et al. (2019). MOOS: A multi-objective design space exploration and optimization
+     framework for NoC enabled manycore systems. ACM Transactions on Embedded
+     Computing Systems (TECS), 18(5s), 77:1–77:23.
+
+Doppa, J. R. (2021).  Adaptive experimental design for optimizing combinatorial struc-
+      tures.  In Proceedings of the Thirtieth International Joint Conference on Artiﬁcial
+      Intelligence (IJCAI), pp. 4940–4945.
+
+Emmerich, M., & Klinkenberg, J.-w. (2008). The computation of the expected improvement
+      in dominated hypervolume of pareto front approximations. Technical Report, Leiden
+      University, 34.
+
+Feliot, P., Bect, J., & Vazquez, E. (2017). A Bayesian approach to constrained single-and
+      multi-objective optimization. Journal of Global Optimization, 67(1-2), 97–133.
+
+Fern´andez-S´anchez, D., Garrido-Merch´an, E. C., & Hern´andez-Lobato, D. (2020). Max-
+      value entropy search for multi-objective bayesian optimization with constraints. arXiv
+      preprint arXiv:2011.01150v1.
+
+Garrido-Merch´an, E. C., & Hern´andez-Lobato, D. (2019).  Predictive entropy search for
+      multi-objective Bayesian optimization with constraints. Neurocomputing, 361, 50–68.
+
+Habib, A., Singh, H. K., & et al. (2019). A multiple surrogate assisted multi/many-objective
+      multi-ﬁdelity evolutionary algorithm. Information Sciences.
+
+Hasbun, J. E. (2012). Classical mechanics with MATLAB applications. Jones & Bartlett
+      Publishers.
+
+Hennig, P., & Schuler, C. J. (2012). Entropy search for information-eﬃcient global opti-
+      mization. Journal of Machine Learning Research (JMLR), 13(Jun), 1809–1837.
+
+Hern´andez-Lobato, D., Hernandez-Lobato, J., Shah, A., & Adams, R. (2016). Predictive
+     entropy search for multi-objective Bayesian optimization. In Proceedings of Interna-
+      tional Conference on Machine Learning (ICML), pp. 1492–1501.
+
+Hern´andez-Lobato, J. M., Hoﬀman, M. W., & Ghahramani, Z. (2014). Predictive entropy
+      search for eﬃcient global optimization of black-box functions. In Advances in Neural
+     Information Processing Systems, pp. 918–926.
+
+Hoﬀman, M. W., & Ghahramani, Z. (2015). Output-space predictive entropy search for
+      ﬂexible global optimization. In NIPS workshop on Bayesian Optimization.
+
+Hong, W., & et al (2019). A dual-output step-down switched-capacitor voltage regula-
+      tor with a ﬂying capacitor crossing technique for enhanced power eﬃciency. IEEE
+     Transactions on Very Large Scale Integration (VLSI) Systems, 27(12).
+
+Huang, D., Allen, T. T., Notz, W. I., & Miller, R. A. (2006). Sequential kriging optimization
+     using multiple-ﬁdelity evaluations. Structural and Multidisciplinary Optimization.
+
+Joardar et al. (2018). Learning-based application-agnostic 3D NoC design for heterogeneous
+     manycore systems. IEEE Transactions on Computers, 68(6), 852–866.
+
+
+                                          712
+
+=== PAGE 47 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+Jones, D. R., Perttunen, C. D., & Stuckman, B. E. (1993). Lipschitzian optimization without
+     the lipschitz constant. Journal of Optimization Theory and Applications, 79(1), 157–
+      181.
+
+Kandasamy, K., Dasarathy, G., Oliva, J. B., & et al (2016).  Gaussian process bandit
+      optimisation with multi-ﬁdelity evaluations.  In Conference on Neural Information
+      Processing Systems.
+
+Kandasamy, K., Dasarathy, G., Schneider, J., & Poczos, B. (2017). Multi-ﬁdelity Bayesian
+      optimisation with continuous approximations. ICML.
+
+Kennedy, M. C., & O’Hagan, A. (2000). Predicting the output from a complex computer
+     code when fast approximations are available. Biometrika.
+
+Klein, A., Falkner, S., Bartels, S., Hennig, P., & Hutter, F. (2017).  Fast Bayesian opti-
+     mization of machine learning hyperparameters on large datasets.  In International
+     Conference on Artiﬁcial Intelligence and Statistics.
+
+Knowles, J. (2006). Parego: a hybrid algorithm with on-line landscape approximation for
+     expensive multiobjective optimization problems. IEEE Transactions on Evolutionary
+     Computation, 10(1), 50–66.
+
+Kontogiannis, S. G., Demange, J., Kipouros, T., & et al. (2018). A comparison study of two
+      multiﬁdelity methods for aerodynamic optimization. In 56th AIAA/ASCE/AHS/ASC
+      Structures, Structural Dynamics, and Materials Conference.
+
+Kotthoﬀ, L., Thornton, C., Hoos, H. H., Hutter, F., & Leyton-Brown, K. (2017). Auto-weka
+      2.0: Automatic model selection and hyperparameter optimization in weka. Journal of
+     Machine Learning Research (JMLR), 18(1), 826–830.
+
+Lam, R., Allaire, D. L., & et al (2015). Multiﬁdelity optimization using statistical surrogate
+     modeling for non-hierarchical information sources. In 56th AIAA/ASCE/AHS/ASC
+      Structures, Structural Dynamics, and Materials Conference.
+
+McLeod, M., Osborne, M. A., & Roberts, S. J. (2017). Practical Bayesian optimization for
+      variable cost objectives. arXiv preprint arXiv:1703.04335.
+
+Michalowicz, J. V., Nichols, J. M., & Bucholtz, F. (2013). Handbook of diﬀerential entropy.
+    Chapman and Hall/CRC.
+
+Moss, H. B., Leslie, D. S., & Rayson, P. (2020). Mumbo: Multi-task max-value Bayesian
+      optimization. The European Conference on Machine Learnin.
+
+Oh, C., Gavves, E., & Welling, M. (2018). BOCK : Bayesian optimization with cylindrical
+      kernels.  In Dy, J. G., & Krause, A. (Eds.), Proceedings of the 35th International
+     Conference on Machine Learning (ICML), Vol. 80 of Proceedings of Machine Learning
+      Research, pp. 3865–3874. PMLR.
+
+Oh, C., Tomczak, J., Gavves, E., & Welling, M. (2019). Combinatorial Bayesian Optimiza-
+      tion using the Graph Cartesian Product. In NeurIPS.
+
+Picheny, V. (2015).  Multi-objective optimization using Gaussian process emulators via
+      stepwise uncertainty reduction. Statistics and Computing, 25(6), 1265–1280.
+
+Picheny, V., Ginsbourger, D., & et al. (2013a). Quantile-based optimization of noisy com-
+     puter experiments with tunable precision. Technometrics.
+
+
+                                          713
+
+=== PAGE 48 ===
+                         Belakaria, Deshwal, & Doppa
+
+
+
+
+Picheny, V., Wagner, T., & Ginsbourger, D. (2013b). A benchmark of kriging-based inﬁll
+      criteria for noisy optimization. Structural and Multidisciplinary Optimization, 48(3),
+     607–626.
+
+Ponweiser, W., Wagner, T., Biermann, D., & Vincze, M. (2008). Multiobjective optimization
+     on a limited budget of evaluations using model-assisted s-metric selection. In Inter-
+      national Conference on Parallel Problem Solving from Nature, pp. 784–794. Springer.
+
+Rahimi, A., & Recht, B. (2008). Random features for large-scale kernel machines.  In
+     Advances in Neural Information Processing Systems, pp. 1177–1184.
+
+Shahriari, B., Swersky, K., Wang, Z., Adams, R. P., & De Freitas, N. (2016). Taking the
+    human out of the loop: A review of Bayesian optimization. Proceedings of the IEEE,
+     104(1), 148–175.
+
+Shu, L., Jiang, P., Zhou, Q., Shao, X., Hu, J., & Meng, X. (2018). An on-line variable
+      ﬁdelity metamodel assisted multi-objective genetic algorithm for engineering design
+      optimization. Applied Soft Computing, 66.
+
+Snoek, J., Larochelle, H., & Adams, R. P. (2012). Practical Bayesian optimization of ma-
+      chine learning algorithms.  In Advances in Neural Information Processing Systems,
+     pp. 2951–2959.
+
+Song, J., Chen, Y., & Yue, Y. (2019). A general framework for multi-ﬁdelity Bayesian opti-
+     mization with Gaussian processes. International Conference on Artiﬁcial Intelligence
+     and Statistics.
+
+Srinivas, N., Krause, A., Kakade, S. M., & Seeger, M. (2009).  Gaussian process opti-
+     mization in the bandit setting: No regret and experimental design. arXiv preprint
+     arXiv:0912.3995.
+
+Surjanovic, S., & Bingham, D. (2020).  Virtual library of simulation experiments: Test
+      functions and datasets.  Retrieved January 21, 2020, from http://www.sfu.ca/
+     ~ssurjano.
+
+Swersky, K., Snoek, J., & Adams, R. P. (2013).  Multi-task Bayesian optimization.  In
+     Conference on Neural Information Processing Systems.
+
+Takeno, S., Fukuoka, H., Tsukada, Y., Koyama, T., Shiga, M., Takeuchi,  I., & Kara-
+     suyama, M. (2019).  Multi-ﬁdelity Bayesian optimization with max-value entropy
+      search. arXiv:1901.08275.
+
+Wang, Z., & Jegelka, S. (2017). Max-value entropy search for eﬃcient Bayesian optimization.
+     In Proceedings of International Conference on Machine Learning (ICML).
+
+Wang, Z., Zhou, B., & Jegelka, S. (2016). Optimization as estimation with Gaussian pro-
+      cesses in bandit settings.  In Proceedings of International Conference on Artiﬁcial
+      Intelligence and Statistics (AISTATS), pp. 1022–1031.
+
+Williams, C. K., & Rasmussen, C. E. (2006).  Gaussian processes for machine learning,
+      Vol. 2. MIT Press.
+
+Wu, J., & Frazier, P. I. (2018). Continuous-ﬁdelity Bayesian optimization with knowledge
+      gradient. NIPS Workshop on Bayesian Optimization.
+
+
+                                          714
+
+=== PAGE 49 ===
+Output Space Entropy Search Framework for Multi-Objective Bayesian Optimization
+
+
+
+
+Yang, K. K., Wu, Z., & Arnold, F. H. (2019). Machine-learning-guided directed evolution
+      for protein engineering. Nature methods, 16(8), 687–694.
+
+Zhang, Q., & Li, H. (2007). Moea/d: A multiobjective evolutionary algorithm based on
+     decomposition. IEEE Transactions on Evolutionary Computation, 11(6), 712–731.
+
+Zhang, Y., Hoang, T. N., & et al (2017).  Information-based multi-ﬁdelity Bayesian op-
+      timization. In Conference on Neural Information Processing Systems Workshop on
+     Bayesian Optimization.
+
+Zhu, J., Wang, Y.-J., & Collette, M. (2014). A multi-objective variable-ﬁdelity optimization
+     method for genetic algorithms. Engineering Optimization, 46(4), 521–542.
+
+Zitzler, E. (1999).  Evolutionary algorithms for multiobjective optimization: Methods and
+      applications, Vol. 63. Ithaca: Shaker.
+
+Zuluaga, M., Sergent, G., Krause, A., & P¨uschel, M. (2013).  Active learning for multi-
+      objective optimization. In Proceedings of International Conference on Machine Learn-
+      ing (ICML), pp. 462–470.
+
+
+
+
+
+                                          715

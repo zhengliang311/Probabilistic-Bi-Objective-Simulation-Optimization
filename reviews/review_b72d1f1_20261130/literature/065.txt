@@ -1,0 +1,1342 @@
+
+=== PAGE 1 ===
+See discussions, stats, and author profiles for this publication at: https://www.researchgate.net/publication/29639452
+
+A Multi-points Criterion for Deterministic Parallel Global Optimization based on
+Kriging
+
+
+Article · March 2008
+Source: OAI
+
+
+
+
+CITATIONS                                                                                 READS
+59                                                                 863
+
+
+3 authors, including:
+
+        David Ginsbourger                                                                Rodolphe Le Riche
+         Idiap Research Institute and University of Bern                                            French National Centre for Scientific Research, Saint-Etienne, France
+         97 PUBLICATIONS 2,155 CITATIONS                                                            210 PUBLICATIONS 2,609 CITATIONS
+
+            SEE PROFILE                                                                                     SEE PROFILE
+
+
+
+Some of the authors of this publication are also working on these related projects:
+
+
+        OQUAIDO research chair View project
+
+
+         Promethee View project
+
+
+
+
+
+ All content following this page was uploaded by Rodolphe Le Riche on 16 May 2014.
+
+ The user has requested enhancement of the downloaded file.
+
+=== PAGE 2 ===
+        A Multi-points Criterion for Deterministic Parallel Global
+                    Optimization based on Gaussian Processes
+
+                        David Ginsbourger, Rodolphe Le Riche∗, Laurent Carraro
+                                             D´epartement 3MI
+                                    Ecole Nationale Sup´erieure des Mines
+                                 158 cours Fauriel, Saint-Etienne, France
+                             {ginsbourger, leriche, carraro}@emse.fr
+
+                                        March 3, 2008
+2008
+Mar                                                Abstract
+4                    The optimization of expensive-to-evaluate functions generally relies on metamodel-
+-                    based exploration strategies. Many deterministic global optimization algorithms used
+1                       in the ﬁeld of computer experiments are based on Kriging (Gaussian process regression).
+                         Starting with a spatial predictor including a measure of uncertainty, they proceed by
+                           iteratively choosing the point maximizing a criterion which is a compromise betweenversion                      predicted performance and uncertainty.  Distributing the evaluation of such numeri-
+                           cally expensive objective functions on many processors is an appealing idea. Here we
+                          investigate a multi-points optimization criterion, the multipoints expected improvement
+                         (q-EI), aimed at choosing several points at the same time. An analytical expression
+                           of the q-EI is given when q = 2, and a consistent statistical estimate is given for the
+                         general case. We then propose two classes of heuristic strategies meant to approxi-
+                      mately optimize the q-EI, and apply them to Gaussian Processes and to the classicalhal-00260579,                   Branin-Hoo test-case function. It is ﬁnally demonstrated within the covered example
+                        that the latter strategies perform as good as the best Latin Hypercubes and Uniform
+                       Designs ever found by simulation (2000 designs drawn at random for every q ∈[1, 10]).
+
+             Key words: Kriging, Expected Improvement, EGO, active learning, Monte-Carlo
+
+                     ∗C.N.R.S. UMR 5146
+
+
+
+
+
+                                                      1
+
+=== PAGE 3 ===
+          1  Introduction
+
+                In many engineering applications, such as car crash tests, nuclear criticality safety, reser-
+                  voir forecasting, the time needed to simulate the physical phenomena is so long that the
+                experimenter can only aﬀord a few simulation runs.  It is common to see a deterministic
+                simulator as a numerical black-box function
+
+                                           y : x ∈D ⊂Rd →y(x) ∈R                             (1)
+
+               y is known at a Design of Experiments X = {x1, ..., xn} ∈(Rd)d, where n ∈N is the number
+                   of initial runs or experiments. We denote by Y = {y(x1), ..., y(xn)} the set of observations
+             made by evaluating y at the points of X. The data (X, Y) provides information that help
+                understanding the function y with an accuracy that depends on n, the geometry of X, and
+                the regularity of y. This partial knowledge of y is needed to build simpliﬁed representations
+                   of the simulator, also called surrogate models or metamodels. A metamodel can be used for
+                 predicting values of y outside the initial design or visualizing the inﬂuence of each variable
+              on y ([9],[13],[18]). It may also guide further sampling decisions for various purposes, such as2008
+                reﬁning the exploration of the input space in preferential zones or optimizing the function y
+Mar                ([9]).This paper proposes metamodel-based optimization algorithms that are well-suited to
+4                parallelization since they yield several points at each iteration. The simulations associated
+
+-
+1             with these points can be distributed on diﬀerent processors, which helps performing the
+                optimization when the simulations are calculation intensive. The algorithms are derived
+               from a multi-points optimization criterion, named the multi-points expected improvement.
+                 Calculations are performed in the framework of Gaussian processes.  In particular, theversion
+              metamodel considered is Ordinary Kriging (see eqs. 3, 4, and 46).
+
+          2  Gaussian processes and sequential optimization
+
+              2.1  Ordinary Kriginghal-00260579,
+                  Probabilistic metamodeling seems to be particularly adapted for the optimization of black-
+              box functions, as analyzed and illustrated in ([7]). Our work follows ([9]), where Ordinary
+                Kriging (OK) is used to derive a sequential optimization strategy (EGO). Kriging is an
+                 interpolation method originally developped in geostatistics ([1],[16]). It provides a predic-
+                  tor of spatial phenomena, with a measure of uncertainty quantifying the accuracy of the
+                 prediction at each site (A full derivation is proposed in the appendix). Ordinary Krig-
+                 ing is based on the assumption that y is a realization of a stationary Gaussian process Y
+               with unknown constant mean and known covariance structure ([4]). In Kriging-based op-
+                 timization, one often abusively plugs in maximum likelihood covariance hyperparameters
+               without taking the estimation variance into account ([9]). Here we commit this abuse, and
+              work with the classical Ordinary Kriging equations. This has the advantage of delivering
+
+
+
+                                                      2
+
+=== PAGE 4 ===
+               a Gaussian posterior distribution, even if the uncertainty is slightly underestimated :
+
+                           ∀x ∈D, [Y (x)/Y (X) = Y] ∼N(mOK(x), s2OK(x))                 (2)
+
+               where the kriging mean and variance functions are given by the following formulae ([16]):
+
+                                                                                      T
+                                                           1 −c(x)T Σ−11n
+                 mOK(x) = E[Y (x)/Y (X) = Y] =  c(x) +                 1n  Σ−1Y       (3)
+                                                              1TnΣ−11n
+                                                                                 (1 −1TnΣ−1c(x))2                       s2OK(x) = V ar[Y (x)/Y (X) = Y] =  σ2 −c(x)T Σ−1c(x) +                       (4)                                                                           1TnΣ−11n
+
+                                                                     T
+               with c(x) =  cov(Y (x), Y (x1)), ..., cov(Y (x), Y (xn))    , Σ =  cov(Y (xi), Y (xj) i,j∈[1,n],
+              and σ2 = V ar[Y (x)] (which is not depending on x since Y  is stationary).
+
+2008
+Mar
+4
+
+-
+1
+version
+hal-00260579,
+
+
+
+
+
+                Figure 1: Ordinary Kriging of the Branin-Hoo function (function, Kriging mean value and
+                 variance, from left to right). The design of experiments is a 3 × 3 factorial design. The
+                 covariance is an anisotropic squared exponential with parameters estimated by gaussian
+                  likelihood maximization ([16]).
+
+
+                                                      3
+
+=== PAGE 5 ===
+                In other terms, under the Gaussian process assumptions that have been made, the random
+                  variable Y (x) knowing previous observations {Y (x1), ..., Y (xn)} follows a normal distribu-
+                 tion which mean and variance are mOK(x) and s2OK(x), respectively.
+          A full bayesian interpretation can be found in ([18]), or more recently in ([10]). Classical
+                 properties of Ordinary Kriging include that ∀i ∈[1, n] mOK(xi) = y(xi) and s2OK(xi) =
+                   0, therefore [Y (x)/Y (X) = Y]  is interpolating.  Note that [Y (xa)/Y (X) = Y] and
+                 [Y (xb)/Y (X) = Y] are correlated random variables, where xa and xb are arbitrary points
+                   of D (see Appendix C.2).
+
+             The OK metamodel of the Branin-Hoo function (see eq. (25)) is plotted on ﬁg. (2.1). The
+          OK interpolation (upper middle) is made only on the basis of the 9 observations (as can be
+                seen in eq. 3). Even if the shape is reasonably respected (lower middle), the contour of the
+                 interpolator shows an artiﬁcial optimal zone (upper middle, around the point (6, 2)). In
+                other respects, the variance is not depending on the observations1 (see eq. (4)). Note the
+                  particular shape of the variance, due to the strong anisotropy of the covariance function
+                estimated by likelihood maximization.2008
+Mar            2.2  Kriging-based optimization criteria
+4            Such a Gaussian process regression has been used for optimization (minimization, by de-
+-
+1                 fault). There is a detailed review of existing optimization methods relying on a metamodel
+                  in [7]. It analyzes and illustrates why directly optimizing a deterministic metamodel (like a
+                   spline, a polynomial, or the kriging mean) may be dangerous, and does not even necessarilyversion              lead to a local optimum. Kriging-based sequential optimization strategies (as developped
+                  in [9], and commented in [7]) address the issue of converging to non (locally) optimal points,
+              by taking the kriging variance term into account (hence encouraging the algorithms to ex-
+                 plore outside the already visited zones). Such optimization algorithms produce one point at
+                each iteration that maximizes a ﬁgure of merit (or criterion) based upon [Y (x)/Y (X) = Y].
+                In essence, the criteria balance kriging mean prediction and uncertainty.hal-00260579,
+                2.2.1  Visiting the point with highest uncertainty: maximizing sOK
+
+             The fundamental mistake of minimizing the Kriging mean (mOK) when globally minimizing
+               a function is that no account is done of the uncertainty associated with mOK. At the
+               extreme inverse, it is possible to deﬁne the next optimization iterate as the least known
+                point in D,
+                                                     x′ = argmaxx∈DsOK(x)                               (5)
+               This procedure deﬁnes a series of x′s which will ﬁll the space D (it is dense in D) and,
+                  in this sense, it will ultimately locate x∗, a global optimum. Yet, since no use is made of
+
+                   1phenomenon known as homoskedasticity of the Kriging variance with respect to the observations ([16])
+
+
+
+                                                      4
+
+=== PAGE 6 ===
+                 previously obtained Y information (look at formula (4) for s2OK), there is no bias in favor
+                   of high performance regions. Maximizing the uncertainty is ineﬃcient in practice.
+
+                2.2.2  Compromizing between mOK and sOK
+
+             The most general formulation for compromizing between the exploitation of previous sim-
+                 ulations brought by mOK and the exploration based on sOK is the two criteria problem
+
+                                           minx∈D mOK(x)
+                                                                                                           (6)
+                                           and maxx∈D sOK(x)
+               Let P denote the Pareto set of solutions 2. Finding one (or many) elements in P remains
+               a diﬃcult problem since P typically contains an inﬁnite number of points. A comparable
+               approach called direct ([8])), although not based on Kriging, is described in ([8])  : the
+              metamodel is piecewise constant and the uncertainty measure is an Euclidean distance
+                 to already known points. The space D is discretized and the Pareto optimal set deﬁnes
+2008              areasthe numberwhere ofdiscretizationiterations andis reﬁned.dimensionsTheincrease.method becomesNote thatcomputationally([3]) proposes aexpensiveparallelizedas
+Mar               version of direct.
+4
+-              2.2.3  Maximizing the probability of improvement
+1
+            Among the numerous criteria presented in [7] and [12], the probability of improving the
+                 function beyond the currently known minimum min(Y) = min{y(x1), ..., y(xn)} seems to
+               be one of the most fundamental:version
+
+                        PI(x) = P(Y (x) ≤min(Y)/Y (X) = Y)                                   (7)
+                                                          min(Y) −mOK(x)
+                     = E[1Y (x)≤min(Y)/Y (X) = Y] = Φ                                  (8)
+                                                                 sOK(x)
+             min(Y) is sometimes replaced by some arbitrary target T ∈R. The PI criterion is knownhal-00260579,                 to provide a very local search whenever the value of T is close to min(Y). Taking several
+                T’s is a remedy proposed by [7] to force global exploration.
+
+
+                2.2.4  Maximizing the expected improvement
+
+           An alternative solution is to maximize the expected improvement
+
+                               EI(x) = E[max{0, min(Y) −Y (x)}/Y (X) = Y]                  (9)
+
+                that additionally takes into account the magnitude of the potential improvement.  EI
+               measures how much improvement is expected when sampling at x. In ﬁne, the improvement
+
+                     2Deﬁnition of the Pareto front of (sOK, −mOK): ∀x ∈P, ∄y ∈D : (mOK(y) < mOK(x) and sOK(y) ≥
+                 sOK(x)) or (mOK(y) ≤mOK(x) and sOK(y) > sOK(x))
+
+
+                                                      5
+
+=== PAGE 7 ===
+2008
+Mar
+4
+
+-
+1
+
+                Figure 2: PI and EI surfaces of the Branin-Hoo function (same design of experiments,
+                Kriging model, and covariance parameters as in ﬁg. (2.1)). Maximizing PI leads to sampleversion                near the good points (associated with low observations) whereas maximizing EI leads here
+                 to sample between the good points. By construction, both criteria are null at the design
+                   of experiments, but the probability of improvement is very close to 1 in a neighborhood of                                                                                               2
+                the point(s) where the function takes its lower observed value.hal-00260579,                will be 0 if the actual y(x) is above min(Y) and min(Y)−y(x) in the opposite case. Since
+             we know the conditional distribution of Y (x), it is straightforward to calculate EI in closed
+               form (see [9]):
+
+              EI(x) = E[(min(Y) −Y (x))1Y (x)≤min(Y)/Y (X) = Y]
+                                      min(Y) −mOK(x)            min(Y) −mOK(x)
+             = (min(Y) −mOK(x))Φ             + sOK(x)φ
+                                               sOK(x)                      sOK(x)
+                                                                                                     (10)
+
+               where φ and Φ stand for the probability density function and cumulative distribution
+                 function of the standard normal law N(0, 1). EI represents a trade-oﬀbetween promising
+              and uncertain zones. EI has important properties for sequential exploration: it is null at the
+
+
+                                                      6
+
+=== PAGE 8 ===
+                already visited sites, and positive everywhere else with a magnitude that is increasing with
+                the Kriging variance and with the decreasing Kriging mean (EI maximizers are indeed
+                part of the Pareto front of (sOK, −mOK)).  Such features are usually demanded from
+                 global optimization procedures (see [8] for instance). The expected improvement and the
+                 probability of improvement are compared in ﬁg. (2).
+
+
+                2.2.5  The Stepwise Uncertainty Reduction strategy
+
+             The stepwise uncertainty reduction (SUR) strategy has been introduced in ([5]) and ex-
+               tended to global optimization in ([12]).  By looking at possible objective functions as
+                 conditional processes, Y (x)/Y, it is possible to deﬁne x∗/Y, the random vector of the
+                 location of the minimizer of Y (x)/Y, of density px∗/Y(x). The uncertainty about the loca-
+                 tion of the optimum of Y (x) is measured as the entropy of px∗/Y(x), H(x∗/Y). H(x∗/Y)
+                diminishes as the distribution of x∗/Y gets more peaked. Conceptually, the SUR strategy
+                   for global optimization chooses as next iterate the point that speciﬁes the most the location
+2008                of the optimum,              x′ = argminx∈DH(x∗/Y, Y (x))                        (11)
+
+                In practice, px∗/Y(x) is estimated by Monte-Carlo sampling of Y (x)/Y at a ﬁnite numberMar
+4                of locations in D, which may become a problem in high dimensional D’s as the number
+
+-                   of locations must geometrically increase with the number of dimensions to properly ﬁll
+1              the space. The SUR criterion is diﬀerent in nature from the other criteria presented so
+                   far in that it does not maximize an immediate (i.e. at the next iteration) payoﬀdeﬁned
+                  in terms of Y but rather lays the foundation of a more delayed payoﬀby gaining a moreversion
+                 global knowledge on Y (reduce the entropy of its optima). The multi-points expected
+               improvement criterion introduced in the present article also uses a delayed payoﬀmeasure.
+
+
+                2.2.6  The Eﬃcient Global Optimization (EGO) algorithm
+
+             The EGO algorithm ([9]) relies on the EI criterion.  Starting with an initial Design Xhal-00260579,               (typically a Latin Hypercube), EGO sequentially visits the current global maximizer of
+              EI (say the ﬁrst visited one if there is more than one global maximizer) and updates the
+                Kriging metamodel at each iteration, including hyperparameters re-estimation:
+
+                      1. Evaluate y at X, set Y = y(X) and estimate covariance parameters of Y
+                   by MLE (Maximum Likelihood Estimation)
+
+                      2. While stopping criterion not met
+
+                        (a) Compute x′ = argmaxx∈DEI(x), set X = X ∪{x′} and Y = Y ∪{y(x′)}
+                       (b) Re-estimate covariance parameters by MLE
+
+
+
+
+                                                      7
+
+=== PAGE 9 ===
+                After having been developed and applied in [15], EGO has been considered as a reference
+              and has inspired contemporary works in optimization of expensive-to-evaluate functions.
+               For instance, ([11]) exposes some EGO-based methods for the optimization of noisy black-
+              box functions. ([14]) proposes an adaptation of EGO to multi-objective optimization.
+          EGO does not allow parallel evaluations of y, which is desirable for costly simulators (for
+                  instance, a crash-test simulation run typically lasts 24 hours). Here we present a criterion
+              meant to choose an arbitrary number of points without intermediate evaluations of y.
+
+          3  The multi-points expected improvement
+
+             The main objective of this article is to propose and analyze a global optimization criterion,
+                the multi-points expected improvement or q-points EI, that yields many (say q) points.
+                Since the q-points EI is an extension of the expected improvement, all derivations are per-
+               formed within the framework of Ordinary Kriging. Such criterion is the ﬁrst step towards
+               a parallelized version of the EGO algorithm [9].  It also departs, like the SUR criterion,
+               from other criteria that look for an immediate payoﬀ.2008
+
+             The q-points EI criterion (as already deﬁned but not developed in ([15]) under the nameMar
+4              ”q-step EI”) is the expectation of the improvement brought by the q considered points:
+
+-
+1            EI(xn+1, ..., xn+q) = E max (min(Y) −Y (xn+1))+, ..., (min(Y) −Y (xn+q))+ /Y (X) = Y
+                    = E h (min Y) −min Y (xn+1), ..., Y (xn+q)  + /Y (X) = Y iversion                                                                                                   (12)
+
+               Hence, the q-points EI may be seen as the regular EI applied to the random variable
+              min(Y (xn+1), ..., Y (xn+q)). We have to deal with a minimum of dependent random vari-
+                  ables.  Fortunately, classical results of multivariate statistics3 provide us with the exact
+                   joint distribution of the q unknown responses conditionally on the observations:hal-00260579,
+                       [(Y (xn+1), ..., Y (xn+q))/Y (X) = Y] ∼N((mOK(xn+1), ..., mOK(xn+q)), Sq)     (13)
+
+               where the elements of the conditional covariance matrix Sq are:
+
+                                       (Sq)i,j =c(xn+i −xn+j) −c(xn+i)T Σ−1c(xn+j)
+                                                (1 −1TnΣ−1c(xn+i))(1 −1TnΣ−1c(xn+j))             (14)                        + σ2
+                                                        1TnΣ−11n
+
+          A full derivation of the joint Simple and Ordinary Kriging predictors and some overall con-
+                  siderations about the minimum of dependent random variables are presented respectively
+                  in the Appendix C.2.-C.4. and A.1.
+
+                     3Cochran’s theorem for the projection of Gaussian vectors
+
+
+                                                      8
+
+=== PAGE 10 ===
+              3.1  Analytical calculation of 2-EI
+
+
+
+
+
+2008
+Mar
+4
+
+-
+1              Figure 3: 1-point EI (lower left) and 2-points EI (right) functions associated with a monodi-
+                mensional quadratic function (y(x) = 4 × (x −0.45)2 known at X = {−1, −0.5, 0, 0.5, 1}.
+             The ordinary kriging has here a cubic covariance with parameters σ2 = 10, scale = 0.9).version
+                2-EI can be derived as an expression depending on the mono- and bi-dimensional Gaussian
+                   cdf’s. Using the following decomposition
+
+                  EI(xn+1, xn+2)
+            = E[(min(Y) −min(Y (xn+1), Y (xn+2)))1min(Y (xn+1),Y (xn+2))≤min(Y)/Y (X) = Y]hal-00260579,            = E[(min(Y) −Y (xn+1))1Y (xn+1)≤min(Y)1Y (xn+1)≤Y (xn+2)/Y (X) = Y]
+            + E[(min(Y) −Y (xn+2))1Y (xn+2)≤min(Y)1Y (xn+2)≤Y (xn+1)/Y (X) = Y]
+            = EI(xn+1) + EI(xn+2)
+                 −E[(min(Y) −Y (xn+1))1Y (xn+1)≤min(Y)1Y (xn+1)≥Y (xn+2)/Y (X) = Y]
+                 −E[(min(Y) −Y (xn+2))1Y (xn+2)≤min(Y)1Y (xn+2)≥Y (xn+1)/Y (X) = Y]
+
+               one can analytically calculate EI(xn+1, xn+2). A complete derivation of the 2-points EI
+              and some basic properties are proposed in the appendix A.2. and A.3.
+                 ﬁg.  (3.1) represents the 1-EI and the 2-EI contour plots associated with a deterministic
+                polynomial function known at 5 points. The 1-point EI advises here to sample between
+                the ”good points” of the initial design. The 2-points EI contour illustrates some general
+
+
+                                                      9
+
+=== PAGE 11 ===
+2008
+                Figure 4: 1-point EI (lower left) and 2-points EI (right) functions associated with a monodi-
+                mensional linear function (y(x) = 3 × x) known at X = {−1, −0.5, 0, 0.5, 1}. The ordinaryMar
+4               kriging has here a cubic covariance with parameters σ2 = 10, scale = 1.4).
+
+-
+1
+
+
+                  properties: 2-EI is symmetric and its diagonal equals the 1-point EI, which can be easilyversion              seen by coming back to the deﬁnitions. Roughly said, 2-EI is high whenever the 2 points
+               have high 1-EI and are reasonably distant from another (precisely, in the sense of the metric
+               used in kriging). Additionally, maximizing 2-EI selects here the two best local optima of
+                1-EI (x1 = 0.3 and x2 = 0.7). This is not a general fact. Other examples illustrate for
+                 instance how 2-EI maximization can yield two points located around (but diﬀerent from)
+                  1-EI’s global optimum whenever 1-EI has one single peak of great magnitude (see ﬁg. (4)).hal-00260579,
+              3.2  q-EI computation by Monte Carlo Simulations
+
+                Extrapolating the calculation of the 2-EI to the general case gives a complex expression de-
+               pending on q-dimensional Gaussian cdf’s. Hence, it seems that the direct computation of q-
+              EI when q grows large would have to rely on numerical multivariate integral approximation
+                techniques anyway. Therefore, directly evaluating q-EI by Monte-Carlo Simulation then
+              makes sense. Thanks to Eqs. (13) and (14), the random vector [(Y (xn+1), ..., Y (xn+q))/Y]
+               can easily be simulated using the Mahalanobis decomposition of Gaussian vectors:
+
+
+                                                                                                 1
+               ∀k ∈[1, nsim], Mk = (mOK(xn+1), ..., mOK(xn+q)) + [S 2q Nk]T , Nk ∼N(0q, Iq) i.i.d. (15)
+
+
+
+
+                                                     10
+
+=== PAGE 12 ===
+              Computing the integral of any function (not necessarily linearly) depending on the vector
+                  [(Y (xn+1), ..., Y (xn+q))/Y] can then be done in averaging the images of the simulated vec-
+                  tors by the considered function:
+
+                        1: function q-EI(X, Y, Xnew)
+                        2:   L = chol(V ar[Y (Xnew)/Y (X) = Y])            ▷Cholesky decomposition of Sq
+                        3:    for i ←1, nsim do
+                        4:    N ∼N(0, Iq)                         ▷Drawing a vector N at random
+                        5:      Mi = mOK(Xnew) + LN                           ▷Simulating Y at Xnew
+                        6:       qIsim(i)=[min(Y) −min(Mi)]+        ▷Simulating the improvement at Xnew
+                        7:   end for
+                                         1
+                        8:    qEIsim = nsim Pnsimi=1 qIsim(i)               ▷Empirical Expected Improvement
+                        9: end function
+
+
+          A straightforward application of the Law of Large Numbers yields indeed
+
+                                          nsim2008                                     [min(Y) −min(Mi)]+
+                         qEIsim = X                                                    −−−−−−−→nsim→+∞EI(x1, ..., xq) a.s.        (16)                                                nsimMar                                       i=1
+4
+
+-             The Central Limit Theorem can ﬁnally be used to control the precision of the Monte Carlo
+1             approximation as a function of nsim (see [2] for details concerning the variance estimation):
+
+                                    qEIsim −EI(x1, ..., xq) !version                        √nsim                      −−−−−−−→      1) in law           (17)                   pV ar[I(x1, ..., xq)]    nsim→+∞N(0,
+
+          4  Approximated q-EI maximization
+
+                In the last section, we presented a multi-points criterion meant to deliver a design ofhal-00260579,             experiments in one step through the optimization problem
+                                 (x ′n+1, x′n+2, ..., x′n+q) = argmaxX′∈Dq[EI(X′)]                (18)
+
+               However, the computation of q-EI becomes intensive as q increases. Moreover, the opti-
+                mization problem (18) is of dimension d×q. Here we try to ﬁnd pseudo-sequential strategies
+                that approach the result of problem (18) while avoiding its numerical cost. Let us ﬁrst
+             come back to the notations. In the following, we will use the shortcut
+
+                      EI[Y (Z) = z](x) = E[(min(Y, Y (Z)) −Y (x))+/Y (X) = Y, Y (Z) = z]      (19)
+
+               where Z stands for a set of points in D and z is a vector of (true or assumed) images of Z
+              by y. For instance, expressing q iterations of EGO (without hyperparameter updating) in
+
+
+                                                     11
+
+=== PAGE 13 ===
+                   this formalism yields
+
+                      xn+1 = argmaxx∈DEI(x) = argmaxx∈DEI[ ](x)
+                                                     ∀j ∈[1, q −1], xn+j+1 = argmaxx∈DEI[Y (xn+j) = y(xn+j),            (20)
+                                                                                             ..., Y (xn+1) = y(xn+1)](x)
+
+              Note that this formalism holds when the event ”Y (Z) = z” is replaced by an event of the
+               form ”Y (Z)”. E.g. if Y (Z) is random, EI[Y (Z)](x) = E[(min(Y, Y (Z))−Y (x))+/Y (X) =
+             Y, Y (Z)] then becomes a random variable too, depending on the random variable Y (Z).
+               This is the basis of the following strategies.
+
+              4.1 A q-points design built with the 1-point expected improvement
+                Instead of searching for the globally optimal vector (x ′n+1, x ′n+2, ..., x′n+q), an intuitive way
+                   of replacing it by a sequential approach is the following: ﬁrst look for the best single point
+              xn+1 = argmaxx∈DEI(x), then feed the model and look for xn+2 = argmaxx∈DEI[Y (xn+1)](x),
+              and so on. Of course, the value y(xn+1) is not known at the second step (else we would2008
+               be in a real sequential algorithm, like EGO). Nevertheless, we dispose of two pieces of
+Mar              information: the site xn+1 has already been visited, and [Y (xn+1)/Y = Y (X)] is a random
+4               variable with known distribution. More precisely, the latter is [Y (xn+1)/Y = Y (X)] ∼
+
+-
+1           N(mOK(xn+1), s2OK(xn+1)). Hence, the second site xn+2 can be computed as:
+
+                               xn+2 = argmaxx∈DE EI[Y (xn+1)](x)/Y (X) = Y                (21)
+version           The same procedure can be applied iteratively to deliver q points, computing ∀j ∈[1, q−1]:
+
+               xn+j+1 = argmaxx∈DE EI[Y (xn+j), ..., Y (xn+1)](x)/Y (X) = Y
+                          Z
+          = argmaxx∈D      EI[(Y (xn+1), ..., Y (xn+j−1)) = u](x) f(Y (xn+1),...,Y (xn+j))/Y (X)=Y(u)du
+                                u∈Rjhal-00260579,                                                                                                   (22)
+
+               where f(Y (xn+1),...,Y (xn+j))/Y (X)=Y(.) is the multi-Gaussian density of the joint kriging pre-
+                  dictor at (xn+1, ..., xn+j). Although Eq.  (22) is a sequentialized version of the q-points
+                expected improvement maximization, it doesn’t completely fulﬁll our objectives. There
+                      is still a multi-Gaussian density to integrate, which seems to be a typical curse in such
+               problems dealing with dependent random vectors. We now present two classes of heuristic
+                  strategies meant to circumvent the computational complexity encountered in eq. (22).
+
+              4.2  Constant Liar and Kriging Believer strategies
+
+             Lying to escape intractable calculations
+
+
+
+                                                     12
+
+=== PAGE 14 ===
+           We propose to weaken the conditional knowledge taken into account at each iteration. This
+                 idea inspired two heuristic strategies that we expose and test in the next two subsections:
+                the Kriging Believer and the Constant Liar.
+
+
+                4.2.1  The ”kriging believer” heuristic
+
+             The Kriging Believer strategy replaces the conditional knowledge about the responses at
+                the sites chosen within the last iterations by deterministic values equal to the expectation
+                   of the kriging predictor. Keeping the same notations as previously, the strategy can be
+            summed up as follows:
+
+         xn+1 = argmaxx∈DEI(x), mnOK(xn+1) = E[Y (xn+1)/Y (X) = Y] and ∀j ∈[1, q −1] :
+                                          xn+j+1 = argmaxx∈DEI[Y (xn+j) = mn+j−1OK   (xn+j), ..., Y (xn+1) = mnOK(xn+1)](x)        
+                      mn+jOK (xn+j+1) = E[Y (xn+j+1)/Y (X) = Y, Y (xn+j) = mn+j−1OK   (xn+j),
+                                                                             ..., Y (xn+1) = mnOK(xn+1)]
+2008                                                                                                   (23)
+
+               Algorithm 1: The Kriging Believer algorithm: a ﬁrst approximate solution of the multi-Mar
+4              points problem (x′n+1, x′n+2, ..., x′n+q) = argmaxX′∈Dq[EI(X′)]
+-
+1                     1: function KB(X, Y, q)
+                        2:    for i ←1, q do
+                        3:       xn+i = argmaxx∈DEI(x)
+                        4:      mOK(xn+i) = E[Y (xn+i)/Y (X) = Y]version
+                        5:    X = X S{xn+i}
+                        6:    Y = Y S{mOK(xn+i)}
+                        7:   end for
+                        8: end functionhal-00260579,             This sequential strategy delivers a q-points design and is computationally aﬀordable since
+                      it relies on the analytically known EI, optimized in d dimensions. However, there is a risk
+                   of failure, since believing a kriging surface that overshoots the observed data may lead to a
+                sequence that gets trapped in a non-optimal region for many iterations (see 4.3). We now
+                propose a second strategy that reduces this risk.
+
+
+
+                4.2.2  The ”constant liar” heuristic:
+
+            Now consider a sequential strategy in which the model is actualized at each iteration with
+               a value exogenously ﬁxed by the user, and not necessarily connected with the Kriging
+                  predictor. The strategy referred to as the constant liar consists in lying with the same
+
+
+
+                                                     13
+
+=== PAGE 15 ===
+                 value L for every iteration: maximize the expected improvement (ﬁnd xn+1), actualize the
+              model as if y(xn+1) = L, and so on always with the same L ∈R:
+
+                                  xn+1 = argmaxx∈DEI(x) and ∀j ∈[1, q −1] :
+                                                                                                     (24)
+                             xn+j+1 = argmaxx∈DEI[Y (xn+j) = L, ..., Y (xn+1) = L](x)
+
+
+
+               Algorithm 2: The Constant Liar algorithm: another approximate solution of the multi-
+                 points problem (x′n+1, x′n+2, ..., x′n+q) = argmaxX′∈Dq[EI(X′)]
+                        1: function CL(X, Y, L, q)
+                        2:    for i ←1, q do
+                        3:       xn+i = argmaxx∈DEI(x)
+                        4:    X = X S{xn+i}
+                        5:    Y = Y S{L}
+                        6:   end for
+                        7: end function2008
+Mar           The eﬀect of L on the performance of the resulting optimizer is investigated in the next
+4                section. L should logically be determined on the basis of the values taken by y at the initial
+-
+1               design. Three values, min{Y}, mean{Y}, and max{Y} are considered here. The larger
+version         L is, the more explorative the algorithm will be, and vice versa.          5  Empirical comparisons
+
+              5.1  Application to the Branin-Hoo function
+
+             The four optimization strategies presented in the last section are now compared on the the
+               Branin-Hoo function which is a classical test-case in global optimization ([9],[15],[17]).hal-00260579,                                                                 5
+                           yBH(x1, x2) = (x2 −5.14π2 x21 + πx1 −6)2 + 10(1 −18π)cos(x1) + 10                                                                                                     (25)
+                                              x1 ∈[−5, 10], x2 ∈[0, 15]
+
+             yBH has three global minimizers (−3.14, 12.27), (3.14, 2.27), (9.42, 2.47), and the global
+             minimum is approximately equal to 0.4. The variables are normalized by the transformation
+             x′1 = x1+515  and x′2 = x215. The initial design of experiments is a 3 × 3 complete factorial
+                design X9 (see ﬁg. (5) ), thus Y = yBH(X9). Ordinary Kriging is applied with a stationary,
+                  anisotropic, Gaussian covariance function
+
+                                                                                   1−θ2h22                              ∀h = (h1, h2) ∈R2, C(h1, h2) = σ2e−θ1h2                       (26)
+
+               where the parameters (θ1, θ2) are ﬁxed to their Maximum Likelihood Estimate (5.27, 0.26),
+              and σ2 is estimated within kriging, as an implicit function of (θ1, θ2) (like in [9]). We
+
+
+                                                     14
+
+=== PAGE 16 ===
+                 build a 10-points optimization design with each strategy. We additionally estimated by
+              Monte Carlo simulations (nsim = 104) the probability of improvement and the expected
+               improvement brought by the q ﬁrst points of each strategy (here q ∈{2, 6, 10}). The results
+                 are gathered in Table 1.
+
+
+
+
+
+2008
+Mar              Figure 5:   (Left) contour of the Branin-Hoo function with the initial design X9 (small
+4
+-              black points) and the 6 ﬁrst points given by the heuristic strategy CL[min(fBH(X9))] (large
+1                bullets). (Right) Histogram of 10 000 Monte Carlo simulated values of the improvement
+               brought by the 6-points CL[min(fBH(X9))] strategy. The corresponding estimations of the
+                 6-points PI and EI are given above.version
+                The four strategies (KB and the three variants of CL) gave clearly diﬀerent designs
+              and optimization performances. In the ﬁrst case, Constant Liar (CL) sequences behaved
+                 as if the already visited points generated a repulsion, with a magnitude increasing with
+                L. The tested values L = max(Y) and L = mean(Y) forced the exploration designs to
+                    ﬁll the space by avoiding X9. Both strategies provided space-ﬁlling, exploratory designshal-00260579,             with high probabilities of improvement (10-PI near 100%) and promising q-EI values (see
+                Table 1). In ﬁne, they brought respective actual improvements of 7.86 and 6.25.
+                 Of all the tested strategies, CL[min(Y)] gave here the best results. In 6 iterations, it
+                  visited the three locally optimal zones of yBH.  In 10 iterations, it gave the best actual
+               improvement among the considered strategies, which is furthermore in agreement with the
+                 10-points EI values simulated by Monte-Carlo. It seems in fact that the soft repulsion when
+           L = min(Y) is the right tuning for the optimization of the Branin-Hoo function, with the
+                     initial design X9.
+                    In the second case, the Kriging Believer (KB) has yielded here disappointing results.
+                 All the points (except one) were clustered around the ﬁrst visited point xn+1 (the same
+                 as in CL, by construction). This can be explained by the exaggeratedly low prediction
+                given by Kriging at this very point: the mean predictor overshoots the data (because of
+
+
+                                                     15
+
+=== PAGE 17 ===
+                                          CL[min(Y)]  CL[mean(Y)]  CL[max(Y)]  KB
+                  PI (ﬁrst 2 points)          87.7%        87%         88.9%     65%
+                  EI (ﬁrst 2 points)           114.3          114           113.5       82.9
+                  PI (ﬁrst 6 points)          94.6%        95.5%        92.7%     65.5%
+                  EI (ﬁrst 6 points)           117.4          115.6          115.1       85.2
+                  PI (ﬁrst 10 points)         99.8%        99.9%        99.9%     66.5%
+                 EI (ﬁrst 10 points)           122.6          118.4          117       85.86
+                 Improvement (ﬁrst 6 points)        7.4            6.25            7.86        0
+                Improvement (ﬁrst 10 points)       8.37           6.25            7.86        0
+
+                Table 1: Multipoints PI, EI, and actual improvements for the 2, 6, and 10 ﬁrst iterations
+                   of the heuristic strategies CL[min(Y)], CL[mean(Y)], CL[max(Y)], and Kriging Believer
+                 (here min(Y) = min(yBH(X9))). q −PI and q −EI are evaluated by Monte-Carlo simu-
+                  lations (Eq. (16), nsim = 104).
+2008              the Gaussian covariance), and the expected improvement becomes abusively large in the
+               neighborhood of xn+1. Then xn+2 is then chosen near xn+1, and so on. The algorithm
+Mar               gets temporarily trapped at the ﬁrst visited point. KB behaves in the same way as CL
+4            would do with a constant L below min(Y). As can be seen in Table 1 (last column), the
+-
+1            phenomenon is visible on both the q-PI and q-EI criteria: they remain almost constant
+             when q increases. This illustrates in particular how q-points criteria can help in rejecting
+                unappropriate strategies.version           The results shown in Table 1 highlight a major drawback of the q-points PI criterion. When
+                 q increases, the PI associated with all 3 CL strategies quickly converges to 100%, such that
+                      it is not possible to discriminate between the good and the very good designs. The q-points
+            EI is a more selective measure thanks to taking the magnitude of possible improvements
+                  into account. Nevertheless, the q-EI criterion overevaluates the improvement associated
+               with all designs considered here. This eﬀect (already pointed out in [15]) can be explainedhal-00260579,            by considering both the high value of σ2 estimated from Y and the small diﬀerence between
+                the minimal value reached at X9 (9.5) and the actual minimum of yBH (0.4).
+           We now compare CL[min], CL[max], latin hypercubes (LHS) and uniform random designs
+              (UNIF) in terms of q-EI values, with q ∈[1, 10].For every q ∈[1, 10], we sampled 2000
+                q-elements designs of each type (LHS and UNIF) and compared the empirical Expected
+              Improvement distributions to the Expected Improvement estimates associated with the q
+                 ﬁrst points of both CL strategies. As can be seen on ﬁg. (6), CL[max] (light bullets) and
+               CL[min] (dark squares) oﬀer very good q-EI results compared to random designs, especially
+                   for small values of q. By deﬁnition, the two of them start with the 1-EI global maximizer,
+               which ensures a q-EI at least equal to 83 for all q ≥1. Both associated q-EI series then seem
+                 to converge to threshold values, almost reached for q ≥2 by CL[max] (which dominates
+               CL[min] when q = 2 and q = 3) and for q ≥4 by CL[min] (which dominates CL[max]
+
+
+                                                     16
+
+=== PAGE 18 ===
+2008
+Mar
+4
+
+-
+1
+version              Figure 6: Comparaison of the q-EI associated with the q ﬁrst points (q ∈[1, 10]) given
+              by the constant liar strategies (min and max), 2000 q-points designs taken uniformly at
+             random for every q, and 2000 q-points LHS designs taken at random for every q.
+
+
+                   for all 4 ≤q ≤10). Thr random designs have less promizing q-EI expected values. Their
+                q-EI distributions are quite dispersed, which can be seen for instance by looking at thehal-00260579,
+            10% −90% interpercentiles represented on ﬁg.  (6) by thin full lines (respectively dark
+              and light for UNIF and LHS designs). Note in particular that the q-EI distribution of the
+            LHS designs seem globally better than the one of the uniform designs. Interestingly, the
+                 best designs ever found among the UNIF designs (dark dotted lines) and among the LHS
+                 designs (light dotted lines) almost match with CL[max] when q ∈{2, 3} and CL[min] when
+               4 ≤q ≤10. We haven’t yet observed a design sampled at random that clearly provides
+                 better q-EI values than the heuristic strategies.
+
+              5.2  Kriging-based optimization of gaussian process realizations
+
+             With the intent to produce general results, we chose to study and compare the 3 heuristics
+             KB, CL[min Y], and CL[max Y] presented in 2.3 in applying them to random functions.
+
+
+                                                     17
+
+=== PAGE 19 ===
+2008
+                Figure 7: Two stationary Gaussian Process paths (both centered, with variance 10 and
+                exponential covariance structure with respective correlation lengths 0.2 and 0.7).  ThisMar
+4              family of Gaussian Process is often referred to as Ornstein-Uhlenbeck Process ([4])
+
+-
+1
+
+               Gaussian Process simulation is a handy way to work with such functions.4. We consid-version              ered four experimental conﬁgurations (denoted by k ∈[1, 4]) involving Gaussian Processes
+             Y k(x) and 1000 realizations {yki (x), i ∈[1, 1000]} of them for each conﬁguration. For all
+                conﬁgurations, the outputs varied between −1 and 1 (D = [−1, 1]), and the initial design
+                   of experiments was ﬁxed to the 3-elements set X = {−1, 0, 1} (see ﬁg.  (8)). The other
+                experimental parameters varied accordingly to the values speciﬁed in Table (5.2).hal-00260579,                           k   covariance   correlation length  variance  Nk
+                               1  Exponential          0.3           40      2
+                               2  Exponential         1            40      2
+                               3  Exponential          0.3           40     10
+                               4  Exponential         1            40     10
+
+                       Table 2: Design of experiments for a comparison between the 3 heuristics
+
+                 Formally, each heuristic strategy S (here S ∈{KB, CL[min], CL[max]}) provides a se-
+               quence of points Xk,1(S), ..., Xk,Nk(S). These points are random variables since they closely
+
+                       4simulating mono- or multi-dimensional Gaussian processes on a grid (having m elements) is theorically
+                   (but not always numerically) straightforward, the cost being the inversion of an m × m covariance matrix.
+
+
+                                                     18
+
+=== PAGE 20 ===
+2008
+                Figure 8: 5 iterations of CL[min(Y)] (left) and CL[max(Y)] (right) to one Gaussian Process
+               path (scale 0.7, variance 10, exponential covariance). This example clearly illustrates howMar
+4              the CL strategy priveleges local search whenever L = min(Y), and possesses a more space-
+-                ﬁlling behaviour when L = max(Y).
+1
+
+
+                                             k which is itself random. Here we wish to study the performancesversion            depend on the process Y
+                   of each strategy (given a conﬁguration) by looking at the behavior of the random variable
+
+                     ∆k(S) = min{Y k(X), Y k(Xk,1(S)), ..., Y k(Xk,Nk(S))} −minx∈D[Y k(x)] ≥0     (27)
+
+               which measures how far we are from having perfectly optimized the process Y k(x) afterhal-00260579,             having ran Nk iterates of the strategy S. Hence, the closer the realizations of ∆k(S) are
+                 to 0, the better S fullﬁls its goals as optimizer.
+           We studied the experimental performances of the three algorithms applied to the 1000
+                  realizations ran for every conﬁguration k. We considered the realizations of ∆k(S),
+
+                                                                                                                                               i (x)] ≥0       (28)                                  δik(S) = min{yki (X), yki (xk,1i  (S)), ..., yki (xk,Nki   (S))} −minx∈D[yk
+               where the xk,ji  (S)’s stand for the 1000 realizations of the Xk,j(S)’s. The results are sum-
+               marized in ﬁgures (10) and (11). The histograms oﬀer concentrated representations of the
+                     δ.k’s distributions, i.e. the statistical performances of each strategy in all studied conﬁgura-
+                   tions. Values near 0 (on the extreme left of the histograms) mean succesful optimizations,
+               whereas right tails stand for the cases of failure (best y value observed far beyond the
+
+
+                                                     19
+
+=== PAGE 21 ===
+2008
+Mar
+4
+
+-
+1
+version
+hal-00260579,
+
+
+
+                Figure 9: Comparison of the heuristic strategies CL[min], CL[max], KB applied to 1000
+               Gaussian process realizations with conﬁgurations 4. CL[max] and KB keep their positions
+                   of best performers, respectively at the right and left extremes. Note the particular shape
+                   of the qq-plot between CL[min] and CL[max]. The ﬁrst one is statistically more likely to
+               perform very well, but also more likely to fail dramatically. Conversely to conﬁguration 1
+                  (see appendix D), CL[max] is here a good challenger for a risk averse user.
+
+
+
+
+
+                                                     20
+
+=== PAGE 22 ===
+                 actual minimum). The q-q plots aim at comparing all couples of strategy in plotting the
+                 empirical quantiles (i.e. ranked values of the δik’s) of the one against the empirical quantiles
+                   of the other. Such kind of graphic allows a far more subtile comparison between strategies
+               than only scalar indexes like the mean or the median performance.
+
+             As shown on ﬁg. (11), the Kriging Believer strategy does not behave pathologically anymore
+             when using the exponential covariance: it seems in fact to give optimization results with a
+                very good balance between high performances and risk covering. Even if the three strategies
+                roughly give comparable results within this example, CL[min] and KB appear indeed to
+                provide more often extremely good results (small δ’s) than CL[max], which however has
+                 thiner tails than CL[min]. Note that if the comparaison between strategies is quite stable
+                   for small values of δ, this statement doesn’t hold for high quantiles since the corresponding
+                ﬂuctuations are too large for samples of 1000 process realizations.
+
+          6  Conclusions
+2008
+               Gaussian Process regression is very convenient for metamodel-based optimization. Its prob-
+                    abilistic frame allows to build explicit criteria accounting for the exploration/exploitationMar
+4              trade-oﬀ, like the expected improvement, EI. The q-EI criterion developed here makes it
+-               possible to get an evaluation of the ”optimization potential” given by a set of q experiments.
+1
+                    It can be used to analytically derive EI-optimal singletons and couples. Monte-Carlo sim-
+                 ulations oﬀer the opportunity to evaluate the q-EI associated with any given design of
+                experiment, whatever its size. Four heuristic strategies, the ”Kriging Believer” and threeversion
+               ”Constant Liars” have been proposed and compared that aim at maximizing q-EI while
+                being numerically tractable.  It has been veriﬁed that they provide higher q-EI’s than
+                Latin Hypercubes and random uniform designs of experiments.
+
+             Aknowledgements: This work was conducted within the frame of the DICE (Deep Inside
+              Computer Experiments) Consortium between ARMINES, Renault, EDF, IRSN, ONERA,hal-00260579,
+              and Total S.A. We wish to thank Xavier Bay, Raphael T. Haftka, Ben Smarslok, Yann
+                 Richet, Olivier Roustant, and Victor Picheny for their help and rich comments. Special
+               thanks to the R project people ([6]) for developing and spreading such a useful freeware.
+
+       A  More details on the 2-points Expected Improvement
+
+            A.1  Minimum of two random variables
+
+                  Let us consider two real random variables U and V deﬁned on the same probability space.  In the case
+                 where U and V are independent, the cumulative distribution of the couple (U, V ) is well known:
+
+                                    ∀x, y ∈R, P(U ≤x, V ≤y) = P(U ≤x) × P(V ≤y) = FU(x) × FV (y)
+
+
+
+                                                     21
+
+=== PAGE 23 ===
+                  This is the key to the distribution of m = min(U, V ) since ∀x ∈R, P(m ≤x) = 1 −P(m > x) =
+                  1 −P(U > x, V > x) = 1 −P(U > x) × P(V > x) = 1 −(1 −P(U ≤x)) × (1 −P(V ≤x)) = P(U ≤
+                   x) + P(V ≤x) −P(U ≤x) × P(V ≤x). For instance, in the case where N1, N2 ∼N(µ, σ2) independently,
+                   the distribution of their minimum is given by:
+
+                                                                       h   −µ i   h   −µ i2                                 ∀x ∈R, P(min(N1, N2) ≤x) = 2 Φ(x     ) − Φ(x     )                    (29)
+                                                               σ          σ
+
+                 where Φ is the gaussian cumulative distribution function. Now we consider the case of two dependent
+                random variables U and V . Since the last multiplicativity property doesn’t hold anymore, all we can say
+                          is that ∀x ∈R, P(m ≤x) = P(U ≤x, V ≤x) which is the cumulative distribution function of the
+                random vector (U, V ) evaluated at (x, x). In the case where (U, V ) is a dependent multigaussian vector
+                   (N1, N2) ∼N(µ, Σ), we have the more general expression:
+
+                              ∀x ∈R, P(min(N1, N2) ≤x) = P(N1 ≤x, N2 ≤x) = CDF(µ, Σ)(x, x)             (30)
+
+                 where CDF stands for the bi-gaussian cumulative distribution function.  This is the integral of the bi-
+                   gaussian density function (corresponding to the distribution N(µ, Σ)) over the surface of the southwestern
+                  quadrant delimited by (x, x). This expression is so forth considered as analytically intractable and must be
+                   numerically approximated.
+2008            A.2  Analytical calculation of the 2-points Expected Improvement
+
+               Some classical results of conditional calculus allow us to precise this dependance and ﬁx the notations. LetMar
+                   us ﬁrst give shortened notations for the means, standard deviations, and covariance of the random variables
+4
+-               (YOK(xi) = [Y (xi)/Y (X) = Y], i ∈{1, 2}):
+1
+                               mi = E[Y (xi)/Y] = mOK(xi), σi = pV ar[Y (xi)/Y] = sOK(xi),
+                                                 c1,2 = cov[YOK(x1), YOK(x2)/Y] = C12 = ρ1,2σ1σ2version
+
+                 Well-kwown results from linear regression (for instance) then give us conditional means and variances of
+                  one response knowing the other:
+
+                                                                             c1,2
+                     m2/1 = E[Y (x2)/Y, YOK(x1)] = m2 +                                                                                                                               1,2 = σ22(1 −ρ212)     (31)                                                         (YOK(x1) −m1), σ22/1 = σ22 −c2
+                                                         σ21                            σ21
+                                                                         c1,2
+                                                                                                                           1,2 = σ21(1 −ρ212)        (32)                                                       (YOK(x2) −m2), σ21/2 = σ21 −c2hal-00260579,                   m1/2 = E[Y (x1)/Y, YOK(x2)]m1 +
+                                                      σ22                            σ22
+
+                At this stage we are in position to compute EI(x1, x2). Starting here, we replace the complete notation
+                 YOK(xi) by Yi and forget the conditioning on Y for the sake of clarity.
+
+               Phase 1
+
+                         EI(x1, x2) = E[I(x1, x2)] = E[max(0, min(Y) −min(Y1, Y2))]
+                       = E[(min(Y) −min(Y1, Y2))1min(Y1,Y2)≤min(Y)]
+                       = E[(min(Y) −min(Y1, Y2))1min(Y1,Y2)≤min(Y)(1Y1≤Y2 + 1Y2≤Y1)]
+                       = E[(min(Y) −Y1)1Y1≤min(Y)1Y1≤Y2] + E[(min(Y) −Y2)1Y2≤min(Y)1Y2≤Y1]
+
+
+
+
+
+                                                     22
+
+=== PAGE 24 ===
+                   Since both terms of the last sum are similar (up to a permutation between x1 and x2), we will at ﬁrst
+                       restrict our attention to the ﬁrst one. Using 1Y1≤Y2 = 1 −1Y2≤Y1 5 , we get:
+
+                         E[(min(Y) −Y1)1Y1≤min(Y)1Y1≤Y2] = E[(min(Y) −Y1)1Y1≤min(Y)(1 −1Y2≤Y1)]
+                                      = EI(x1) −E[(min(Y) −Y1)1Y1≤min(Y)1Y2≤Y1]
+                                      = EI(x1) + B(x1, x2)
+
+                 where B(x1, x2) = E[(Y1−min(Y))1Y1≤min(Y)1Y2≤Y1]. Informally, B(x1, x2) is the opposite of the improve-
+                ment brought by Y1 when Y2 ≤Y1 and hence that doesn’t contribute to the 2-step expected improvement.
+               Our aim in the next phases will be to give an explicit expression for B(x1, x2).
+
+               Phase 2
+
+                                  B(x1, x2) = E[Y11Y1≤min(Y)1Y2≤Y1] −min(Y)E[1Y1≤min(Y)1Y2≤Y1]
+
+                At this point, it is worth noticing that Y1 = m1 + σ1N1 with N1 ∼N(0, 1). Substituing this decomposition
+                     in the last expression of B(x1, x2) leads to:
+
+                              B(x1, x2) = σ1E[N11Y1≤min(Y)1Y2≤Y1] + (m1 −min(Y))E[1Y1≤min(Y)1Y2≤Y1]
+2008             The two terms of this sum require some attention. We compute both of them in detail respectively in phase
+                  3 and phase 4.
+Mar
+               Phase 3
+4
+
+-
+1               Using a classical property of conditional calculus 6, we have that:
+
+                                       E[N11Y1≤min(Y)1Y2≤Y1] = E[N11Y1≤min(Y)E[1Y2≤Y1/Y1]]
+                  Using the fact that Y2/Y1 ∼N(m2/1(Y1), s22/1(Y1)), we obtain the following:version
+                                              −m2/1      Y1 −m2 − c1,2σ21 (Y1 −m1)                                      E[1Y2≤Y1/Y1] = Φ(Y1         ) = Φ(                            )
+                                                                    s2/1               σ2 p1 −ρ212
+
+                Back to the main term and using again the normal decomposition of Y1, we get:
+
+                                          −m2 + (σ1 −ρ12σ2)N1                                              Φ(m1                                                                                                                              )] = E[N11N1≤γ1Φ(α1N1 + β1)]                  E[N11Y1≤min(Y)1Y2≤Y1] = [N11N1≤min(Y)−m1σ1                                                                     σ2 p1 −ρ212hal-00260579,
+
+                                      min(Y) −m1      m1 −m2            σ1 −ρ12σ2
+                                 where γ1 =                        , β1 =           and α1 =
+                                                   σ1            σ2 p1 −ρ212          σ2 p1 −ρ212
+
+                      Finally, E[N11N1≤γ1Φ(α1N1 + β1)] can be computed applying an integration by parts:
+                          Z γ1                                        Z γ1
+                               uφ(u)Φ(α1u + β1)du = [−φ(u)Φ(α1u + β1)]γ−∞+     α1φ(u)φ(α1u + β1)du
+                     −∞                                −∞
+                                                                                             −u2−(α1u+β1)2                                                                        α1 Z γ1
+                                                                                        e                                                                                                                        2     du                                 = −φ(γ1)Φ(α1γ1 + β1) +
+                                                                     2π −∞
+
+                     5This expression should be rigorously noted 1 −1Y2<Y1. Since we work here with (continous) gaussian
+                random variables, it suﬃcies however that their correlation is diﬀerent from 1 for the expression to be exact
+                   ({Y1 = Y2}) is then neglectable). We implicitely do this assumption here and in the following.
+                     6For all function φ in L2(Ω), E[Xφ(Y )] = E[E[X/Y ]φ(Y )]
+
+
+                                                     23
+
+=== PAGE 25 ===
+                                                      «2                                                               α1β1                                                                              β21                                                                                                                              , the last integral reduces to:                   Since u2 + (α1u + β1)2 = „p(1 + α21)u + √                                         + 1+α2                                                                                              1                                                            1+α21
+
+
+                                                                                    2                                                        1                                         „r                                                      «                                                  √                                                                                          β21                                      −                                 √α1β1                                                                                                                −v2                                                        A                                          0@√(1+α21)u+                                                            2πφ              s                                                                                1+α2                                                                                                 (1+α21)γ1+ √α1β1             √                                                                                                                                           2                                                                1+α21                                                                                                           1                                                                          Z                                β21 ! Z γ1                                                                        2                                                                                                           1+α21 e√                    2πφ                                              e                                                          du =                                                                                                        dv
+                               1 + α21  −∞              p(1 + α21)   −∞               2π
+
+             We conclude in using the deﬁnition of the cumulative distribution function:
+
+                                        „r  β21 «
+                                                                  !                                                           α1φ    1+α21   q             α1β1
+                      E[N11Y1≤min(Y)1Y2≤Y1] = −φ(γ1)Φ(α1γ1 + β1) +          Φ    (1 + α21)γ1 +
+                                  p(1 + α21)          p1 + α21
+
+               Phase 4
+
+             We then ﬁnally compute the term:
+
+                                               E[1Y1≤min(Y)1Y2≤Y1] = E[1X≤min(Y)1Z≤0]
+
+                 where (X, Z) = (Y1, Y2−Y1) is following a two-dimensional normal distribution of mean M = (m1, m2−m1),
+                           „    σ21           c1,2 −σ21   «2008              and variance matrix Γ =                                                    . The ﬁnal results rely on the fact that:                                                          c1,2 −σ21  σ22 + σ21 −2c1,2
+Mar                                         E[1X≤min(Y)1Z≤0] = CDF(M, Γ)(min(Y), 0)
+4
+-               where CDF stands for the bi-gaussian cumulative distribution function.
+1
+                 Proposition:
+                                        EI(x1, x2) = EI(x1) + EI(x2) + B(x1, x2) + B(x2, x1)                     (33)
+version                                 with B(x1, x2) = (mOK(x1) −min(Y))δ(x1, x2) + σOK(x1)ϵ(x1, x2)
+
+                                             |β1|                                             γ + 1+α2α1β11                           „ min(Y) −m1 «                     ϵ(x1, x2) = α1φ(          )Φ(             ) −φ(γ)Φ(α1γ + β1), δ(x1, x2) = CDF(Γ)
+                                                                         2                                  m1 −m2                p(1 + α21)    (1 + α21)−1
+
+       B  Generalities about the q-points expected improvementhal-00260579,
+            B.1  An alternative deﬁnition
+
+                   After the deﬁnition of the bivariate expected improvement, it seems natural to deﬁne the multivariate
+                   expected improvement as:
+
+                                   EI(x1, ..., xq) = E[max(min(Y) −min{YOK(x1), ..., YOK(xq)}, 0)]
+
+                   Shortening again the notations, we have the equivalent deﬁnition:
+
+                                                                       q
+                                     EI(x1, ..., xq) = X E[(min(Y) −Yi)1Yi≤min(Y)(Πj̸=i1Yi≤Yj)]                  (34)
+                                                            i=1
+                   Proof of 34:    like in phase 1, we use the property 1 = Pqi=1(Πj̸=i1Yi≤Yj) which only means that the
+                    smallest Yi is among the Yis!
+
+
+
+
+                                                     24
+
+=== PAGE 26 ===
+            B.2  First bounds on q-EI
+
+                                                                                            q
+                                                    EI(x1, ..., xq) ≤ X EI(xi)                                   (35)
+
+                                                                              i=1
+                   Proof of 35:  ∀i ∈[1, q], (Πj̸=i1Yi≤Yj) ≤1 and hence (min(Y) −Yi)1Yi≤min(Y)(Πj̸=i1Yi≤Yj) ≤(min(Y) −
+                   Yi)1Yi≤min(Y). The property follows from 34.
+
+                                        EI(x1, ..., xq) ≥max EI({xi, i ∈J}) ≥max EI(xi)                      (36)
+                                                                          J⊊[1,q]                  1≤i≤q
+                   Proof of 36:   Be J ⊊[1, n].  Both statements directly come from the inequality:  min(Yi, i ∈J) ≥
+                  min(Yi, i ∈[1, n]).
+
+                                       ∀σ ∈Σn, EI(xσ(1), ..., xσ(q)) = EI(x1, ..., xn)                          (37)
+
+                   Proof of 37:  This follows the invariance of min by permutation.
+
+       C  Joint predictions using Simple and Ordinary Kriging
+
+                 Here we give some details about the calculation of the joint distribution obtained when simultaneously
+                    predicting at diﬀerent points in the cases of Simple and Ordinary Kriging (SK and OK in the following).2008
+                  Let us ﬁrst recall some basics about Kriging and Gaussian Processes.
+Mar
+4          C.1  Gaussian Processes for Machine Learning
+
+-
+            A real (L2) random process (Y (x))x∈D  is deﬁned as a Gaussian Process (GP) whenever all its ﬁnite-1
+                   dimensional distributions are Gaussian. Consequently, for all n ∈N and for all set X = {x1, ..., xn} of n
+                    points of D, there exists a vector mX ∈Rn and a symmetric positive semi-deﬁnite matrix ΣX ∈Mn(R) such
+                   that (Y (x1), ..., Y (xn)) is a Gaussian Vector, following a multigaussian probability distribution N(mX, ΣX).version             More speciﬁcally, for all i ∈[1, n], Y (xi) ∼N(E[Y (xi)], V ar[Y (xi)]) where E[Y (xi)] is the ith coordi-
+                   nate of mX and V ar[Y (xi)] is the ith diagonal term of ΣX.  Furthermore, all couples (Y (xi), Y (xj))
+                             i, j ∈[1, n], i ̸= j are multigaussian with a covariance Cov[Y (xi), Y (xj)] equal to the non-diagonal term of
+             ΣX indexed by i and j.
+
+            A Random Process Y is said to be ﬁrst order stationary if its mean is a constant, i.e. if ∀x ∈D, E[Y (x)] = µ
+                 where µ ∈R.  Y  is said to be second order stationary  if there exists a positive semideﬁnite function
+                     c : D −D −→R such that for all pairs (x, x′) ∈D2, Cov[Y (x), Y (x′)] = c(x −x′). We then have thehal-00260579,
+                     following expression for the covariance matrix of the observations at X:
+
+                                       0     σ2       c(x1 −x2)    ...  c(x1 −xn) 1
+                                                                               c(x2 −x1)      σ2           ...  c(x2 −xn)
+             ΣX = (Cov[Y (xi), Y (xj)])i,j∈[1,n] = (c(xi −xj))i,j∈[1,n] = BB         ...                  ...           ...           ...   CC
+                                       @                      A
+                                                                          c(xn −x1)  c(xn −x2)    ...      σ2
+                                                                                                                         (38)
+                 where σ2 := c(0).  If Y  is ﬁrst and second order stationary, it is said weakly stationary. A major feature
+                      of Gaussian Processes is that their weak stationarity is equivalent to strong stationarity:  if Y  is a weakly
+                    stationary GP, the law of probability of the random variable Y (x) doesn’t depend on x, and the joint
+                     distribution of (Y (x1), ..., Y (xn)) is the same as the distribution of (Y (x1 + h), ..., Y (xn + h) whatever the
+                      set of points {x1, ..., xn} ∈Dn and the vector h ∈Rn such that {x1 + h, ..., xn + h} ∈Dn. To sum up, a
+                    stationary GP is entirely deﬁned by its mean µ and its covariance function c(.). The classical framework
+                      of Kriging for Computer Experiments is to make predictions of a costly simulator y at a new set of sites
+               Xnew = {xn+1, ..., xn+q} (most of the time, q = 1), on the basis of the collected observations at the initial
+
+
+                                                     25
+
+=== PAGE 27 ===
+                    design X = {x1, ..., xn}, and under the assumption that y is one realization of a stationary GP Y with
+                known covariance function (in theory) Simple Kriging (SK) assumes a known mean, µ ∈R. In Ordinary
+                   Kriging (OK), µ is estimated.
+
+            C.2  Conditioning Gaussian Vectors
+
+                  Let us consider a centered Gaussian vector V = (V1, V2) with covariance matrix
+                                                             T  „  ΣV1   ΣTcross «                                        ΣV = E[V V   ] =                                                   (39)
+                                                                          Σcross   ΣV2
+
+               Key properties of Gaussian vectors include that the orthogonal projection of a Gaussian vector is still a
+                  Gaussian vector, and that the orthogonality of two subvectors V1, V2 of a Gaussian vector V  (i.e. Σcross =
+                 E[V2V 1T ] = 0) is equivalent to their independance. We now express the conditional expectation E[V1/V2].
+                   E[V1/V2] is by deﬁnition such that V1 −E[V1/V2] is independent of V2. E[V1/V2] is thus fully characterized
+                    as orthogonal projection on the vector space spanned by V2, solving the equation:
+                                                       E[(V1/ −E[V1/V2])V 2T ] = 0                                   (40)
+                 Assuming linearity of E[V1/V2] in V2, i.e. E[V1/V2] = AV2 (A ∈Mn(R)), a straightforward development of
+                     (eq.40) gives the matrix equation ΣTcross = AΣV2, and hence ΣTcrossΣ−1V2 V2 is a suitable solution provided
+                 ΣV2 is full ranked7. We conclude that2008
+                                                         E[V1/V2] = ΣTcrossΣ−1V2 V2                                    (41)
+Mar              by uniqueness of the orthogonal projection in a Hilbert space.  Using the independence between (V1 −
+4                E[V1/V2]) and V2, we calculate the conditional covariance matrix ΣV1/V2:
+-
+1                                          ΣV1/V2 = E[(V1 −E[V1/V2])(V1 −E[V1/V2])T /V2]
+                                = E[(V1 −AV2)(V1 −AV2)T ]
+                                                                                                                         (42)
+                                = ΣV1 −AΣcross −ΣTcrossAT + AΣV2ATversion
+                                = ΣV1 −ΣTcrossΣ−1V2 Σcross
+
+              Now consider the case of a non-centered random vector V = (V1, V2) with mean m = (m1, m2). The
+                    conditional distribution V1/V2 can be obtained by coming back to the centered random vector V −m. We
+                  then ﬁnd that E[V1 −m1/V2 −m2] = ΣTcrossΣ−1V2 (V2 −m2) and hence E[V1/V2] = m1 + ΣTcrossΣ−1V2 (V2 −m2).
+
+            C.3  Simple Kriging Equationshal-00260579,
+                  Let us come back to our metamodeling problem and assume that y is one realization of a Gaussian Process
+               Y , deﬁned as follows:
+
+                                         Y (x) = µ + ε(x)
+                                                                                                                         (43)
+                                           ε(x) centered stationary GP with covariance function c(.)
+
+                 where µ ∈R is a known scalar. Now say that Y has already been observed at n locations X = {x1, ..., xn}
+                  (Y (X = Y)) and that we wish to predict Y a q new locations Xnew = {xn+1, ..., xn+q}.
+                   Since (Y (x1), ..., Y (xn), Y (xn+1), ..., Y (xn+q)) is a Gaussian Vector with mean µ1n+q and covariance matrix
+
+                               0      σ2         c(x1 −x2)      ...  c(x1 −xn+q) 1
+                       „  Σ   ΣTcross «       c(x2 −x1)        σ2            ...  c(x2 −xn+q)                               Σtot =            = B                         C      (44)
+                                         Σcross  Σnew   B           ...                     ...             ...             ...   C                               @                         A
+                                                           c(xn+q −x1)  c(xn+q −x2)    ...       σ2
+
+                           7If ΣV2 is not invertible, the equation holds in replacing Σ−1V2 by the pseudo-inverse Σ†V2.
+
+
+                                                     26
+
+=== PAGE 28 ===
+             We can directly apply eq. (41) and eq. (42) to derive the Simple Kriging Equations:
+
+                                               [Y (Xnew)/Y (X) = Y] ∼N(mSK(Xnew), ΣSK(Xnew))                     (45)
+                  with mSK(Xnew) = E[Y (Xnew)/Y (X) = Y] = µ1q + ΣTcrossΣ−1(Y −µ1q) and ΣSK(Xnew) = Σnew −
+               ΣTcrossΣ−1Σcross. When q = 1, Σcross = c(xn+1) = Cov[Y (xn+1), Y (X)] and the covariance matrix reduces
+                    to s2SK(x) = σ2 −c(xn+1)T Σ−1c(xn+1), which is called the Kriging Variance.
+              When µ is constant but not known in advance, it is not mathematically correct to sequentially estimate µ
+                 and plug in the estimate in the Simple Kriging equations. Ordinary Kriging addresses this issue.
+
+            C.4  Ordinary Kriging Equations
+
+                Compared to Simple Kriging, Ordinary Kriging (OK) is used when the mean of the underlying random
+                    process is constant and unknown. We give here a derivation of OK in a Bayesian framework, assuming that
+               µ has an improper uniform prior distribution µ ∼U(R). y is thus seen as a realization of a random process
+               Y , deﬁned as the sum of µ and a centered GP 8:
+                     8                Y (x) = µ + ε(x)
+                     <                                           ε(x) centered stationary GP with covariance function c(.)                   (46)
+                     :                µ ∼U(R) (prior)
+                 Note that conditioning with respect to µ actually provides SK equations. Letting µ vary, we aim to ﬁnd the
+                  law of [Y (Xnew)/Y (X) = Y]. Starting with [Y (X) = Y/µ] ∼N(µ1n, Σ), we get µ’s posterior distribution:2008
+
+                                                                                                                                   ,                                                                                                    (posterior)               (47)                                                         ` ˆµ, σ2µ ´ = NMar                               [µ/Y (X) = Y] ∼N         „1T Σ−1Y     1   «                                                             1T Σ−11                                                                                                        1Tq Σ−11q
+4
+-           We can re-write the SK equations [Y (Xnew)/Y (X) = Y, µ] ∼N(mSK(Xnew), ΣSK(Xnew)). Now it is very
+1                  useful to notice that the conditional random vector [(Y (Xnew), µ)/Y (X) = Y] is Gaussian 9.  It follows
+                   that [Y (Xnew)/Y (X) = Y] is Gaussian, and its mean and covariance matrix can ﬁnally be calculated with
+                   the help of classical conditional calculus results. Hence using mOK(Xnew) = E[Y (Xnew)/Y (X) = Y] =
+                Eµ [E[Y (Xnew)/Y (X) = Y, µ]], we ﬁnd that mOK(Xnew) = ˆµ+ΣTcrossΣ−1(Y−ˆµ1n). Similarly, ΣOK(Xnew)version               can be obtained using that Cov[A, B] = Cov[E[A/C], E[B/C]] + E[Cov[A, B/C]] for all random variables
+                  A,B, C such that all terms exist. We get for all couples of points (xn+i, xn+j) (i, j ∈[1, q]):
+                  Cov[Y (xn+i), Y (xn+j)/Y (X) = Y]
+             =E h Cov[Y (xn+i), Y (xn+j)/Y (X) = Y, µ]i + Cov h E[Y (xn+i)/Y (X) = Y, µ], E[Y (xn+j)/, Y (X) = Y, µ]i
+
+                                                                                                                         (48)
+
+               The left term Cov[Y (xn+i), Y (xn+j)/, Y (X) = Y, µ] is the conditional covariance under the Simple Kriginghal-00260579,
+                  Model. The right term is the covariance between µ+c(xn+i)T Σ−1(Y−µ1q) and µ+c(xn+j)T Σ−1(Y−µ1q)
+                    conditionally to the observations Y (X) = Y. Using eq. (47), we ﬁnally obtain:
+                      Cov[Y (xn+i), Y (xn+j)/Y (X) = Y]
+               =E h Cov[Y (xn+i), Y (xn+j)/Y (X) = Y, µ]i
+
+                   +Cov[E[Y (xn+i)/Y (X) = Y, µ], E[Y (xn+j)/, Y (X) = Y, µ]]
+                  =CovSK[Y (xn+i), Y (xn+j)/Y (X) = Y]                                                         (49)
+                     +Cov[c(xn+i)T Σ−1(Y) + µ(1 + c(xn+i)T Σ−11q), c(xn+j)T Σ−1(Y) + µ(1 + c(xn+j)T Σ−11q)]
+                                                                   (1 + c(xn+i)T Σ−11q)(1 + c(xn+j)T Σ−11q)                     =c(xn+i −xn+j) −c(xn+i)T Σ−1c(xn+j) +
+                                                                                                         1Tq Σ−11q
+
+                   8The resulting random process Y  is not Gaussian
+                     9which can be proved by considering its Fourier transform
+
+
+                                                     27
+
+=== PAGE 29 ===
+              And the Ordinary Kriging Variance now appears as a particular case. For all x ∈D, we have indeed:
+
+                                                                                            (1 −1TnΣ−1c(x))2                                    s2OK(x) = V ar[Y (x)/Y (X) = Y] = σ2 −c(x)T Σ−1c(x) +                             (50)
+                                                                                   1TnΣ−11n
+
+       D  More graphics to compare the KB and CL strategies
+
+
+
+
+
+2008
+Mar
+4
+
+-
+1
+version                Figure 10: Comparison of the heuristic strategies CL[min], CL[max], KB applied to 1000
+               Gaussian process realizations with conﬁgurations 1 (left) and 3 (right).
+
+
+                  This ﬁgure focuses on the δik’s associated with 2 iterations of the three strategies applied to Gaussian
+                    processes with exponential covariance and respective scales 0.3 and 1 (see 5.2). In the ﬁrst case (k = 1), the
+           KB and CL[min] show very similar results. CL[max] has a slightly diﬀerent right tail, and both ﬁrst andhal-00260579,
+                    third qq-plots illustrate how it is dominated in terms of extreme risk. This eﬀect doesn’t hold when the
+                      scale is 1 (right side of ﬁg.(10)). All the strategies then behave almost equally. Note that the performances
+                    are uniformly better than with the previous conﬁguration. This is because the realizations are more regular,
+                 and are as such easier to optimize starting with only 3 points.
+             We now look at (11), where 10 iterations are considered with the same sets of covariance parameters as
+                    previously (see 5.2). This time, clearer dissimilarities appear between the strategies. In conﬁguration 2
+                      (scale 0.3), CL[max] shows better right-tail performances than both other strategies, which almost match.
+                 Note the dominance of KB in terms of extreme performance (near 0).  These eﬀect are ampliﬁed in
+                   conﬁguration 4 where CL[max] and KB keep their positions of best performers, respectively at the right
+                 and left extremes. Note the particular shape of the qq-plot between CL[min] and CL[max]. The ﬁrst one
+                          is statistically more likely to perform very well, but also more likely to fail dramatically. Conversely to
+                   conﬁguration 1, CL[max] is here a good challenger for a risk averse user.
+
+
+
+
+
+                                                     28
+
+=== PAGE 30 ===
+2008
+                Figure 11: Comparison of the heuristic strategies CL[min], CL[max], KB applied to 1000
+               Gaussian process realizations with conﬁgurations 2 (left) and 4 (right).Mar
+4
+
+-
+1
+           References
+
+                       [1] Journel A. Fundamentals of geostatistics in ﬁve lessons. Technical report, Stanfordversion
+                    Center for Reservoir Forecasting, 1988.
+
+                       [2] Ripley B.D. Stochastic Simulation. John Wiley and Sons, New York, 1987.
+
+                       [3] Baker C.A., Watson L. T., Grossman B., Mason W. H., and Haftka R. T.  Parallel
+                      global aircraft conﬁguration design space exploration.  Practical parallel computing,hal-00260579,                  pages 79–96, 2001.
+
+                       [4] Rasmussen C.E. and Williams K.I. Gaussian Processes for Machine Learning. M.I.T.
+                      Press, 2006.
+
+                       [5] Geman D. and Jedynak B. An active testing model for tracking roads in satellite
+                     images.  Technical report, Institut National de Recherches en Informatique et Au-
+                   tomatique (INRIA), December 1995.
+
+                       [6] R development Core Team. R: A language and environment for statistical computing,
+                     2006.
+
+                       [7] Jones D.R. A taxonomy of global optimization methods based on response surfaces.
+                    Journal of Global Optimization, (21):345–383, 2001.
+
+
+                                                     29
+
+=== PAGE 31 ===
+                       [8] Jones D.R., Pertunen C.D., and Stuckman B.E.  Lipshitzian optimization without
+                     the lipshitz constant. Journal of Optimization Theory and Application, (79), October
+                     1993.
+
+                       [9] Jones D.R., Schonlau M., and Welch W.J. Eﬃcient global optimization of expensive
+                    black-box functions. Journal of Global Optimization, 13:455–492, 1998.
+
+                   [10] Sarah Goria. Evaluation d’un projet minier: approche bay´esienne et options r´eelles.
+              PhD thesis, Ecole des Mines de Paris, 2004.
+
+                   [11] D. Huang, T.T. Allen, W. Notz, and N. Zheng. Global optimization of stochastic black-
+                  box systems via sequential kriging meta-models. Journal of Global Optimization, to
+                     appear.
+
+                   [12] Villemonteix J., Vazquez E., and Walter E. An informational approach to the global
+                     optimization of expensive-to-evaluate functions. Elsevier science direct, 2006.
+
+                   [13] Koehler J.R. and Owen A.B. Computer experiments. Technical report, Department2008
+                        of Statistics, Stanford University, 1996.
+Mar                   [14] Joshua Knowles. Parego: A hybrid algorithm with on-line landscape approximation for
+4
+-                  expensive multiobjective optimization problems. IEEE transactions on evolutionnary
+1                  computation, 2005.
+
+                   [15] Schonlau M. Computer Experiments and Global Optimization. PhD thesis, Universityversion                     of Waterloo, 1997.
+
+                   [16] Cressie N.A.C. Statistics for spatial data. Wiley series in probability and mathematical
+                         statistics, 1993.
+
+                   [17] Queipo N.V., Verde A., Pintos S., and Haftka R.T. Assessing the value of another cycle
+                       in surrogate-based optimization. In 11th Multidisciplinary Analysis and Optimizationhal-00260579,                     Conference. AIAA, 2006.
+
+                   [18] Santner T.J., Williams B.J., and Notz W.J. The Design and Analysis of Computer
+                    Experiments. Springer, 2003.
+
+
+
+
+
+                                                     30
+
+
+
+
+
+                  ViewView publicationpublication statsstats

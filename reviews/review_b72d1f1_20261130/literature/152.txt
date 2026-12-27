@@ -1,0 +1,1322 @@
+
+=== PAGE 1 ===
+                                             TRANSPORTATION SCIENCE
+                                                                                                                             Articles in Advance, pp. 1–26
+https://pubsonline.informs.org/journal/trsc                                                ISSN 0041-1655 (print), ISSN 1526-5447 (online)
+
+
+A Sampling Strategy for High-Dimensional, Simulation-Based
+Transportation Optimization Problems
+
+Timothy Tay,a Carolina Osoriob,*
+
+aInstitute for Infocomm Research (I2R), Agency for Science, Technology and Research (A*STAR), Singapore 138632; bDepartment of Decision
+Sciences, HEC Montr´eal, Montreal, Quebec H3T 2A7, Canada
+*Corresponding author
+Contact: timothy_tay@i2r.a-star.edu.sg,   https://orcid.org/0000-0001-7971-9226 (TT); carolina.osorio@hec.ca,
+   https://orcid.org/0000-0003-0979-6052 (CO)
+
+Received: March 31, 2023                 Abstract. When tackling high-dimensional, continuous simulation-based optimization
+Revised: December 14, 2023              (SO) problems,  it is important to balance exploration and exploitation. Most past SO
+Accepted: February 2, 2024                research focuses on the enhancement of exploitation techniques. The exploration technique
+Published Online in Articles in Advance:      of an SO algorithm is often defined as a general-purpose sampling distribution, such as the
+June 10, 2024                       uniform distribution, which is inefficient at searching high-dimensional spaces. This work
+                                              is motivated by the formulation of exploration techniques that are suitable for large-scale
+https://doi.org/10.1287/trsc.2023.0110         transportation network problems and high-dimensional optimization problems. We for­
+                                mulate a sampling mechanism that combines inverse cumulative distribution function
+Copyright: © 2024 INFORMS
+                                sampling with problem-specific structural information of the underlying transportation
+                                 problem. The proposed sampling distribution assigns greater sampling probability to
+                                    points with better expected performance as defined by an analytical network model. Vali­
+                                   dation experiments on a toy network illustrate that the proposed sampling distribution has
+                                 important commonalities with the underlying and typically unknown true sampling distri­
+                                  bution of the simulator. We study a high-dimensional traffic signal control case study of
+                            Midtown Manhattan in New York City. The results show that the use of the proposed sam­
+                                    pling mechanism as part of an SO framework can help to efficiently identify solutions with
+                             good performance. Using the analytical information for exploration, regardless of whether
+                                                      it is used for exploitation, outperforms benchmarks that do not use it, including standard
+                                  Bayesian optimization. Using the analytical information for exploration only yields solu­
+                                      tions with similar performance than when the information is used for exploitation only,
+                                 reducing the total compute times by 65%. This paper sheds light on the importance of
+                                 developing suitable exploration techniques to enhance both the scalability and the com­
+                                 pute efficiency of general-purpose SO algorithms.
+
+                                             Funding: T. Tay thanks the Agency for Science, Technology and Research (A*STAR) Singapore for fund­
+                                         ing his work.
+                                             Supplemental Material: The online appendix is available at https://doi.org/10.1287/trsc.2023.0110.
+
+Keywords:  continuous simulation-based optimization • sampling distribution • exploration • traffic signal control
+
+1. Introduction                                      public and private stakeholders in developing detailed,
+Simulation-based urban traffic and mobility models have    high-resolution mobility models. Moreover, with the
+been extensively used by stakeholders to evaluate the    increase in connectivity and real-time responsiveness of
+performance of traffic management strategies (e.g., sig­    our mobility systems comes an increase in the spatial
+nal control, congestion pricing) as well as to evaluate new   and temporal dependency of network or link perfor­
+algorithms (e.g., dispatch algorithms in ride-sharing)    mance. This calls for an increase in the spatial coverage
+before releasing it to production (Greenhall 2016). The    of the network to be studied. The simultaneous increase
+highest resolution models are microscopic simulators    in both the model resolution and its spatial coverage
+that embed detailed disaggregate traveler behavior    brings numerous methodological challenges.
+models of, for instance, departure time choice, mode      In this work, we focus on the use of stochastic, micro­
+choice, route choice, and response to real-time traffic    scopic, simulation-based models for continuous transpor­
+information. Moreover, stochastic models can account    tation optimization problems. We consider simulation-
+for uncertainty in demand and supply. A review of traf­    based optimization (SO) algorithms, which have been
+fic simulation models is given in Barcel´o (2010).           used to tackle a variety of transportation problems, such
+  As the resolution, quantity, and availability of urban    as network design (Li et al. 2022), traffic signal optimiza­
+mobility data increases, so does the interest of both    tion (Li et al. 2010; Osorio and Bierlaire 2013; Osorio and
+
+
+                                                             1
+
+=== PAGE 2 ===
+                                                  Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+2                                                                                            Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS
+
+
+Chong 2015; Osorio and Nanduri 2015a, b; Chong and   and Koutsopoulos 2008; Lu et al. 2015; Tympakianaki,
+Osorio 2018), toll optimization (Osorio and Atasoy 2021),    Koutsopoulos, and Jenelius 2015, 2018). These algo­
+and model calibration (Lu et al. 2015; Tympakianaki,    rithms are designed such as to achieve asymptotic per­
+Koutsopoulos, and Jenelius 2015; Zhang, Osorio, and   formance properties (e.g., convergence guarantees and
+Fl¨otter¨od 2017; Patwary, Huang, and Lo 2021; Dantsuji    rates) for a broad class of optimization problems. They
+et al. 2022).                                              are not limited or specific to transportation problems.
+  The main challenges in urban mobility SO are two­   To achieve this, they treat the simulator as a black box
+fold. The first challenge is the computational cost of eval­   and exploit little to no problem structure information.
+uating the simulator. Computational cost increases with     However, this generality comes with a lack of com­
+both the model resolution and the spatial network cover­    putational efficiency. Hence, these algorithms are not
+age. Hence, the new generation of mobility models is    designed to be used within tight computational bud­
+increasingly costly to evaluate. Furthermore, because we     gets. Despite this, they remain the norm for tackling
+are considering stochastic models, multiple simulation    high-dimensional continuous transportation SO pro­
+replications are required to obtain accurate objective   blems with costly-to-evaluate simulators. Recent work
+function estimates, leading to higher computation costs.    proposes enhancements to GA and SPSA methods,
+Given the high compute cost of large-scale traffic simula­    such as to improve their small sample performance (Lu
+tors, it is important to design algorithms that are com­     et al. 2015; Tympakianaki, Koutsopoulos, and Jenelius
+pute efficient, meaning that they can identify solutions    2015; Jin, Ma, and Kosonen 2017).
+with good performance with a tight computational bud­     To design computationally efficient SO algorithms,
+get (i.e., with few simulation observations). Such algo­   metamodel SO approaches have been proposed (Osorio
+rithms are also known as sample-efficient algorithms.   and Bierlaire 2013). The main idea behind this line of
+The second  challenge  involves  dealing with  high-   work is to tackle the SO problem by solving a sequence
+dimensional optimization problems. For instance, traffic    of analytical optimization problems. More specifically,
+signal control problems can have dimensions in the hun­    at every iteration of the SO algorithm, the SO objective
+dreds (Osorio and Chong 2015), and origin–destination    function is replaced with an analytical metamodel or
+(OD) calibration problems can have dimensions in the    surrogate model, and then, an analytical optimization
+thousands or tens of thousands (Lu et al. 2015; Zhang,   problem is solved. Computational efficiency is achieved
+Osorio, and Fl¨otter¨od 2017).                         by  formulating  physics-informed metamodels  that
+  This paper focuses on these two challenges with the   embed problem-specific structural information. More
+goal of contributing to the design of SO algorithms that     specifically, efficient analytical network models are for­
+are both computationally efficient and suitable for high-   mulated and used to formulate the metamodel. Meta­
+dimensional SO problems. In this work, the focus is on   model approaches are proposed for various classes of
+continuous SO problems, in which a computationally    continuous SO problems (Osorio and Bierlaire 2013;
+expensive traffic simulation model is used to evaluate    Osorio and Chong 2015; Osorio and Nanduri 2015a, b;
+the objective function. We consider a context with fewer   Chong and Osorio 2018; Patwary, Huang, and Lo 2021;
+objective function evaluations than problem dimensions    Dantsuji et al. 2022) and more recently for discrete SO
+(i.e., a tight computational budget). When tackling an    problems (Li et al. 2022; Snoeck and Winkenbach 2022;
+SO problem with a tight computational budget,  it is   Zhou, Fields, and Osorio 2023).
+important to balance exploitation and exploration. In the     However, when  considering  tight  computational
+context of optimization, exploitation refers to searching    budgets along with exploitation-focused methods, the
+in regions with good estimated performance, and explo­   metamodels used across iterations remain similar, and
+ration refers to searching in regions with few simulated    hence, the sequence of analytical optimization problems
+points (Sun, Hong, and Hu 2014).                         solved tend to yield nearby and similar solutions. In a
+  The computational inefficiency of large-scale, high-     tight compute-budget context, evaluating mostly nearby
+resolution mobility simulators has limited their use for    solutions is an inefficient use of the budget. Hence, there
+optimization. The most common use of these simula­     is a need to design efficient exploration techniques. This
+tors remains for what-if analysis (i.e., evaluation of a    paper explores the added value of using physics-
+set of predetermined solutions) (Ben-Akiva et al. 2003).    informed surrogate models to design exploration techni­
+Among the optimization techniques proposed, the    ques for general-purpose SO algorithms.
+most common approach is the use of general-purpose     As sample efficient techniques that trade off exploi­
+SO algorithms, among which the most popular are    tation and exploration, Bayesian optimization (BO)
+genetic algorithms (GA) (Yun and Park 2006; Teklu,   methods are increasingly being used to tackle transpor­
+Sumalee, and Watling 2007; Stevanovic et al. 2008;    tation SO problems (Schultz and Sokolov 2018; Sha,
+Paz et al. 2015; Sebastiani, Luders, and Fonseca 2016;   Ozbay, and Ding 2020; Tay and Osorio 2022, Yin, Liu,
+Jin, Ma, and Kosonen 2017) and simultaneous pertur­   and Zheng 2022). In the experimental design literature,
+bation stochastic approximation (SPSA) (Balakrishna   BO is also referred to as efficient global optimization
+
+=== PAGE 3 ===
+Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS                                                       3
+
+
+(Schonlau, Welch, and Jones 1998). The design of scal­    methods. Moreover, the proposed sampling mecha­
+able BO methods, that is, methods that can efficiently   nism makes use of an analytical model defined as a
+tackle high-dimensional problems, is an active research    system of nonlinear equations. The number of equa­
+area. An increasingly popular approach is based on the    tions scales linearly with the number of links in the
+assumption that the objective function has a low effective    network. Hence, the proposed method is suitable for
+dimensionality  (i.e.,  it depends on a low-dimensional    the optimization of large-scale networks. We bench­
+subspace or embedding) (Djolonga, Krause, and Cev­   mark the proposed approach to standard Bayesian
+her 2013; Wang et al. 2016; Nayebi, Munteanu, and    optimization. Whereas we demonstrate the use of the
+Poloczek 2019; Moriconi, Kumar, and Deisenroth 2020).    inverse cdf sampling mechanism on a traffic signal
+Recent work has developed scalable BO techniques    control problem, it can be applied to a broad class of
+based on other assumptions on the structure of the    optimization problems that arise in other domains
+function (Kandasamy, Schneider, and Poczos 2015; Li    with expensive-to-evaluate, high-resolution simula­
+et al. 2016). This low-dimensional embedding assump­    tors and low-resolution analytical approximations.
+tion may be an appropriate assumption for various      In the following section, we formulate the proposed
+transportation optimization problems  (Schultz and    methodology. We present validation experiments on a
+Sokolov 2018). However, efficiently learning these low-    toy network in Section 3 and a high-dimensional traffic
+dimensional embeddings remains a critical challenge.      signal control case study for Midtown Manhattan (MTM)
+  For various science and engineering applications with    in New York City (NYC) in Section 4. We conclude with
+compute-costly black-box objective functions, physics-    conclusions and future work in Section 5.
+based surrogate models can be used to enhance the sam­
+ple efficiency of optimization algorithms. For instance,    2. Methodology
+in BO, a surrogate can be used to define the prior mean    Section 2.1 first explains the main idea behind the pro­
+and/or the prior covariance functions (Duris et al. 2020;    posed inverse cdf sampling mechanism. The optimiza­
+Ziatdinov, Ghosh, and Kalinin 2022). It can also be used    tion problem of interest is formulated in Section 2.2.
+to define a problem-specific kernel (Tay and Osorio    Then, Section 2.3 formulates the analytical sampling dis­
+2022). In the broad field of sequential experimental     tribution. The SO algorithm is summarized in Section
+design for exploration, in which the goal is to build an    2.4 along with implementation details in Section 2.5.
+accurate surrogate of an underlying black-box function,
+recent work that highlights the added value of incorpo­    2.1. Main Idea
+rating physics knowledge to boost performance includes  We consider a simulation-based optimization problem
+Chen et al. (2022) and Spitieris and Steinsland (2023).       with a continuous decision vector x, a simulation-
+ We focus on SO algorithms that decouple the exploi­    based objective function f(x), and a differentiable and
+tation and exploration steps. Past work in this field    analytical (i.e., non–simulation based) feasible region
+shows the added value of defining the exploitation     (e.g., x ∈Ω). We assume we have access to analytical,
+step with a physics-informed model. In this paper, we    compute-efficient, approximate expression, denoted
+propose a method to define the exploration step with a      f A, of the SO objective function f. The goal is to use fA
+physics-informed model. More specifically, an analyti­                                                           to encourage exploration of regions (of the feasible
+cal network model is used to construct a sampling dis­                                                        region) with good predicted performance so that solu­
+tribution in such a way that the sampling probability                                                           tions with good performance can be found at a low
+of a point is positively correlated with the predicted                                 A                                              compute cost. This is done by using f  to define a sam­
+performance of the point as defined by the analytical                                                       pling distribution that assigns high sampling proba­
+model. This encourages exploration of regions with                                                                   bility to regions with good predicted performance
+good predicted performance and leads to a more            A                                                                                   (i.e., low f  values) and low sampling probability to
+diverse set of simulated points. Moreover, all points,                                              A                                                       regions with bad predicted performance (i.e., high f
+regardless of their predicted performance, have a non­                                                            values). The probability density function (pdf) of such
+zero sampling probability. This makes the proposed                                                   a sampling distribution is given by
+approach robust to the accuracy or correlation of the
+analytical model relative to the simulator.                                    1
+                                                                              g(x)    (κ1    f A(x)),                (1)
+  In the case study of this paper, we consider a high-                          κ0
+dimensional SO problem, and we study whether the
+physics information should be used by a general-   where κ1 is a scalar upper bound of f A, which ensures
+purpose SO algorithm for exploration, exploitation, or    nonnegativity of g, and κ0 is a scalar normalization con­
+both. We evaluate the added value in terms of both     stant, which ensures that g integrates to one.
+objective function improvements and compute times.      Figure 1(a) graphically illustrates the main idea consid­
+To achieve compute efficiency, we use ideas from    ering a one-dimensional minimization problem. Here, f A
+inverse cumulative distribution function (cdf) sampling     (respectively, g) is represented by the dashed (solid) line.
+
+=== PAGE 4 ===
+                                                  Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+4                                                                                            Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS
+
+
+Figure 1. One-Dimensional Illustration of How the Objective Function (to Be Minimized) Can Be Used to Construct (a) the Sam­
+pling pdf, Which Can Be Integrated to Form (b) the cdf so That the Probability of Sampling Is Concentrated in Regions with Bet­
+ter Predicted Performance
+
+
+
+
+
+The magnitude of g is inversely proportional to that of   we consider a high-dimensional traffic signal control
+f A. For instance, the interval [a1,a2] has good predicted   problem and propose such a formulation.
+performance (i.e., low f A values) and, thus, high sam­
+pling probabilities (high g values). The inverse holds for    2.2. Traffic Signal Control Problem
+interval [a3,a4], which has bad predicted performance    For a review of traffic signal control terminology, see
+and, thus, low sampling probabilities.                      (Osorio 2010, appendix A). The traffic signal control
+  To sample according to the pdf g, we use the inverse   problem considered here is known as a fixed-time con­
+transform method, also known as inversion sampling     trol strategy. A fixed-time signal plan is cyclic (i.e., peri­
+or Smirnov transform. See, for instance, Casella and    odic) for a given time interval and a given intersection.
+Berger (2002, section 5.6.1). The method assumes that   The cycle time is the time duration required to complete
+the cdf of g, denoted G, is invertible, that is, G  1 exists.   one sequence of signals. In this paper, the decision vari­
+It samples according to G 1(U), where U is a standard    ables are the green splits (i.e., normalized green times) of
+uniform random variable (i.e., a uniform distribution    each signal phase of each intersection in the network. All
+with support [0,1]).                                      other control variables (e.g. offsets, stage structure, cycle
+  Figure 1(b) depicts the cdf G of the pdf g of Figure    times) are predetermined and assumed fixed. Hereafter,
+1(a). Intuitively, the cdf has steeper gradients in the   we define a signal phase to be a green time interval that
+regions in which the magnitude of g is large. A graphic     is assigned to prespecified and nonconflicting traffic
+interpretation of the inverse transform method is that it   movements. A signal phase can consist, for instance, of
+samples independently from a standard uniform distri­    the green interval that simultaneously assigns the right
+bution, it places these realizations along the y-axis of    of way to northbound and southbound traffic. We use
+Figure 1(b), and it projects them according to G  1 on    the following notation to formulate the traffic signal con­
+the x-axis. Recall the earlier example in which interval     trol problem:
+[a1,a2] has better predicted performance than interval            f     SO objective function: expected number of
+[a3,a4]. In Figure 1(b), sampling from interval [a1,a2]               vehicles in the road network
+([a3,a4]) occurs with probability u2   u1 (u4   u3). Be­      F    Random variable denoting the number of
+cause (u2   u1) > (u4   u3), the probability of sampling               vehicles in the road network
+points in [a1,a2] is greater than that of sampling points          xj     Green split (i.e., ratio of green time to cycle
+in [a3,a4]. In other words, sampling from the interval               time) of signal phase j (decision variable)
+with better performance ([a1,a2]) occurs with a higher       x      Vector of all green splits (decision vector)
+probability than sampling from the interval with worse       z      Vector of endogenous simulation variables
+performance ([a3,a4]).                               Exogenous parameters
+  The main challenge in our proposed approach is to         cℓ     Cycle time of intersection ℓ
+formulate an approximation function f A that balances        dℓ     Fixed cycle time of intersection ℓ
+providing (i) a good approximation of the unknown        xLB    Vector of minimal green splits
+SO objective function f and (ii) a computationally effi­     u     Vector of exogenous simulation parameters
+cient and scalable (i.e., suitable for high dimensions)      I      Set of signal-controlled intersection indices
+way of sampling from the feasible region. In this paper,       P1(ℓ)  Set of signal phase indices of intersection ℓ
+
+=== PAGE 5 ===
+Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS                                                       5
+
+
+  The problem is formulated as follows:                upstream lanes) through the queueing theoretic concept
+           min f(x, z; u)  E[F(x, z; u)]             (2)    of blocking. To introduce this model, we define the fol­
+                   x                                     lowing notation. The index i refers to a given queue.
+      X                                   cℓ   dℓ
+         subject to        xj              , ∀ℓ∈I,       (3)   Endogenous variables of the analytical model
+                                      cℓ                                 ρi           Traffic intensity                           j∈P1(ℓ)
+                                         r         Vector of traffic intensities of all queues
+                 x ≥xLB:                            (4)
+                                                                  λi          Arrival (i.e., demand) rate
+The decision vector x  (x1,:::,xn) consists of the green       Ni       Number of vehicles in queue i
+splits for each signal phase. The objective function  f       P(Ni  ki)  Probability of queue i being full, also
+(Equation (2)) is taken to be the expected number of              known as the blocking or spillback
+vehicles in the road network. The expectation is defined                   probability
+by the stochastic traffic simulator with F representing the        µi          Service rate
+corresponding random variable. This objective function   Exogenous parameters of the analytical model
+depends on a vector of exogenous simulation parameters    m          Total number of queues in the network
+u, which represents, for instance, network topology or        γi          External arrival (i.e., demand) rate
+fixed lane attributes (e.g., lane length, maximum lane           pij          Probability of turning from queue i to
+speed). It also depends on a vector of endogenous sim­                queue j
+ulation variables  z, which represents, for instance,          ki         Space capacity in terms of number of
+link-level and network-level performance metrics (e.g.,                   vehicles
+expected queue lengths, speeds, flows, travel times).   M         Set of all queues
+The right-hand side of Equation (3) represents the pro­       Ui          Set of upstream queues of queue i
+portion of the cycle time that can be optimized (i.e.,       Di          Set of downstream queues of queue i
+                                        L          Set of signalized queuesthat is not fixed). In practice, portions of the cycle time
+are constrained to be fixed typically for safety con­        P2(i)       Set of signal phase indices of signalized
+siderations and to comply with local transportation                queue i
+regulations. These fixed portions can include all-red        P3(i)      Index of the intersection to which queue
+periods, in which the signal is red for all traffic streams                              i leads
+at the given intersection, as well as portions in which        P4(i)       Set of signal indices at the intersection
+some traffic streams have short green times (e.g., such                    to which queue i leads, but not includ­
+as to enable a smooth transition between two signal                  ing the indices of signals that are green
+phases). Equation (3) equates, for a given intersection,                    in favor of vehicles in queue i
+the proportion of nonfixed cycle time (right-hand side)       Hereafter, the terms “queue” and “lane” are used
+to the sum of green splits (i.e., the ratio of the total    interchangeably. For such a network, the expected num­
+endogenous green time to the cycle time) allocated to    ber of vehicles in the network is defined as
+                                                         "     #
+that intersection (left-hand side). The green splits have      Xm
+lower bounds (Equation (4)), which are typically deter­                 f A(x)  E    Ni                                  (5)
+mined based on safety considerations following guide­                            i1
+lines from local transportation authorities.          Xm
+                                                   E[Ni]                                 (6)
+2.3. Formulation of the Analytical Sampling                                  i1
+     Distribution                                             !
+                      Xm     ρi       (ki + 1)ρki+1iRecall from Equation (1) that the sampling distribu­                                                                                                                                                                             :            (7)
+tion g is defined based on an analytical approximation                         i1  1   ρi    1   ρki+1i
+f A of the simulation-based objective function f. In this
+section, we derive an expression for f A. We represent   The transition from Equation (5) to (6) uses the linear­
+a given road network by a finite space capacity queue­     ity of expectation. The transition from Equation (6) to
+ing network. More specifically, each lane i of the net­     (7) is based on finite capacity queueing theory. See for
+work is represented by a finite space capacity queue    instance, Bocharov et al. (2004, chapter 3). A deriva­
+M=M=1=ki, where ki denotes the finite space capacity    tion of this expression is given in Osorio and Chong
+of the underlying lane. By using finite, rather than infi­    (2015, appendix A).
+nite, space capacity queues, we account for the limited      Equation (7) shows the dependence of f A on r but
+number of cars each lane can accommodate based on    does not give an explicit expression for the dependence
+the physical length of the lane. This allows us to model   on x. We now formulate the mapping of r to x. To do
+vehicular spillback (i.e., when the length of the queue     this, we use the analytical network model of Osorio
+of vehicles exceeds the lane length and spills back to   and Chong (2015, equation (6)), which is defined as the
+
+=== PAGE 6 ===
+                                                  Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+6                                                                                            Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS
+
+
+following system of 3m nonlinear equations:               the term in parentheses, which depends on the fixed
+          X                                                                                     (i.e., not optimized) time (term ei) and the variable time
+         λi  γi(1  P(Ni  ki)) +     pjiλj,           (8a)                                                 (summation term, which represents the sum of the
+                                              j∈Ui
+                   !    !            green splits of the signal phases of queue i).
+              λi X     X            We combine Equations (1) and (7) to obtain the joint
+          ρi   +      pijP(Nj  kj)        ρj   ,     (8b)                                                   sampling pdf g in the r space. We use the notation              µi      j∈Di                      j∈Di
+                                                                            gρ1,:::,ρm to indicate that the joint pdf is with regards to
+                   1   ρi        P(Ni  ki)                                       ρkii :                     (8c)    ρ1,:::,ρm. In other words, we have:
+                  1   ρki+1i                                                                               1
+                                                                           gρ1,:::,ρm(ρ1,:::,ρm)    (κ1    f A(r)):      (10)Equation (8a) is a flow-conservation equation relating                                 κ0
+the demand rate of queue i (left-hand side of the equal­
+                                               The computation of the scalar constants κ0 and κ1 is
+ity) to the sum of the demand rate of vehicle trips that
+                                                          detailed in Section 2.5.2.
+start in queue i (first term of the right-hand side) and                                                    Based on Equation (10), we compute the correspond­
+of the demand rate of vehicle trips that arise from
+                                                       ing joint cdf Gρ1,:::,ρm(ρ1,:::,ρm) through integration:
+upstream queues (second term of the right-hand side).                                                                     Z r
+More specifically, the demand rate for trips that start                           1
+                                                                    Gρ1,:::,ρm(ρ1,:::,ρm)        (κ1    f A(˜r))d˜r,     (11)in queue  i is represented by γi, and the term (1                               κ0  0
+P(Ni  ki)) enforces that trips can only start in queue i
+if  it  is not  full. The turning probabilities  (pij) are   where the inverse transform method is defined for uni­
+assumed exogenous; thus, the impact of the signal    variate distributions, whereas G (of Equation (11)) is an
+plans on the travelers’ route choices is not accounted    m-variate distribution. We use the method of Rosen­
+                                                                  blatt (1952) to transform an m-variate distribution intofor. Equation (8b) defines the traffic intensity. The first
+                                                   a uniform distribution on the m-dimensional hyper­term of the right-hand side is the traffic intensity when
+                                                        cube. This transformation breaks down the m-variatethe queue is not full (i.e., when there is no spillback).
+                                                            distribution into a set of univariate conditional distri­The second term accounts for the impact in queue i
+                                                           butions, allowing the components of ρi to be sampledbecause of spillbacks from its downstream queues.
+                                                            sequentially. The transformation is given byEquation (8c) gives the expression of the spillback
+probability (i.e., the blocking probability) as defined                    ρ1  G ρ11 (u1)                       (12)
+for an M=M=1=ki queue (see, for instance, Bocharov                                    1
+et al. 2004, chapter 3).                                                    ρ2  G ρ2 |ρ1(u2)                     (13)
+  In Osorio and Chong (2015, equation (6)), λi (ρi) is                            :::
+denoted λeffi   (ρeffi  ) and is referred to as the effective                                    1
+                                                           ρm  G ρm |ρ1:::ρm 1(um),              (14)arrival rate (effective traffic intensity). In Osorio and
+Chong (2015), the effective traffic intensity is used to   where uj denotes a realization of a univariate standard
+approximate the traffic intensity. In this paper, we use    uniform random variable, G  1 denotes the inverse of                                                                                                                                              ρi
+the model of Osorio and Chong (2015), and we simplify    the cdf of the marginal distribution of ρi, and G  1                                                                                                                                                                             ρi |ρ1:::ρj
+the terminology by not using the term “effective.” We    denotes the inverse of the cdf of ρi conditional on
+refer the reader to Osorio and Chong (2015, section 3.3)     ρ1,:::,ρj. Note that, in Equations (12)–(14), the order of
+for a discussion on how the effective traffic intensity    conditioning is defined by the user.
+differs from the traffic intensity.                  We use the notation ˆρi to denote an upper bound for
+  The endogenous variables of this system of equations     ρi and ˆr to denote the corresponding vector of upper
+are related to the decision vector x by the following lin­    bounds. The expressions for the marginal and condi­
+ear equations:                                               tional cdfs are given by
+         0     1
+        X                                 u1  Gρ1(ρ1)                                     (15)
+              µi  s@ ei +       xj A ∀i ∈L,            (9)            "                    #
+                             Ym                                    j∈P2(i)                                  1
+                                               (κ1ρ1   h(ρ1))     ˆρk   r1ρ1  ,           (16)
+                                                                κ0                  k2where s denotes an exogenous scalar that represents
+the saturation flow rate  (i.e., maximum queue dis­
+                                                                          ui  Gρi |ρ1,:::,ρi 1(ρi|ρ1,:::,ρi 1)                (17)
+charge rate), and  ei is an exogenous parameter that
+                                           Qmrepresents the ratio of fixed green time to cycle time for              κ1ρi   ki+1 ˆρk   qiρi   riρi  h(ρi)Qmki+1 ˆρk                                              Qmsignalized queue i. Equation (9) states that the service             κ1 ˆρi   ki+1 ˆρk    qi ˆρi    ri ˆρi   h(ˆρi)Qmki+1 ˆρk
+rate of a signalized queue i is given by the saturation
+                                                                                                   for i  2,:::,m,
+rate scaled by the proportion of cycle time in which the
+queue has a green phase. This proportion is given by                                                          (18)
+
+=== PAGE 7 ===
+Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS                                                       7
+
+     0     1     !
+   Xi  1 dh(ρj)  Ym                           based on a newly generated uniform random number
+       qi  @     A         ˆρk   for i  2,:::,m,   (19)    according to Equation (18). After the constraints on r
+               j1  dρj      ki+1                         have been satisfied, step 4 maps the sampled r onto
+                                                                     x. This relies on the use of a pseudoinverse and is
+  h(ρi)    ρi   log(1   ρi) + ρi log(1   ρki+1i   )              described briefly in Section 2.5.4 and in more detail in
+   X∞    ραki+α+1i                                   Online Appendix B.4.      +                 ∀i ∈M,              (20)
+            α1 α(αki + α + 1)                           Algorithm 1 (Inverse cdf Sampling)
+                                                                        0. Initialization
+ dh(ρi)     ρi      (ki + 1)ρki+1i                                              (a) Initialize all exogenous parameters                                                       ,                       (21)             Initialize xLB; s; ei ∀i ∈L; ki ∀i ∈I; γi ∀i ∈I; pij  dρi        1   ρi    1   ρki+1i                                                                      ∀i,j ∈M2; cℓ∀ℓ∈I; dℓ∀ℓ∈I Set ˆρi  0:999, ∀i
+       0       1                    ∈M; set κ1 according to Equation (23)
+   Xm    Ym
+        ri   @ h(ˆρj)           ˆρk A  ∀i ∈M:         (22)             (b) Generate uniform random vector U  (u1,                                                                     :::,um) ∈[0,1]m            ji+1         ki+1,k≠j
+                                                                                (c) Compute h( ˆρi), ∀i ∈M, according to Equa­
+                                                                       tion (20)Equation (15) ((17)) is derived from Equation (12) ((14)).
+                                                                     (d) Compute ri, ∀i ∈M, according to EquationEquation (16) gives an analytical expression of the mar­
+                                                                           (22)ginal cdf of ρ1. This expression is derived in Online
+                                                                             (e) Compute  the  normalization  constant  κ0Appendix B.2. It is obtained from the joint cdf by letting
+ρi  ˆρi for  i  2,:::,m. In other words, the variables              according to Equation (25)
+                                                                        1. Compute the inverse of the marginal cdf for theρi,i  2,:::,m are marginalized out of the joint cdf. The
+                                                                                first component ρ1derivation of the joint cdf is provided in Online Appen­
+                                                                            (a) Find the root of u1  Gρ1(ρ1) to obtain ρ1dix B.1. Equation (18) gives an analytical expression of
+                                                                according to Equation (16)a conditional cdf. This expression is derived in Online
+                                                                        2. Compute the inverse of the conditional cdf forAppendix B.3. It is obtained from the joint cdf by using
+                                                        the remaining components ri for i  2,:::,m, inLeibniz’s integral rule (Abramowitz and Stegun 1964,
+                                                               increasing order of iequation (3.3.7)). Equations (19)–(22) introduce auxil­                                                                                                                       dh(ρi 1)                                          dh(ρi)                                       (a) Compute      according to Equation (21)
+                                                                                                                                                  1iary variables qi, h(ρi), and   dρi  and exogenous para­                                       dρi                                                                        (b) Compute qi according to Equation (19)meters  ri, which are used to simplify the analytical
+                                                                                (c) Conditioning on the sampled componentsexpressions presented. The variable h(ρi) (Equation
+(20)) corresponds to the integral of the expected num­                ρ1,:::,ρi  1, find the root of ui  Gρi |ρ1,:::,ρi  1
+ber of vehicles in queue i (i.e., the term in parentheses                (ρi|ρ1,:::,ρi 1) to obtain  ρi according to
+                                                              Equation (18)in Equation (7)) with respect to ρi. Hence, its derivative
+dh(ρi)                                                                   3. Ensure constraints are satisfied    (Equation (21)) corresponds to the expected num­ dρi                                                                            (a) Check that ρi, ∀i ∈M, satisfies Constraintsber    of vehicles in queue i and equals the term in paren­
+                                                                           (29) and (30)theses in Equation (7).
+                                                                        (b) if constraints are met: continue to step 4
+2.4. Algorithm                                                            else: while constraints are not met:
+The inverse cdf sampling algorithm for generating one                                      i. Let Ψ denote the subset of indices
+realization of x is summarized in Algorithm 1. In brief,                           of M of the components that do not
+a uniform random vector is transformed to r using the                              satisfy Constraints (29) and (30)
+inverse transform method as specified by Equations                                     ii. Generate uniform random vector
+(12)–(14). More specifically, step 1 samples ρ1 according               U ∈[0,1]|Ψ|
+to its marginal distribution, and step 2 samples ρi, ∀i                                      iii. for i ∈Ψ, in increasing order of i:
+2,:::,m according to their conditional distributions.                           Repeat step 2 for component i
+When generating a set of values for r using inverse cdf                            iv. Check that ρi satisfies Constraints
+sampling, the constraints given by Equations (3), (4),                             (29) and (30)
+(8), and (9) have to be satisfied. These are not explicitly        4. Transform r to x
+accounted for in the derivations of the marginal or con­             (a) Compute P(Ni  ki), ∀i ∈M according to
+ditional distributions. The role of step 3 is to ensure that              Equation (8c)
+these constraints are satisfied. The rejection sampling             (b) Compute λi, ∀i ∈M simultaneously accord­
+technique that we use to achieve this is detailed in Sec­               ing to Equation (8a)
+tion 2.5.4. In particular, after sampling each ρi, if the              (c) Compute µi, ∀i ∈M according to Equation
+constraints on ρi are not satisfied, then ρi is resampled                (8b)
+
+=== PAGE 8 ===
+                                                  Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+8                                                                                            Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS
+
+        (d) Let J be the matrix with elements ξij  1 if    the first 100 terms, that is,
+                  m                   j                     otherwise;                                         and            ∈P2(i),0                                     (µ1,:::,µm)
+          e                       Then, using                                 a                                  Moore–Penrose          (e1,:::,em).                     X∞    ραki+α+1i   X100    ραki+α+1i                                                        ≈                         (26)           pseudoinverse of J, compute x according to                                                                                                                        1):                                                                        α1 α(αki + α + 1)   α1 α(αki + α +
+          Equation (9) (see Online Appendix B.4, Equa­
+            tion (B.45) for details).                              2.5.4. Constrained Sampling. When generating a set of
+                                                       values for r using inverse cdf sampling, the constraints
+2.5. Implementation Details                          given by Equations (3), (4), (8), and (9) have to be satis­
+2.5.1. Support of the Joint cdf. To obtain the marginal     fied. Equation (4) provides a lower bound on xi. Equa­
+cdf of ρ1 (Equation (16)), we evaluate the integral in    tion (3) can be used to derive an upper bound on xi.
+Equation (11) and marginalize the variables  ρi,i     Similarly, combining Equations (4) and (9) yields a
+2,:::,m out of the joint cdf by letting ρi  ˆρi,i  2,:::,m    lower bound on µi, denoted µLBi   , which occurs when all
+(see Online Appendix B.2 for details). In other words,    the phases involving queue  i are assigned the mini­
+the support of the joint cdf (Equation (11)) is taken to  mum green split:
+be [0, ˆr].                        X
+                                                                     µLBi  eis +     xLBj  s,              (27)
+2.5.2. Computation of k0 and k1. Recall from Equation                                               j∈P2(i)
+(1) that κ1 is a scalar upper bound of f A, which repre­
+                                               where xLBj  is the jth component of xLB.sents the expected number of vehicles in the network
+                                                       Equations (3) and (9) are combined to yield an upper
+(Equation (5)). The number of vehicles in each queue is
+                                             bound on µi based on the maximum allocable green
+bounded above by the queue’s space capacity ki. Thus,                                                                    split for a given intersection (i.e., this occurs when one
+we set as upper bound
+                                                  phase is allocated all the available green split for that
+        Xm                                intersection, and the rest of the phases are allocated
+                     κ1       ki:                   (23)    only the minimum green split). The upper bound µUBi
+                                   i1                                    is given by
+                                      0           1
+The normalization constant κ0 is obtained by explicitly
+                                                                                                           cP3(i)    dP3(i) Xevaluating the following integral:                          µUB                                              eis + @                                                                                                xLBj As:      (28)                                                                                                                                                    i
+                                                                                                                cP3(i)         j∈P4(i)                 Z  ˆr
+                κ0     κ1     f A(r)dr:              (24)
+                            0                            The term in brackets in Equation (28) represents the
+                                        maximum allocable green split, which is the fraction of
+The resulting expression used to compute κ0 is given    cycle time left for the phase after assigning the mini­
+by                               mum green split to the other phases and accounting for
+                      "       ! #              fixed cycle time.
+      Ym  Xm   Ym
+                                              Bound (28) is not the tightest possible bound in the         κ0  κ1      ˆρi        h(ˆρi)         ˆρj     :      (25)
+                      i1        i1             j≠i                   sense that, at a given intersection, the sum of service
+                                                               rates of the queues leading to the intersection could be
+The derivation of Equation (25) is similar to the deriva­    greater than the flow capacity of the intersection. This
+tion of the joint cdf, which is detailed in Online Appen­   would manifest itself as the sum of green splits at that
+dix B.1.                                                       intersection not adding up to the cycle time of the inter­
+                                                            section when transforming the sampled values of r to x
+2.5.3. Computation of an Infinite Summation. When    (step 4 of Algorithm 1). For instance, there could be
+                                                     phases that are simultaneously green during a givencomputing the value of h(ρi) in Equation (20), we have
+                                                       period in the cycle, which should not happen in practice.to evaluate an infinite summation term. This infinite
+                                                       This issue is overcome by scaling the green splits pro­summation term arises from evaluating the integral
+                                                            portionally as elaborated on in Online Appendix B.4.in Equation (11) to obtain the analytical expression of
+                                                The constraints on µi can be used to derive con­the joint cdf. It is obtained from the definite integralR  ρi
+ 0   log(1   ˜ρki+1i    )d˜ρi by integrating the Taylor expansion     straints on ρi through Equation (8b), where replacing µi
+                                                   with µLBi  (µUBi  ) provides the upper (lower) bound on ρi.of the term in the integral (see Online Appendix B.1,
+                                                       This yieldsEquations (B.12)–(B.14) for details). Because we con­
+sider ρi < 1 and the definite integral can be evaluated          0        1 0   1
+to be a constant, the infinite summation term converges       X     X                                         ≤λi                                                + @                                                                                      pijP(Nj  kj) A @                                                                                                                   ρj A,      (29)to a constant. For computational purposes, the infinite           ρi                                                               µLBi                                                                                                          j∈Di                                                                                                                                    j∈Di
+summation term is approximated by taking the sum of
+
+=== PAGE 9 ===
+Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS                                                       9
+
+        0        1 0   1
+     X     X              compare it to the commonly used uniform sampling
+     ≥λi + @    pijP(Nj  kj)      ρi                 A @    ρj A:      (30)    distribution and to the true sampling distribution of
+        µUBi         j∈Di                      j∈Di                 the simulator.
+
+Note that the right-hand sides of Bounds (29) and (30)
+                                                              3.1. Experimental Designcontain endogenous variables (e.g., ρj for j ≠i), so they
+do not act as bounds when drawing samples of ρi.   We consider a synthetic toy network, depicted in Figure 2
+Instead, when drawing a sample for ρi from the condi­   and initially defined in Osorio and Yamani (2017). The
+tional cdf (Equation (18)), Bounds (29) and (30) are only   network consists of 20 single-lane links and four signal­
+checked if all ρj,j ∈Di have been sampled. If ρi does    ized intersections with a main arterial or major road
+not satisfy Bounds (29) and (30), it is then resampled    (horizontal links) and four side or minor roads (vertical
+from the conditional cdf (Equation (18)) again. This pro­     links). Travel demand is defined such that vehicles only
+cess is repeated for all i until a complete set of values for   have straight paths (i.e., they do not make any right or
+r that satisfy the constraints is obtained. This method of     left turnings at the intersections). The signal plans of
+rejection sampling (Robert and Casella 1999, chapter 2.3)    each intersection are composed of two signal phases,
+ensures that the sampling of ρi is consistent with the   one for the major road and one for the minor road. Ori­
+sampling distribution defined by the conditional cdf.        gins and destinations of trips occur at the boundaries of
+  Having computed µi, the values of the green splits xk    the network; they are represented by circles in Figure 2.
+can be computed using a Moore–Penrose pseudoinverse   The queueing representation of the network  is dis­
+(see, e.g., Campbell and Meyer 1991, chapter 1) of the lin­    played in Figure 3. Each rectangle represents a queue.
+ear equality constraint in Equation (9), which relates the   The arrows show the possible traffic movements. The
+green splits of a signal phase to the service rate of the   numbers in the rectangles (1–8) represent the signal
+corresponding lane. For more details on the transforma­    phase index (i.e., the index of the signal phase for which
+tion of r to x, we refer the reader to Online Appendix    the underlying traffic movement has green). For in­
+B.4. A pseudoinverse is used because the linear system    stance, signal phase 1 (2) governs the green time for the
+of equations is overdetermined because the number of    major (minor) road of the leftmost intersection. The
+queues leading to a given signalized intersection  is   numbers in parenthesis outside the rectangles denote
+greater than the number of signal phases at that intersec­    the indices of the origin and destination nodes. Table 1
+tion. To compute the pseudoinverse, the code of Luong   shows the OD travel demand of the network. OD pairs
+(2009) is used as it is able to handle sparse matrices. The    that are not included in Table 1 have a demand of zero.
+resulting green splits x is unique because the code of    This OD indicates that the highest demand occurs along
+Luong (2009) uses the Moore–Penrose pseudoinverse,    the major road (700 veh/h). The minor roads of the first,
+which is unique.                                               third, and fourth intersections (the four intersections are
+                                                    indexed from left to right) have low demand (100 veh/
+3. Validation                                                 h), whereas the minor road of the second intersection
+In this section, we validate the sampling distribu­    has a high demand (600 veh/h). For a well-chosen sig­
+tion derived by the proposed analytical method. We    nal plan, this travel demand leads to no congestion
+
+
+Figure 2. (Color online) Toy Network
+
+=== PAGE 10 ===
+                                                  Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+10                                                                                          Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS
+
+
+Figure 3. Queueing Network Representation of the Toy Network
+
+
+
+
+
+buildup, whereas a poorly chosen signal plan results in    Figure 4(b) also consider the analytical (simulation-
+congestion, particularly along the main arterial.            based) objective functions. They differ from the plots of
+  As indicated in Figure 3, there are a total of eight sig­    Figure 4(a) in the pair of decision variables that  is
+nal phases. For each intersection, the two signal phases    chosen.
+are constrained by the linear equality of Equation (3).      Figure 4 indicates that, for all pairs of signal phases,
+Thus, there is only one degree of freedom per intersec­    the analytical and simulation-based functions have
+tion. This leads to a total of four degrees of freedom. In    similar trends with the gradient of the function having
+other words, the optimization problem considered is of    the same sign when comparing a given region of a
+dimension four.                                            projection. The contour lines also have similar pat­
+                                                               terns, indicating that the minimum identified by the
+3.2. Validation of the Objective Function               analytical model is close to that of the simulator. Note
+Figure 4 compares a two-dimensional projection of the   however, from the color bars, that the magnitudes of
+estimate of the simulation-based objective function to its    the functions differ. Recall from Figure 1 that the pro­
+analytical approximation; that is, we compare an esti­   posed sampling method is based on a comparison of
+mate of f of Equation (2) to f A of Equation (7). Figure 4    values of  f A. In other words,  f A is used to identify
+displays contour plots for each of the two-dimensional    regions of the feasible region that have better objective
+projections of the objective function, keeping the other    function values. Thus, the most important aspect is for
+two signal phases fixed. Details on how the plots are       f A to capture the relative trends of f. It is not necessary
+generated are given in Online Appendix C.                  for it to accurately approximate the magnitude of f. In
+  Figure 4 takes the green splits of the signal phases    other words, for the proposed method to work, it suf­
+indexed 1, 3, 5, and 7 as the four independent decision     fices for f A to have high correlation with f as opposed
+variables; they are denoted x1,x3,x5, and x7, respec­    to high accuracy. These plots show that this is the case
+tively. The top (bottom) row plots of Figure 4(a) consid­    of the proposed approach.
+ers the analytical (simulation-based) objective functions.
+Each plot displays x1 along the x-axis. From left to right,    3.3. Validation of the Sampling Distribution
+the plots display, respectively, x3, x5, and x7 along the  We now compare the marginal sampling distributions
+y-axis. For each row of plots, the color bar, which    of the analytical method to those of the simulator and of
+maps the colors to numerical values, is displayed on the    the commonly used uniform sampling strategy. The
+right. Comparing the plots of a given column allows    marginal distributions of the simulator can be consid­
+us to compare the analytical objective function to the    ered the true and optimal distributions. However, for
+simulation-based one. The top (bottom) row plots of   any nontrivial optimization problem, these are unknown
+
+
+
+              Table 1. Origin–Destination Travel Demand (i.e., External Arrival Rate) in veh/h
+
+                   (1) →(2)       (3) →(4)       (5) →(6)       (7) →(8)       (9) →(10)       (11) →(12)       (13) →(14)
+
+               700             700          100          600           600            100            100
+
+=== PAGE 11 ===
+Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS                                                      11
+
+
+Figure 4. (Color online) Two-Dimensional Projections of the Objective Function Surface as Estimated by the Analytical Model
+and the Simulation Model
+
+
+
+
+
+and can only be estimated at a high-compute cost.    are obtained from 1,000 realizations (or draws) of the
+Figure 5(a) displays one plot for each of the eight sig­    decision vector x. The x-axis displays the values of the
+nal phases. In each plot, the gray bars represent an esti­    corresponding decision variable (i.e., the green split
+mate of the marginal sampling distribution obtained    of the corresponding signal phase) and the y-axis is
+from the analytical approximation  f A. The estimates    the estimated sampling probability. For comparison,
+
+=== PAGE 12 ===
+                                                  Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+12                                                                                          Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS
+
+
+Figure 5. Comparison of the Marginal Sampling Distributions of Each Signal Phase for the (a) Proposed (Gray Bars) and Uni­
+form (White Bars) Sampling Methods and (b) Traffic Simulator
+
+
+
+
+
+Notes. (a) Distribution based on inverse cdf and uniform sampling. (b) Distribution based on traffic simulation results.
+
+
+
+
+we also display an estimate of a uniform sampling    values. This is the case for both the proposed analytical
+strategy (displayed as white bars). To sample uni­   method and the simulator. The gray bars for phases 1,
+formly from the feasible region (defined by Equations     5, and 7 in Figure 5(a) show that the proposed method
+(3) and (4)), we use the sampling strategy of Stafford    assigns a high probability to high green split values,
+(2006). Note that, because of the linear cycle time con­   which means that it favors the traffic along the major
+straint (Equation (3)), the shapes of the distributions    road as opposed to that of the minor roads. Similarly,
+for phases 2, 4, 6, and 8 are mirror images of those of    the gray bars for phases 2, 6, and 8 show that the pro­
+phases 1, 3, 5, and 7, respectively.                     posed method assigns a high probability to low green
+  Figure 5(a) indicates that, for all signal phases, the     split values, meaning again that it does not favor the
+sampling distribution of the proposed approach differs     traffic along minor roads and instead favors the traffic
+substantially from that of a uniform sampling distribu­    of the major road. These same trends for phases 1, 2,
+tion. Hence, the proposed exploration technique differs   and 5–8 are exhibited by the simulator’s sampling dis­
+substantially from the standard exploration technique,    tribution as shown in Figure 5(b).
+which is the most commonly used by general-purpose      For the second intersection (from left to right), both
+SO algorithms. Figure 5(b) displays an estimate of the    the major and minor roads have high demand. The
+simulator’s marginal sampling distribution. Note that    major road has slightly higher demand than the minor
+the scale on the y-axis of Figure 5(b) is different from    road. Hence, one would expect a suitable signal plan to
+that of Figure 5(a) so as to allow the distribution to be    assign high probability to intermediate green time
+seen more clearly. More details on the experimental    values for both the major and minor roads. This is
+design underlying these figures are given in Online    indeed the case for both proposed methods as shown
+Appendix C.                                     by the gray bars of the plots of phases 3 and 4 of Figure
+  Recall from Table 1 that, for the  first, third, and     5(a). This is also the case for the simulator’s sampling
+fourth intersections, the major road has high demand,    distribution as shown by the plots of phases 3 and 4 of
+whereas the minor roads have low demand. Hence,    Figure 5(b).
+one would expect a suitable signal plan to yield higher      In summary, the simulator’s distribution (Figure
+green time to the major road than to the minor roads. In    5(b)) has the same trends as that of the proposed
+other words, one would expect the sampling probabili­   method. Namely, (i) for phases 1, 2, and 5–8, a higher
+ties of the green splits of phases 1, 5, and 7 to have high    sampling probability is assigned to signal plans that
+values and those of phases 2, 6, and 8 to have low    favor the traffic along the major road compared with
+
+=== PAGE 13 ===
+Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS                                                      13
+
+
+the minor roads, and (ii) for phases 3 and 4, both roads    rectangle in the map of Figure 6. We simulate traffic
+(major and minor) are equally favored. Comparing the   from 3–6 p.m. and control the signal plans for the
+distribution of the proposed method to that of the sim­   peak hour of 5–6 p.m. We control the green splits of 97
+ulator, we also observe that the modes of the distribu­    intersections for a total of 259 green splits (i.e., decision
+tion of each phase match. This is not the case for the    variables). Problems with around 200 dimensions are
+uniform sampling method. This indicates that the pro­    considered high-dimensional in the field of continuous
+posed method, unlike the uniform sampling method,   SO (Wang, Wan, and Chang 2016). Thus, this is consid­
+indeed assigns a high sampling probability to regions    ered a high-dimensional SO problem. The network
+that contain local minima. This makes  it a suitable    topology of the simulation model is displayed in Figure 7.
+exploration method. These plots illustrate how the pro­      It consists of a total of 698 roads, 2,756 lanes, and 444 inter­
+posed method makes use of problem-specific analytical    sections and is implemented in the Aimsun software (TSS-
+information to encourage exploration in promising    Transport Simulation Systems 2015). In the simulated
+regions. However, it should be noted that the detailed    hour of 5–6 p.m., the expected demand is more than
+shapes of the distributions (analytical and simulation-    21,700 trips per hour distributed across more than 3,500
+based) differ. The simulator’s distributions tend to be    origin–destination pairs. In this simulation model, all of
+flatter than the analytical ones.                             the green times have a lower bound of six seconds; this
+                                                           leads to minimal green splits (xLB of Equation (4)) equal to
+                                                           the ratio of six seconds to the cycle time of the correspond­4. Case Study: Midtown Manhattan
+                                                         ing intersection. The simulator’s objective function (Equa­
+   Signal Control                                                               tion (2)), which is the expected number of vehicles in the
+This section evaluates, in a large-scale case study of                                                       network, accounts for all vehicles that have started or
+Midtown Manhattan, the added value of using analyti­                                                       attempted to start their trip. If a simulated vehicle attempts
+cal network model information for exploration, exploi­                                                             to start its trip but its entry link is full, then it is placed in
+tation, or both. The evaluation considers both the                                                what is known as a virtual queue and waits for space to
+performance of the final solutions as well as compute                                                become available on the entry link. Vehicles in these vir­
+time.                                                                tual queues are included in the computation of the objec­
+                                                                  tive function.
+4.1. Experimental Design                          To evaluate the added value of using analytical domain
+We consider a signal control problem for the area of    information (through the use of a network model) for ex­
+MTM in New York City, which is demarcated by a    ploration, exploitation, or both, we use the metamodel
+
+
+
+Figure 6. (Color online) Map of Midtown Manhattan with the Area of Interest Demarcated by a Rectangle (MapQuest.com Inc.
+2018)
+
+=== PAGE 14 ===
+                                                  Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+14                                                                                          Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS
+
+
+Figure 7. (Color online) Midtown Manhattan Model
+
+
+
+
+
+SO algorithm of Osorio and Bierlaire (2013), which    We consider four instances of this SO algorithm that
+enables the use of analytical domain information for     differ in two ways: (i) whether the information from the
+exploitation and/or exploration. More specifically, at    analytical model is used for exploration (i.e., used to
+every iteration of the SO algorithm, one of two types of    define the sampling distribution), and (ii) whether it is
+points are simulated: (i) exploration points, which are    used for exploitation (i.e., used to specify the metamo­
+defined by an arbitrary user-defined sampling distribu­     del). These four algorithm instances are summarized in
+tion, (ii) exploitation points, which are defined as solu­    Table 2. The first column defines the name of the algo­
+tions to an analytical optimization problem, known as    rithm instance. Column (2) ((3)) indicates whether the
+the metamodel optimization problem. A metamodel is    analytical network model is used to define the explora­
+an analytical approximation of the simulation-based    tion (exploitation) strategy.
+objective function. Osorio and Bierlaire (2013) use the     The names in column (1) are defined as follows. The
+analytical network model along with a parametric cor­     first part of each name defines the exploration (or sam­
+rection to define the metamodel that approximates the    pling) strategy: it either consists of the standard (denoted
+SO objective function. Details on the ideas underlying    Std) approach of using a uniform sampling strategy or it
+metamodel optimization and the SO algorithm used    uses the proposed method that is based on information
+are given in Online Appendix D.                      from an analytical network model (denoted Explore).
+
+
+
+                Table 2. SO Methods
+
+                                                    Exploration step                         Exploitation step
+                                       Sampling distribution based on the         Metamodel based on the
+                                                     analytical network model?                analytical network model?
+
+                   Std-Std
+                   Explore-Std                   ✓
+                    Std-Exploit                                            ✓
+                   Explore-Exploit                ✓                        ✓
+
+=== PAGE 15 ===
+Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS                                                      15
+
+
+The uniform sampling strategy (i.e., Std) has been tradi­   which are randomly and uniformly sampled from the
+tionally used as part of the SO algorithm (Osorio and    feasible region using the code of Stafford (2006). For
+Bierlaire 2013). This is the first work to consider the use    each initial point, we run each SO algorithm three
+of the metamodel approach along with a problem-    times.
+specific sampling strategy (i.e., Explore). The second part      For the methods that combine exploration and ex­
+of each name defines the exploitation strategy: the meta­    ploitation (Section 4.3), we also include a BO approach
+model used consists of either the standard (denoted Std)    as a benchmark. It consists of a standard implementa­
+choice of a quadratic polynomial or the analytical net­    tion with a Gaussian process statistical model and an
+work model’s approximation of the objective function    expected improvement acquisition function. It follows
+along with a parametric correction (denoted Exploit).    the same implementation and setup as detailed in Tay
+These two exploitation strategies have been used in past   and Osorio (2022), in which it is referred to as the stan­
+metamodel SO work.                                dard method.
+  Past work  shows  that  the method  Std-Exploit
+(denoted in past work as method Am) systematically    4.2. Pure Exploration Methods
+outperforms method Std-Std (denoted in past work as     First, we consider the 100% exploration setting, in which
+Aφ). In other words, past work shows the added value    only exploration points are simulated. This allows us
+of using analytical domain information in the exploita­    to directly benchmark, in a high-dimensional traffic
+tion step of an SO algorithm for both signal control pro­    optimization setting, the performance of the proposed
+blems (Osorio and Bierlaire 2013; Osorio and Chong    sampling approach compared with that of the stan­
+2015; Osorio and Nanduri 2015a, b; Chen, Osorio, and   dard uniform sampling approach. Because 100% of
+Santos 2019) and for model calibration problems (Zhang,    the simulation budget is allocated to exploration, no
+Osorio, and Fl¨otter¨od 2017).                                exploitation step is carried out. Thus, methods Std-Std
+  The algorithms of rows 1 and 2 have a common   and Std-Exploit are equivalent and are referred to, in
+general-purpose metamodel, which does not use the    this section, as the standard approach. Similarly, meth­
+analytical domain information. Thus, their comparison   ods Explore-Std and Explore-Exploit are equivalent
+serves to evaluate the added value of complementing a   and are referred to as the proposed approach. In this
+general-purpose SO algorithm with a domain-specific    section, for each method, we carry out only three SO
+exploration strategy. The algorithms of rows 3 and 4    runs (instead of three SO runs for each initial point)
+have a common metamodel that uses analytical domain    because exploration-only methods do not use any ini­
+information. Thus, their comparison serves to evaluate     tial point information.
+the added value of using analytical domain informa­    We compare  the performance  of  the proposed
+tion for exploration given that it is already used for    approach to that of the standard, uniform sampling,
+exploitation. The comparison of the algorithms of rows    approach. Both plots of Figure 8 display the distribu­
+2 and 4 serve to evaluate the added value of using the    tions of objective function estimates obtained from all
+analytical domain information for either exploration or    50 points of all three algorithm runs; that is, each distri­
+exploitation.                                           bution considers a total of 150 points. The left (right)
+  For each algorithm instance, we perform experi­    plot displays the distribution as a histogram (empirical
+ments that allocate either 10%, 50%, or 100% of the sim­     cdf). The distribution of the proposed (standard) ap­
+ulation budget for exploration, whereas the remaining    proach is displayed in black (red; color online). The x-
+simulation budget  (i.e., 90%, 50%, and 0%, respec­    axis represents the objective function estimate. For the
+tively) is used for exploitation. For a 10% (50%) explo­     left plot, the y-axis represents the occurrence. For the
+ration budget, the exploration step is carried out in the    right plot, for a given x-value, the corresponding y-
+(10i   9)th ((2i   1)th) SO iteration for i in {1,2,3,:::}.      value represents the proportion of observations (out of
+  To estimate the objective function, for each signal    the 150) that have an objective function estimate lower
+plan, we take the sample mean from five simulation    than x. For both plots, the distribution of the proposed
+replications. For each replication, we record, for every    approach is shifted to the left of that of the standard
+minute of the non-warmup period (5:20–6:00 p.m.), the    approach. This means that points with a lower objective
+number of vehicles in the network. The objective func­    function estimate (i.e., well-performing points) have a
+tion realization is computed as the average (over time)    higher  chance  of  occurrence under  the proposed
+number of vehicles in the network.                     approach than under the standard approach. This
+  Each algorithm run is terminated once a total of 250    figure shows that the proposed exploration method
+simulation evaluations are carried (this is known as    indeed finds points with good performance.
+the computational budget). We use five simulation      Figure 9 displays, for each algorithm run, the value
+replications per point; thus, the computational bud­    of the current iterate (i.e., decision vector that leads
+get allows us to simulate a total of 50 points. For each    to the best objective function estimate found so far) as
+exploration budget, we consider three initial points,    a function of the algorithm iteration. The runs of the
+
+=== PAGE 16 ===
+                                                  Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+16                                                                                          Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS
+
+
+Figure 8. (Color online) Distribution of the Objective Function Estimates Obtained for a 100% Exploration Budget by the Pro­
+posed Approach (i.e., Explore-Std or, Equivalently, Explore-Exploit) or by the Standard Uniform Exploration Approach (Std-Std
+or, Equivalently, Std-Exploit)
+
+
+
+
+
+proposed (standard) approach are displayed in black    enables continued exploration in high dimensions
+(red; color online). The black curves are systematically   compared with a general-purpose uniform approach.
+below the red curves (color online); this indicates that,    This suggests that the proposed approach is a more
+at a given iteration, the current iterates of the pro­     efficient exploration technique in high-dimensional
+posed approach outperform those of the standard    settings than a standard uniform approach.
+approach. For each of the three runs of the standard      For each of the three algorithm runs of each method,
+approach, there is no improvement after iteration 12,   we compare the performance of the best solution found
+whereas there is continued improvement for the pro­      (i.e., the final current iterate). We evaluate the perfor­
+posed approach. More specifically, for the proposed   mance of this best solution based on 50 simulation
+(standard) approach, the best solution  is found at    replications. Figure 10 displays, for each algorithm run,
+iterations 12, 29, and 45 (8, 8, and 12). This illustrates    the cdf across these 50 simulation observations. The
+how the information in the analytical network model
+
+
+                                                         Figure 10. (Color online) Cumulative Distribution Function
+                                                                 of the Average Number of Vehicles in the Network Achieved
+Figure 9. (Color online) Objective Function Estimate as a       by the Best Signal Plans Identified by Each Algorithm Run
+Function  of  the  Algorithm  Iteration  for  the  Proposed     of the Proposed Approach  (i.e., Explore-Std or, Equivalently,
+Approach (i.e., Explore-Std or, Equivalently, Explore-Exploit)     Explore-Exploit) or the Standard Uniform Exploration Approach
+or the Standard Uniform Exploration Approach (Std-Std or,     (Std-Std or, Equivalently, Std-Exploit) at 100% Exploration
+Equivalently, Std-Exploit) at 100% Exploration
+
+=== PAGE 17 ===
+Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS                                                      17
+
+x-axis represents the average number of vehicles in the    4.3. Methods That Combine Exploration and
+network, that is, the simulation-based estimate of the        Exploitation
+objective function. For a given value along the x-axis,    In this section, we consider the cases in which the SO
+the corresponding value on the y-axis shows the frac­   method contains an exploration component along with
+tion of simulation replications (out of 50) that are smal­   an exploitation component. We consider two cases: the
+ler than the value on the x-axis. Because the objective is     first (second) allocates 10% (50%) of the computational
+to minimize the expected number of vehicles in the    budget to exploration. We also include as a benckmark
+network, the more the cdf lies to the left of the figure,    a standard BO approach that also combines both explo­
+the better the performance of the underlying signal    ration and exploitation. The left (right) plot of Figure 11
+plan. The black (red; color online) curves represent the    considers the case of 10% (50%). Each curve considers a
+proposed (standard) approach. In Figure 10, the cdfs    given method and displays the cdf of the objective
+of the proposed approach are all to the left of those of    function estimates. Each cdf curve accounts for  all
+the standard approach. This indicates that all three    points simulated for that method (i.e., it considers the
+solutions found by the proposed approach outperform    three SO runs for each of the three initial points; this
+all three solutions of the standard approach. The pro­    leads to a total of 3 × 3 × 50  45050  450 points). For
+posed method yields points with an average objective    each plot, the x-axis represents the objective function
+function estimate  of 839  vehicles  in the network    estimate (i.e., the average number of vehicles in the net­
+compared with an average of 959 for the standard    work), and the y-axis considers the proportion of points
+approach. This corresponds to a 12.5% improvement.    (out of the 450) that have an objective function value
+This is substantial, particularly considering that the    smaller or equal to the x-value. For instance, the red
+NYC network is highly congested; hence, it is diffi­    curve (color online) in the right plot passes approxi­
+cult to find signal plans that substantially improve    mately through the point (1,500, 0.5); this indicates that
+performance.                                50% (i.e., a proportion of 0.5) of the points (out of the
+  In summary, when comparing methods that are pure    450) have an objective function estimate that is lower
+exploration methods (i.e., methods with a 100% explo­    than or equal to 1,500 vehicles in the network. Similar
+ration budget), the proposed approach outperforms the    to Figure 10, the more a curve is shifted to the left, the
+standard approach. It yields solutions with improved    better the performance of the corresponding method.
+performance and does so consistently across both the    For both exploration budgets of 10% and 50% (i.e., for
+algorithm runs and across the iterations of a given run.    both plots of Figure 11), the ranking of the methods is
+These results indicate that the analytical domain infor­    consistent. They indicate that, for a given exploration
+mation increases the chance of sampling points with    budget, the method that uses analytical domain infor­
+good performance; that is, there is an added value of    mation in both the exploration and the exploitation
+using analytical domain information to specify the ex­    step (i.e., Explore-Exploit) is the one that simulates the
+ploration strategy.                                 most points with good performance. The method that
+
+
+
+Figure 11. (Color online) Cumulative Distribution Function of the Average Number of Vehicles in the Network Consider­
+ing All Simulated Points for All Algorithm Runs and All Initial Points for a 10% (Left Plot) and 50% (Right Plot) Explora­
+tion Budgets
+
+=== PAGE 18 ===
+                                                  Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+18                                                                                          Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS
+
+
+uses the information only in the exploitation step (i.e.,     Exploit); (ii) regardless of the exploration technique
+Std-Exploit) performs second best, followed by BO and    used, there is an added value of using the analytical
+by the method that uses the information only in the   domain information in the exploitation step (i.e., Std-
+exploration step (i.e., Explore-Std), and finally by the    Exploit outperforms Std-Std, and Explore-Exploit out­
+method that does not use the information. Expectedly,    performs Explore-Std).
+for a low exploration budget of 10% (i.e., right plot), the      Figure 12 displays the same type of information as
+methods that use the analytical domain information in    that of Figure 9. Each curve considers a given method
+the exploitation step  (i.e., Std-Exploit and Explore-   and a given initial point and displays for a given algo­
+Exploit) have similar performance. As the exploration    rithm iteration (x-axis), the average objective function
+budget increases, so does the amount by which the    estimate of the current iterate (y-axis). The average is
+method that uses the analytical information in the explo­   computed over all three runs of the method for the given
+ration budget (Explore-Exploit) outperforms that which     initial point. Performance is now evaluated as the ability
+doesn’t (Std-Exploit).                                       of a method to identify points with good solutions (i.e.,
+  For both exploration budgets, the method that uses the   low objective function estimates) quickly  (i.e., within
+analytical information only for exploitation (Std-Exploit)   few iterations). Because BO is given an initial sample of
+simulates substantially more points with good perfor­    10 points rather than a single point as for the other meth­
+mance than the method that uses the analytical infor­    ods, the BO curves start at iteration 9 (note that iteration
+mation only for exploration (Explore-Std). This is also    indexing starts at 0). The estimated objective function
+expected because the exploitation method uses the ana­    value for BO at iteration 9 is that of the best point in the
+lytical information to identify local minima of the analyti­     initial sample. Figure 12 indicates that, at both explora­
+cal metamodel objective function. In other words, it aims    tion budgets (left plot for 10% and right plot for 50%),
+to identify points with optimal objective function values.    the methods that use analytical domain information in
+However, the exploration method samples points pro­   any way (exploitation and/or exploration) outperform
+portionally to their analytical objective function value.    those that do not (Std-Std and BO). At a 10% explora­
+Hence, points that are minima of the analytical metamo­    tion budget (left plot), the methods that use the analyti­
+del objective function have the highest sampling proba­     cal domain information in the exploitation step  (i.e.,
+bilities; however, points with similar but not as good    Explore-Exploit and Std-Exploit) (i) outperform those
+performance still have high sampling probabilities.           that do not (i.e., they outperform Explore-Std and Std-
+  In summary, the results of this figure indicate that,    Std) and (ii) have similar performance. At a 50% explo­
+when performance is measured in terms of the propor­    ration budget (right plot), these trends hold, but the
+tion of points sampled with low objective function esti­   amount by which the methods that use the analytical
+mates, then (i) regardless of the exploitation technique   domain information in the exploitation step outperform
+used, there is added value to using the analytical domain    those that do not is diminished. In particular, the perfor­
+information in the exploration step (i.e., Explore-Std out­   mance of the method that only uses the analytical
+performs Std-Std, and Explore-Exploit outperforms Std-   domain information in the exploration step (Explore-
+
+
+
+
+
+Figure 12. (Color online) Objective Function Estimate as a Function of the Algorithm Iteration for Each Method at 10% (Left
+Plot) and 50% (Right Plot) Exploration Budgets
+
+=== PAGE 19 ===
+Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS                                                      19
+
+
+Std) becomes similar to that of both of the methods that    Figure 12 that show the added value of using a higher
+use it in the exploitation step (Explore-Exploit and Std-    exploration budget when no analytical domain infor­
+Exploit).                                           mation is used for exploitation, and this is regardless
+  Consider the approach that uses a standard exploita­    of whether the exploration technique uses analytical
+tion method along with analytical domain information   domain information or not.
+in the exploration step (i.e., Explore-Std, black curves).      For the method that only uses analytical domain
+Compare its performance across the two exploration    information in the exploitation step (i.e., Std-Exploit;
+budgets  (i.e., across both plots). Note that both plots    third row plots) for both exploration budgets of 10%
+have the same y-axis ranges and can be directly com­   and of 50%, no current iterates are found through
+pared. This comparison reveals that, if analytical infor­    exploration. In other words, when analytical domain
+mation is only used in the exploration step, then there is    information is used for exploitation, a general-purpose
+an added value to having a higher exploration budget    exploration technique does not identify points with
+(i.e., the curves of the right plot outperform those of   good enough performance to become current iterates.
+the left plot). This is expected. Interestingly, this observa­      For the method that uses analytical domain informa­
+tion also holds for the method that does not use any ana­    tion for both exploitation and exploration (i.e., Explore-
+lytical domain information in either the exploration    Exploit; bottom row plots) for low exploration budgets,
+or the exploitation step  (Std-Std, red curves; color    few, but some, current  iterates are found through
+online). Standard general-purpose exploration techni­    exploration. An average of 1.3% of the current iterates
+ques are known to be inefficient in searching high-    per SO run are found through exploration. For the
+dimensional spaces. However, these plots indicate that,    higher exploration budget of 50%, 30% of the current
+when both the exploration and the exploitation steps use     iterates per SO run are found through exploration.
+general-purpose standard methods, then there  is an      Moreover, for a 50% exploration budget, the average
+added value in using a high exploration budget. In other   number of current iterates per SO run is doubled when
+words, in high-dimensional spaces, the use of general-    using the analytical domain information for both steps
+purpose exploration techniques may perform better   compared with only using it for exploitation; that is,
+than the use of general-purpose exploitation techniques.    Std-Exploit identifies 2.3 current iterates per SO run
+This is further illustrated in the analysis that follows.       compared with the 4.8 identified by Explore-Exploit.
+  Figure 13 evaluates the added value of the explora­    This contributes to an important challenge that has
+tion techniques by considering whether a current iter­    been identified in past work that uses analytical domain
+ate was identified by either an exploration step or an    information for exploitation: the difficulty of finding
+exploitation step. This analysis cannot be carried out   new current iterates for later iterations. This challenge
+for the BO benchmark because sampled points combine     is visible in the plots of Std-Exploit (third row): in the
+exploration and exploitation objectives. The plots in the     last half of the iterations (i.e., after iteration 25), only
+left (right) column consider a 10% (50%) exploration   two of the nine SO runs find current iterates. This is the
+budget. Each row of plots corresponds to a given    case for both exploration budgets (i.e., both left and
+method. Each plot displays all nine runs (i.e., three runs    right plots in the third row). However, when using the
+for each of the three initial points). Each curve depicts    analytical domain information for both exploration and
+the algorithm iteration (x-axis) versus the objective    exploitation, the number of new current iterates found
+function estimate of the current iterate (y-axis). If, at a    in the last 25 iterations is five (six) for the 10% (50%)
+given iteration, a new current iterate is found, then it is    exploration budget. This illustrates an important added
+labeled with a yellow circle (purple star) if it was found    value of using analytical domain information for both
+via exploitation (exploration). These graphs illustrate    exploration and exploitation steps: it enhances the abil­
+the extent to which exploration or exploitation contrib­     ity of the SO method to find new current iterates for
+ute to the identification of current iterates.                    later iterations.
+  For the methods that do not use analytical domain     The plots of Figure 14 evaluate the performance of the
+information in the exploitation step (i.e., Std-Std and    best signal plans identified by each method. The left
+Explore-Std;  first two rows of plots), the following     (right) plot corresponds to a 10% (50%) exploration bud­
+observations hold. For a low exploration budget of 10%     get. We proceed as for Figure 10; for each method, we
+(left plots): current iterates are found through exploita­    consider the final current iterate obtained from each of
+tion for the first few iterations and through exploration    the three initial points and each of the three algorithm
+for later iterations. For the higher computational bud­    runs. In other words, for each method, we consider the
+get of 50%, the majority of the current iterates are found    nine final points obtained. We evaluate the performance
+through exploration. In particular, for a given SO run,    of each point based on 50 simulation replications. Each
+an average of 92% (91%) of the current iterates are    curve of Figure 14 displays, for each method, the cdf
+found through exploration steps for Explore-Std (Std-    across these 450  (i.e. 9× 50) simulation observations.
+Std). These results are consistent with the findings of    Just as for Figure 10, the x-axis represents the average
+
+=== PAGE 20 ===
+                                                  Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+20                                                                                          Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS
+
+
+Figure 13. (Color online) Objective Function Estimate as a Function of the Algorithm Iteration for Each Run of Each Method at
+10% (Left Plot) and 50% (Right Plot) Exploration Budgets
+
+
+
+
+
+Note. Yellow circles (purple stars) indicate that a new current iterate was found through exploitation (exploration).
+
+
+
+number of vehicles in the network; the y-axis represents   more a cdf lies to the left of the figure, the better the per­
+the fraction of simulation replications (out of the 450)    formance of the underlying method. Each method is
+that are smaller than the value on the x-axis; and the    depicted by the same colors as in previous figures.
+
+=== PAGE 21 ===
+Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS                                                      21
+
+
+Figure 14. (Color online) Cumulative Distribution Function of the Average Number of Vehicles in the Network Achieved by
+the Best Signal Plans Identified by Each Method
+
+
+
+
+
+Note. The left (right) plot corresponds to a 10% (50%) exploration budget.
+
+
+  For both exploration budgets (i.e., both plots), all   mean of the method along the column is smaller than
+three methods that use the analytical domain informa­    that of the method along the row. We consider a 0.05
+tion in some form outperform the method that does    significance  level; the p-values that are below  this
+not (Std-Std). They also outperform BO. At a 10%    threshold (i.e., for which the null hypothesis is rejected)
+exploration budget (i.e., left plot), the methods that use    are displayed in bold. The first row of Table 3 indicates
+the analytical domain information for exploration (i.e.,    that all methods that use analytical domain information
+Explore-Std and Explore-Exploit) slightly outperform    for either exploration, exploitation, or both yield final
+the method that does not (Std-Exploit). This outperfor­    solutions that outperform those of the method that
+mance is more marked for a 50% exploration budget    doesn’t use it (Std-Std). The second row indicates that
+(i.e., right plot). Moreover, for a 50% exploration bud­    the final solutions of the method that use the analytical
+get, the method that uses the analytical domain infor­   domain information for both exploration and exploita­
+mation only for exploration outperforms the other two    tion (Explore-Exploit) outperform those of the method
+methods.                                                   that only uses the information for exploitation (Std-
+  Table 3 (Table 4) displays the p-values of t-tests to    Exploit). Table 4 indicates that all these observations
+compare the performance of the final solutions of each    also hold for an exploration budget of 50%. Moreover,
+method for a 10% (50%) exploration budget. Recall    at this higher exploration budget, we also observe that
+that, for each method, we obtained nine final solutions    the method that uses the analytical information only for
+(i.e., we ran three SO runs for each of three initial    exploration (Explore-Std) outperforms that which only
+points). For each of these final solutions, we carry out    uses it for exploitation (Std-Explore) (see p-value of the
+50 simulation replications. For a given method and    second row, last column).
+each of the 50 simulation replications, we compute the
+average performance across the nine points. The tables    4.4. Computational Efficiency
+display the p-values of one-sided independent (i.e.,   Each iteration of the SO algorithm involves three com­
+not paired) t-tests with 98 degrees of freedom. The    putationally intensive tasks:  (i) the exploitation step
+null hypothesis assumes equal means for both meth­      (i.e., solving the metamodel optimization problem); (ii)
+ods, and the alternative hypothesis assumes that the    the exploration step; and (iii) simulating the new point
+
+
+              Table 3. p-Values for Two-Sample Independent (i.e., Not Paired) t-Tests for a 10% Explora­
+               tion Budget
+
+
+                                          Std-Std           Std-Exploit          Explore-Exploit          Explore-Std
+
+                Std-Std                                   1 e1e-43               1 e1e-44               1 e1e-44
+                 Std-Exploit                                                            0.016                    0.27
+                Explore-Exploit                                                                                   0.94
+
+=== PAGE 22 ===
+                                                  Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+22                                                                                          Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS
+
+
+              Table 4. p-Values for Two-Sample Independent (i.e., Not Paired) t-Tests for a 50% Explora­
+               tion Budget
+
+
+                                          Std-Std           Std-Exploit          Explore-Exploit          Explore-Std
+
+                Std-Std                                   1 e1e-16               1 e1e-21               1 e1e-23
+                 Std-Exploit                                                            0.008                   0.002
+                Explore-Exploit                                                                                   0.35
+
+
+
+derived from (i) or (ii). Here, we compare the computa­   and lower bound constraints. Instead, the exploitation
+tional runtime required for these three tasks. We con­    step that uses analytical network model information
+sider the experiments carried out in Sections 4.2 and    solves a metamodel optimization problem with a non­
+4.3. They consist of a total of 270 exploration steps, 630    linear and nonquadratic objective function with non­
+exploitation steps, and 4,500 simulation evaluations.    linear equality constraints and lower bound constraints.
+The experiments were run on a laptop computer with   The metamodel optimization problem that uses analyti­
+an Intel Core i7 (2.30 GHz30 GHz) CPU and 12 GB of     cal network information is, hence, more challenging to
+RAM.                                                   solve and more runtime intensive.
+  Figure 15 displays the cdfs for the computational      Figure 15(e) shows that the runtimes needed for
+runtimes for the respective tasks. The x-axis represents    simulation are similar for all SO methods. The average
+the computational runtime required for the task in sec­    simulation runtime  is 466 seconds.  Finally, Figure
+onds. For a given value along the x-axis, the corre­     15(f) shows the total runtime per SO iteration. The iter­
+sponding value on the y-axis shows the fraction of    ation runtime is computed as the sum of the mean of
+observations that had runtimes smaller than the value    the simulation runtimes for each simulation replica­
+on the x-axis. For each method, the line colors are the    tion and of either the exploration or the exploitation
+same as for the plots of Section 4.3.                     runtime (depending on whether the iteration carries
+  Figure 15(a) shows the runtimes needed for the    out an exploitation or an exploration step). The mean
+exploration step. In this plot, the curves of Std-Std and    iteration  runtime  for  Std-Std  (Explore-Std,  Std-
+Std-Exploit overlap. Figure 15(b) shows a zoomed-in    Exploit, Explore-Exploit) is 481 (509, 1,450, 1,434) sec­
+section of Figure 15(a) so that the curves for Std-Std    onds, respectively. This shows, as indicated, that the
+and Std-Exploit can be seen in more detail. The meth­   methods with a standard exploitation step are faster
+ods that use the standard, uniform exploration (i.e.,    than those that use analytical domain information for
+Std-Std and Std-Exploit, red and green curves; color    exploitation.
+online) have a mean runtime of 0.1 seconds. Those that      Based on the results shown in Figure 15, (a) and (c),
+use analytical domain information for exploration    using analytical domain information for exploration
+(i.e., Explore-Std and Explore-Exploit, black and blue    takes about 80seconds longer than the standard uniform
+curves;  color  online)  have  a mean  runtime  of    exploration technique, and using this information for
+84 seconds. Thus, the use of the analytical domain    exploitation takes up to 3,500seconds longer than the
+information for exploration adds around 80 seconds to    standard exploitation technique. Section 4.3 shows that
+each exploration step compared with a standard explo­    the solutions obtained when using the analytical infor­
+ration method. The step-like appearance of Explore-    mation for exploration are either equivalent to or better
+Std and Explore-Exploit  is the result of having to     (in terms of objective function estimates) than those that
+resample components that do not satisfy the con­    use it for exploitation. Hence, the combined results of
+straints (see step 3 in Algorithm 1).                            final solution performance and runtime suggest that, if
+  Figure 15(c) displays the runtimes required for the    the analytical information is to be used for either explora­
+exploitation step. Figure 15(d) shows a zoomed-in sec­    tion or exploitation, then  it is beneficial to use  it for
+tion of the plot so that the curves for Std-Std and    exploration. Figure 15(f) confirms that using it for explo­
+Explore-Std can be seen in more detail. The methods    ration only  (i.e., Explore-Std) requires an average of
+that use a standard, polynomial metamodel for exploi­    509seconds per iteration compared with the 1,450seconds
+tation (i.e., Std-Std and Explore-Std) have low average    required when using  it for exploitation only (Std-
+runtimes of 1.4 seconds and 1.0 seconds, respectively.    Exploit). This corresponds to a 65% reduction in run­
+The methods that use the analytical domain informa­    time, achieving similar or better performance of the
+tion for exploitation  (i.e., Std-Exploit and Explore-     final solution.
+Exploit)  have  average  runtimes  of  1,764  and      Figure 16 displays a boxplot of the compute times
+1,694 seconds, respectively. The standard exploitation    per step of Algorithm 1. Note that the compute times of
+steps solve a metamodel optimization problem with a    step 2 when it is carried out as part of step 3(b)(iii) are
+quadratic objective function, linear equality constraints,    included as part of the compute times of step 3. This
+
+=== PAGE 23 ===
+Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS                                                      23
+
+
+Figure 15. (Color online) Computational Runtimes for (a, b) Exploration (per Point), (c, d) Exploitation, (e) Simulation, and (f)
+Total Computational Runtime per Iteration
+
+
+
+
+
+Notes. (a) Exploration. (b) Exploration (zoomed). (c) Exploitation. (d) Exploitation (zoomed). (e) Simulation. (f) Total runtime per iteration
+(zoomed).
+
+
+figure indicates that the intializations of step 0 require   met is low. This figure illustrates the low compute cost
+the most compute time (around 14seconds); this is due    of the proposed sampling technique.
+to compute times of substeps (c) and (d). The compute
+times of the constrained sampling of step 3 are low    5. Conclusion
+(around six seconds), indicating that the number of    This paper is motivated by the question of whether
+times needed to repeat step 3(b) until the constraints are    problem-specific structural information from analytical
+
+=== PAGE 24 ===
+                                                  Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+24                                                                                          Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS
+
+Figure 16. (Color online) Compute Times per Step of Algo­       First, because the objective function has to be integrated
+rithm 1                                                     in order for the inverse cdf sampling to work, there is a
+                                                need to find an objective function whose integral has a
+                                                        closed analytical form or is compute efficient to numer­
+                                                                  ically evaluate.
+                                                           In the experiments of this paper, each SO iteration
+                                                      involved either an exploration or an exploitation step.
+                                               The choice was systematic and predetermined. Future
+                                             work includes the design of a policy to decide between
+                                                         exploration and exploitation based on properties of past
+                                                      simulated points, such as properties of the sampled
+                                                      space and of the performance of the points. We also
+                                                            investigate possible ways to adapt the inverse cdf sam­
+                                                         pling method into a sequential design. This could be
+                                               done in a way similar to the expected improvement cri­
+                                                            terion in the efficient global optimization algorithm
+                                                               (Jones, Schonlau, and Welch 1998). The idea is to take
+                                                            into account points that have already been evaluated by
+                                                         the simulator so as to update the analytical model.
+models should be used to enhance the exploration
+                                                  Based on the updated analytical model, the sampling
+step, the exploitation step, or both the exploration and
+                                               mechanism would then be able to pick out the points
+exploitation steps of general-purpose SO algorithms
+                                                    with better performance with greater probability. At the
+when attempting to solve high-dimensional transpor­
+                                              same time, it would also be useful to further incentivize
+tation SO problems. Past work in transportation SO
+                                                         the sampling mechanism to sample points far away
+has used general-purpose exploration (also known
+                                                 from previously evaluated points. In other words, sam­
+as sampling) techniques. We formulate a sampling
+                                                         pling from a distribution that conditions on the set of
+technique that enables efficient stochastic simulation-
+                                                 sampled points can contribute to enhanced exploration.
+based transportation optimization. It puts forward the
+                                                         This work builds upon a general-purpose sampling
+idea of making use of a compute-efficient analytical net­
+                                              mechanism in univariate continuous space, the inverse
+work model to exploit approximate problem structure
+                                                        cdf sampling method. The generalization of this work
+in the sampling mechanism. This increases the proba­
+                                                            to efficiently sample in discrete or combinatorial spaces
+bility of sampling points with good performance, still
+                                                                         is of interest. Problem-specific surrogates defined as
+having a nonzero chance of sampling in other regions                                                    mathematical programs have been used to enhance the
+for exploration.                                                           exploitation performance of discrete SO algorithms
+  Validation experiments on a toy network indicate                                                     (Zhou, Fields, and Osorio 2023). Their use to enhance
+that the proposed sampling distribution shares impor­                                                        the exploration performance is an open question.
+tant trends with the underlying simulation-based sam­
+pling distribution, making  it a suitable exploration   Acknowledgments
+method. Moreover,  it differs substantially from the    The authors thank the New York City Department of Trans­
+most commonly used uniform sampling distribution.       portation, in particular Jingqin Gao, Mohamad Talas, and
+ A high-dimensional, fixed-time signal control case    Michael Marsico, for providing us with the simulation model
+                                                                    for Midtown Manhattan. T. Tay would also like to thank the
+study in Midtown Manhattan compares methods that
+                                                   Agency for Science, Technology and Research (A*STAR) Sin­
+use the analytical model information for the exploration
+                                                        gapore for funding his work.
+step, the exploitation step, or both steps. Methods that
+use the analytical information for exploration, exploita­   References
+tion, or both outperform those that do not, including    Abramowitz M, Stegun IA (1964) Handbook of Mathematical Functions:
+standard Bayesian optimization. Using the information        With Formulas, Graphs, and Mathematical Tables, vol. 55, no. 11
+for exploration only achieves similar results than using        (Dover Publications, New York).
+                                                                     Balakrishna R, Koutsopoulos H (2008) Incorporating within-day tran­
+it for exploitation only, reducing the overall compute
+                                                                                     sitions in simultaneous offline estimation of dynamic origin-
+time by 65%. Thus, the proposed method can be used as          destination flows without assignment matrices. Transportation
+part of an optimization framework to quickly and effi­          Res. Rec. 2085(1):31–38.
+ciently identify solutions with good performance when      Barcel´o J (2010) Fundamentals of Traffic Simulation, International Series in
+there exists prior information on the structure of the         Operations Research & Management Science, vol. 145 (Springer,
+                                                 New York).
+problem.                                                                Ben-Akiva M, Cuneo D, Hasan M, Jha M, Yang Q (2003) Evaluation of
+  Whereas the use of inverse cdf sampling shows         freeway control using a microscopic simulation laboratory. Trans­
+promising results, there are some limitations to its use.           portation Res. Part C Emerging Tech. 11(1):29–50.
+
+=== PAGE 25 ===
+Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS                                                      25
+
+
+Bocharov P, D’Apice C, Pechenkin A, Salerno S (2004) Modern Proba­     Osorio C, Atasoy B (2021) Efficient simulation-based toll optimization
+      bility and Statistics: Queueing Theory (Brill Academic Publishers,          for large-scale networks. Transportation Sci. 55(5):1010–1024.
+     Zeist, Netherlands), 96–98.                                      Osorio C, Bierlaire M (2013) A simulation-based optimization frame­
+Campbell SL, Meyer CD (1991) Generalized Inverses of Linear Transforma­       work  for urban transportation problems. Oper.  Res.  61(6):
+      tions, Classics in Applied Mathematics, vol. 56 (SIAM, Philadelphia).          1333–1345.
+Casella G, Berger RL (2002) Statistical Inference, 2nd ed. (Duxbury,     Osorio C, Chong L (2015) A computationally efficient simulation-
+     Pacific Grove, CA).                                                based optimization algorithm for large-scale urban transporta­
+Chen X, Osorio C, Santos BF (2019) Simulation-based travel time reli­          tion problems. Transportation Sci. 49(3):623–636.
+     able signal control. Transportation Sci. 53(2):523–544.                 Osorio C, Nanduri K (2015a) Energy-efficient urban traffic manage­
+Chen J, Chen Z, Zhang C, Jeff Wu CF (2022) APIK: Active physics-         ment: A microscopic simulation-based approach. Transportation
+    informed Kriging model with  partial  differential equations.            Sci. 49(3):637–651.
+   SIAM/ASA J. Uncertainty Quantification 10(1):481–506.               Osorio C, Nanduri K (2015b) Urban transportation emissions mitiga­
+Chong L, Osorio C (2018) A simulation-based optimization algorithm           tion: Coupling high-resolution vehicular emissions and traffic
+     for dynamic large-scale urban transportation problems. Transpor­        models for traffic signal optimization. Transportation Res. Part B
+     tation Sci. 52(3):637–656.                                               Methodology 81:520–538.
+Dantsuji T, Hoang NH, Zheng N, Vu HL (2022) A novel metamodel-     Osorio C, Yamani J (2017) Analytical and scalable analysis of transient
+    based framework  for  large-scale dynamic  origin-destination        tandem Markovian finite capacity queueing networks. Transpor­
+   demand calibration. Transportation Res. Part C Emerging Tech.           tation Sci. 51(3):823–840.
+     136:103545.                                                 Patwary AUZ, Huang W, Lo HK (2021) Metamodel-based calibration
+Djolonga J, Krause A, Cevher V (2013) High-dimensional Gaussian          of large-scale multimodal microscopic traffic simulation. Trans­
+    process bandits. Burges CJ, Bottou L, Welling M, Ghahramani Z,           portation Res. Part C Emerging Tech. 124:102859.
+    Weinberger KQ, eds. Adv. Neural Inform. Processing Systems, vol.    Paz A, Molano V, Martinez E, Gaviria C, Arteaga C (2015) Calibration
+    26 (Curran Associates, Inc., Red Hook, NY), 1025–1033.                    of traffic flow models using a memetic algorithm. Transportation
+Duris J, Kennedy D, Hanuka A, Shtalenkova J, Edelen A, Baxevanis P,          Res. Part C Emerging Tech. 55(4):432–443.
+    Egger A, et al. (2020) Bayesian optimization of a free-electron     Robert C, Casella G (1999) Monte Carlo Statistical Methods (Springer,
+     laser. Phys. Rev. Lett. 124:124801.                          New York).
+Greenhall A (2016) Experimentation in a ridesharing marketplace:     Rosenblatt M (1952) Remarks on a multivariate transformation. Ann.
+    Simulating a ridesharing marketplace. Accessed March 29,         Math. Statist. 23(3):470–472.
+    2023, https://eng.lyft.com/https-medium-com-adamgreenhall-     Schonlau M, Welch WJ, Jones DR (1998) Global vs. local search in con­
+    simulating-a-ridesharing-marketplace-36007a8a31f2.                     strained optimization of computer models. Lecture Notes Mono­
+Jin J, Ma X, Kosonen I (2017) A stochastic optimization framework for         graph Ser. 34:11–25.
+    road traffic controls based on evolutionary algorithms and traffic     Schultz L, Sokolov V (2018) Bayesian optimization for transportation
+     simulation. Adv. Engrg. Software 114:348–360.                              simulators. Procedia Comput. Sci. 130:973–978.
+Jones D, Schonlau M, Welch W (1998) Efficient global optimization of     Sebastiani MT, Luders R, Fonseca KVO (2016) Evaluating electric bus
+    expensive black-box functions. J. Global Optim. 13:455–492.                operation for a real-world BRT public transportation using simu­
+Kandasamy K, Schneider J, Poczos B (2015) High dimensional Bayesian          lation optimization. IEEE Trans. Intelligent Transportation Systems
+     optimisation and bandits via additive models. Bach F, Blei D, eds. Proc.          17(10):2777–2786.
+    32nd Internat. Conf. Machine Learn., vol. 37 (PMLR, New York), 295–304.    Sha D, Ozbay K, Ding Y (2020) Applying Bayesian optimization for
+Li P, Abbas MM, Pasupathy R, Head L (2010) Simulation-based opti­          calibration of transportation simulation models. Transportation
+    mization of maximum green setting under retrospective approxi­          Res. Rec. 2674(10):215–228.
+    mation framework. Transportation Res. Rec. 2192(1):1–10.            Snoeck A, Winkenbach M (2022) A discrete simulation-based optimi­
+Li C-L, Kandasamy K, Poczos B, Schneider J (2016) High dimensional          zation algorithm for the design of highly responsive last-mile dis­
+    Bayesian optimization via restricted projection pursuit models.          tribution networks. Transportation Sci. 56(1):201–222.
+    Gretton A, Robert CC, eds. Proc. 19th Internat. Conf. Artificial Intel­      Spitieris M, Steinsland I (2023) Bayesian calibration of imperfect com­
+     ligence Statist., vol. 51 (PMLR, New York), 884–892.                       puter models using physics-informed priors.  J. Machine Learn.
+Li Z, Tian Y, Sun J, Lu X, Kan Y (2022) Simulation-based optimization          Res. 24:1–39.
+     of large-scale dedicated bus lanes allocation: Using efficient     Stafford R (2006) The theory behind the “randfixedsum” function.
+    machine learning models as surrogates. Transportation Res. Part C        Accessed March 29, 2023, http://www.mathworks.com/mat
+    Emerging Tech. 143:103–827.                                             labcentral/fileexchange/9700-random-vectors-with-fixed-sum.
+Lu L, Xu Y, Antoniou C, Ben-Akiva M (2015) An enhanced SPSA algo­     Stevanovic J, Stevanovic A, Martin PT, Bauer T (2008) Stochastic opti­
+    rithm for the calibration of dynamic traffic assignment models.         mization of traffic control and transit priority settings in vissim.
+     Transportation Res. Part C Emerging Tech. 51:149–166.                        Transportation Res. Part C Emerging Tech. 16(3):332–349.
+Luong B (2009) Pseudo-inverse. Accessed March 29, 2023, https://    Sun L, Hong LJ, Hu Z (2014) Balancing exploitation and exploration in
+    www.mathworks.com/matlabcentral/fileexchange/25453-pseudo-          discrete optimization via simulation through a Gaussian process-
+     inverse.                                                          based search. Oper. Res. 62(6):1416–1438.
+MapQuestcom, Inc. (2018) New York City, NY, scale undetermined.    Tay T, Osorio C (2022) Bayesian optimization techniques for high-
+    Accessed March 29, 2023, http://www.mapquest.com.                  dimensional simulation-based transportation problems. Trans­
+Moriconi R, Kumar KS, Deisenroth MP (2020) High-dimensional           portation Res. Part B Methodology 164:210–243.
+    Bayesian optimization with projections using quantile Gaussian     Teklu F, Sumalee A, Watling D (2007) A genetic algorithm approach
+     processes. Optim. Lett. 14(1):51–64.                                          for optimizing traffic control signals considering routing. Comput.
+Nayebi A, Munteanu A, Poloczek M (2019) A framework for Bayesian         Aided Civil Infrastructure Engrg. 22(1):31–43.
+    optimization in embedded subspaces. Chaudhuri K, Salakhutdi­     TSS-Transport Simulation Systems (2015) Aimsun 8 Users’ Manual,
+    nov R, eds. Proc. 36th Internat. Conf. Machine Learn., vol. 97 (PMLR,          Version 8.0 (TSS, Barcelona, Spain).
+   New York), 4752–4761.                                        Tympakianaki A, Koutsopoulos HN, Jenelius E (2015) c-SPSA: Cluster-
+Osorio C (2010) Mitigating network congestion: Analytical models,         wise simultaneous perturbation stochastic approximation algo­
+    optimization methods and their applications. Unpublished PhD         rithm and its application to dynamic origin-destination matrix esti­
+     thesis, ´Ecole Polytechnique F´ed´erale de Lausanne, Switzerland.           mation. Transportation Res. Part C Emerging Tech. 55:231–245.
+
+=== PAGE 26 ===
+                                                  Tay and Osorio: A Sampling Strategy for High-Dimensional Optimization Problems
+26                                                                                          Transportation Science, Articles in Advance, pp. 1–26, © 2024 INFORMS
+
+
+Tympakianaki A, Koutsopoulos HN, Jenelius E (2018) Robust SPSA    Yun I, Park BB (2006) Application of stochastic optimization method
+    algorithms for dynamic OD matrix estimation. Procedia Comput.          for an urban corridor. Perrone LF, Lawson B, Liu J, Wieland F,
+      Sci. 130:57–64.                                                             eds. Proc. 2006 Winter Simulation Conf. (IEEE, Piscataway, NJ),
+Wang W, Wan H, Chang K-H (2016) Randomized block coordinate         1493–1499.
+    descendant STRONG for large-scale Stochastic Optimization.    Zhang C, Osorio C, Fl¨otter¨od G (2017) Efficient calibration techniques
+     Frazier P, Roeder T, Szechtman R, Zhou E, eds. 2016 Winter Simu­          for large-scale traffic simulators. Transportation Res. Part B Meth­
+     lation Conf. (IEEE, Piscataway, NJ), 614–625.                               odology 97:214–239.
+Wang Z, Hutter F, Zoghi M, Matheson D, de Feitas N (2016) Bayesian    Zhou T, Fields E, Osorio C (2023) A data-driven discrete simulation-
+    optimization in a billion dimensions via random embeddings. J.        based optimization algorithm for car-sharing service design.
+      Artificial Intelligence Res. 55:361–387.                                        Transportation Res. Part B Methodology 178:102818.
+Yin R, Liu Z, Zheng N (2022) A simulation-based model for continu­     Ziatdinov MA, Ghosh A, Kalinin SV (2022) Physics makes the differ­
+    ous network design problem using Bayesian optimization. IEEE          ence: Bayesian optimization and active learning via augmented
+     Trans. Intelligent Transportation Systems 23(11):20352–20367.              Gaussian process. Machine Learn. Sci. Tech. 3(1):015003.

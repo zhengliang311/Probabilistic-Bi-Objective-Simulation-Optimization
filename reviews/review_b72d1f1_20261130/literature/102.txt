@@ -1,0 +1,1153 @@
+
+=== PAGE 1 ===
+J Glob Optim (2017) 69:117–136
+DOI 10.1007/s10898-017-0496-y
+
+
+
+GOSAC: global optimization with surrogate
+approximation of constraints
+
+Juliane Müller1    · Joshua D. Woodbury2
+
+
+
+
+
+Received: 24 March 2016 / Accepted: 10 January 2017 / Published online: 28 January 2017
+© Springer Science+Business Media New York (outside the USA) 2017
+
+
+Abstract We introduce GOSAC, a global optimization algorithm for problems with com-
+putationally expensive black-box constraints and computationally cheap objective functions.
+The variables may be continuous, integer, or mixed-integer. GOSAC uses a two-phase opti-
+mization approach. The ﬁrst phase aims at ﬁnding a feasible point by solving a multi-objective
+optimization problem in which the constraints are minimized simultaneously. The second
+phase aims at improving the feasible solution. In both phases, we use cubic radial basis
+function surrogate models to approximate the computationally expensive constraints. We
+iteratively select sample points by minimizing the computationally cheap objective function
+subject to the constraint function approximations. We assess GOSAC’s efﬁciency on compu-
+tationally cheap test problems with integer, mixed-integer, and continuous variables and two
+environmental applications. We compare GOSAC to NOMAD and a genetic algorithm (GA).
+The results of the numerical experiments show that for a given budget of allowed expensive
+constraint evaluations, GOSAC ﬁnds better feasible solutions more efﬁciently than NOMAD
+and GA for most benchmark problems and both applications. GOSAC ﬁnds feasible solutions
+with a higher probability than NOMAD and GOSAC.
+
+
+
+
+
+This material is based upon work supported by the U.S. Department of Energy, Ofﬁce of Science, Ofﬁce of
+Advanced Scientiﬁc Computing Research, Applied Mathematics program under Contract Number
+DE-AC02005CH11231.
+
+Electronic supplementary material The online version of this article (doi:10.1007/s10898-017-0496-y)
+contains supplementary material, which is available to authorized users.
+
+B Juliane Müller
+    juliane.mueller2901@gmail.com
+
+    Joshua D. Woodbury
+    Joshua_woodbury@swissre.com
+1   Lawrence Berkeley National Laboratory, Computational Research Division, Center for
+    Computational Sciences and Engineering, Berkeley, CA, USA
+2   Swiss Re, Armonk, NY, USA
+
+                       123
+
+=== PAGE 2 ===
+118                                                                         J Glob Optim (2017) 69:117–136
+
+
+Keywords Black-box optimization · Computationally expensive constraints · Surrogate
+models · Radial basis functions
+
+Mathematics Subject Classiﬁcation 90C26 · 90C30 · 90C56 · 90C59
+
+
+Abbreviations
+
+GOSAC    Global optimization with surrogate approximation of constraints
+NOMAD   Nonlinear optimization by mesh adaptive direct search, version 3.6.2
+RBF        Radial basis function
+
+
+List of symbols
+
+ x                 Decision variable vector (may be continuous, integer, binary, mixed-
+                     integer)
+ xT               Transpose of x
+ d               Problem dimension
+ xli , xui , i = 1 . . . d  Variables’ lower and upper bounds
+Ω                 Feasible domain deﬁned by variables’ lower and upper bounds
+Ωc                Feasible domain deﬁned by all constraints
+ I                 Index set of integer variables
+  f (·)              Objective function, computationally cheap
+ c j(·), j = 1 . . . m  Computationally expensive black-box constraint functions
+ s j(·), j = 1 . . . m  Response surface for the jth constraint function
+S                 Set of already evaluated points, S = {x1, . . . , xn}
+ n0             Number of points in initial experimental design
+
+
+1 Introduction
+
+Computationally expensive black-box global optimization problems arise in many engineer-
+ing application areas. Objective and constraint function values are often computed by solving
+large systems of differential equations, which may take from several minutes to hours or even
+days, and analytical descriptions of the functions are not available (black-box). We want to
+ﬁnd a near-optimal solution while doing only very few expensive simulation model evalua-
+tions in order to keep the optimization time reasonable. Derivatives, which are important for
+optimization algorithms such as sequential quadratic programming (see, for example [30]),
+are generally not available. Numerically approximating derivatives requires many expensive
+function evaluations and may be too inaccurate. Moreover, conﬁdentiality restrictions of the
+simulation codes and the often huge number of operations limit the applicability of auto-
+matic differentiation methods. Hence, derivative-free optimization methods are needed [7].
+We generally do not know whether there are several local and global optima because the
+simulation model is black-box. Thus, our goal is to develop methods that are able to escape
+from local optima and ﬁnd a good approximation of the global optimum.
+   In order to optimize computationally expensive, black-box, multi-modal problems, com-
+putationally cheap surrogate models (also known as response surface models or metamodels),
+whose evaluation takes only a fraction of a second, can be used to approximate the expensive
+
+123
+
+=== PAGE 3 ===
+J Glob Optim (2017) 69:117–136                                                         119
+
+
+simulation model [6]. Throughout the optimization algorithm, the surrogate model’s func-
+tion value prediction is exploited in order to guide the search for new sample points. The
+surrogate model is updated in every iteration with the new data. The sample point selection
+method must guarantee a balance between local and global search. We must be able to locally
+search for improvements in the vicinity of the best point found so far (exploitation) as well
+as globally in order to detect new promising valleys of the objective function landscape in
+which the global optimum may be located (exploration, see, for example, [36]).
+   Several optimization algorithms have been developed for problems whose computational
+expense is incurred when evaluating the objective function [10,14,16,17,23–26,35,36,40,
+43]. Algorithms for problems that have in addition to computationally expensive objective
+functions also computationally expensive black-box constraints are scarce [4,17,27,28,31,
+33,37]. Furthermore, in many applications, the computational expense arises only when eval-
+uating the constraint functions whereas the objective function evaluation is computationally
+inexpensive. For example, in an environmental engineering problem, the goal may be to
+clean up contaminated groundwater at minimal cost [13]. Computing the cost of the cleanup
+is computationally cheap and depends, for example, on the number of wells that are operated
+and their pumping rates. The remaining contaminant in the groundwater given the current
+pumping strategy, however, must be computed with a computationally expensive simulation
+in which a system of partial differential equations is solved. Previously, problems with cheap
+objectives and expensive constraints have been addressed by minimizing a penalized objec-
+tive function subject to box constraints (see, for example, [13,39] and [42, Section 6]), which
+turns the objective function into a computationally expensive black box. The adjustment
+of the penalty factor is, however, a delicate task. Reference [33] showed that using surro-
+gate models for the constraints performs better than using a surrogate model for a penalized
+objective function.
+  Our optimization problem is formulated as follows:
+
+                      minimize  f (x)                                             (1a)
+                                x
+                                    s.t. c j(x) ≤0,  j = 1 . . . m,                                (1b)
+           −∞< xli ≤xi ≤xui < ∞, i = 1 . . . d,                     (1c)
+                              xι ∈Z for ι ∈I                                           (1d)
+
+where  f (·) denotes the computationally cheap objective function, which may or may not
+be black-box, c j(·), j = 1, . . . , m denote the m computationally expensive black-box con-
+straints (we assume that all constraints are computationally expensive and black-box), and
+xli and xui , i = 1, . . . , d denote the lower and upper bounds for the d variables. In addition,
+there may be integrality constraints for some variables xι,  ι ∈I, where I ⊆{1, . . . , d}. In
+the following, we denote by Ω the box-constrained variable domain deﬁned by xli , xui , and I.
+We denote by Ωc the feasible variable domain deﬁned by xli and xui and the constraints c j(·).
+If the functions  f (·) and c j(·), j = 1, . . . , m are continuous in Ω, then Ωc is a compact set
+and there is a global minimum of  f in Ωc.
+   According to the constraint taxonomy [18], our constraints are “QRSK” constraints,
+i.e., Quantiﬁable (the degree of feasibility can be quantiﬁed rather than being “feasible”
+or “infeasible”), Relaxable (meaningful outputs from the simulation can be obtained even
+if the constraints are violated), Simulation (a costly computer simulation must be used to
+determine feasibility of an input vector), and Known (we know that the constraint is present
+and the simulation model will not crash for any variable input vector).
+
+
+                       123
+
+=== PAGE 4 ===
+120                                                                         J Glob Optim (2017) 69:117–136
+
+
+  We introduce the algorithm Global Optimization with Surrogate Approximation of
+Constraints (GOSAC). GOSAC exploits the information from the computationally cheap
+objective function for selecting sample points at which the computationally expensive con-
+straints will be evaluated in each iteration. We use radial basis function (RBF) surrogate
+models to approximate the expensive constraints in order to predict the feasibility of poten-
+tial sample points. In each iteration of the algorithm, we select a new point either by solving a
+computationally cheap approximation optimization problem (local search) or by maximizing
+the minimum distance to already evaluated points (global search).
+  A major difﬁculty of black-box constrained problems is ﬁnding feasible points. Since the
+constraint function evaluation is computationally expensive, the feasibility of a point can be
+veriﬁed only after the time-consuming simulation. If the feasible domain Ωc is very small
+in comparison to Ω, even just ﬁnding a single feasible point is extremely challenging. In
+GOSAC, we use a two-phase approach. First, we formulate a multi-objective optimization
+problem in which we minimize the constraints simultaneously in order to ﬁnd a ﬁrst feasible
+point. In the second optimization phase, the goal is to improve the best feasible point found
+so far.
+  To our knowledge, there are no other algorithms that exploit surrogate models and that
+are speciﬁcally designed for problems with computationally cheap objective functions, com-
+putationally expensive constraints, and that may have integrality constraints. The algorithm
+NOMAD [17] (Nonlinear Optimization by Mesh Adaptive Direct Search, version 3.6.2) is
+able to address optimization problems with black-box constraints and black-box objective
+functions. However, NOMAD cannot exploit the fact that the objective function is computa-
+tionally cheap. The algorithm DFL-GEN [19] is also able to address mixed-integer problems
+with black-box constraints and objective functions. DFL-GEN uses a penalty approach for
+handling the constraints and is not designed to exploit the computationally cheap objective
+function information.
+   In contrast to extreme barrier [2] and progressive barrier approaches [3] for handling con-
+straints, GOSAC does not reject any infeasible points from consideration. In the extreme
+barrier approach, all infeasible points are rejected, whereas in the progressive barrier
+approach, points that exceed a progressively tighter threshold on the constraint violation
+are rejected. GOSAC uses all constraint information obtained so far for ﬁtting the surrogate
+models of the constraints. Since obtaining the constraint function values is computationally
+expensive, we do not want to discard any information.
+   Secondly, ﬁlter approaches [9] address constrained optimization problems by aggregating
+all constraints into a single constraint violation function and then solving a biobjective opti-
+mization problem whose objectives aim at attaining feasibility and reducing the objective
+function value simultaneously. In contrast to this approach, GOSAC ﬁrst addresses the fea-
+sibility problem by minimizing all constraints simultaneously in Optimization Phase I, and
+then addresses the problem of improving the objective function value in Optimization Phase
+II. In many application problems, just ﬁnding a ﬁrst feasible point can be extremely difﬁcult
+and minimizing the cheap objective function simultaneously with the expensive constraints
+may lead to evaluating more infeasible points than otherwise necessary.
+   Lastly, augmented Lagrangian functions [5,13] reformulate the nonlinear black-box con-
+strained problem into a box constrained problem by incorporating the constraints in the
+objective function. Initial penalty and Lagrangian parameters have to be chosen and are iter-
+atively updated. GOSAC does not require this kind of parameter adjustment because the
+constraints are treated separately and are not lumped into the objective function.
+  The remainder of this paper is organized as follows. In Sect. 2, we brieﬂy review sur-
+rogate models (in particular RBFs) and describe GOSAC in detail. In Sect. 3, we compare
+
+123
+
+=== PAGE 5 ===
+J Glob Optim (2017) 69:117–136                                                         121
+
+
+GOSAC to the derivative-free algorithms NOMAD and MATLAB’s genetic algorithm (GA)
+on several computationally cheap test problems with continuous, integer, binary, and mixed-
+integer variables in order to investigate performance differences between the algorithms for
+a variety of problem characteristics in a computationally efﬁcient way. We then compare the
+algorithms on two environmental application problems. Firstly, we consider the agricultural
+management of the Cannonsville watershed in upstate New York (pure integer problem)
+where the optimization goal is to minimize the costs of implementing a management prac-
+tice that will reduce the phosphorus load to a given threshold by retiring agricultural lands
+with high nutrient runoff. Secondly, we apply GOSAC to a pump-and-treat system design
+optimization problem. The goal is to clean and prevent further contamination of an aquifer
+at minimal cost. Finally, we draw conclusions in Sect. 4.
+
+
+2 Surrogate models and surrogate model algorithms
+
+2.1 Previous surrogate model algorithms for problems with expensive objective
+    functions
+
+Surrogate models are computationally inexpensive approximations that are used to replace
+the costly simulation model during the optimization process [6]. Denote g(x) the computa-
+tionally expensive simulation model output at the point x. Then g(x) = s(x) + ϵ(x), where
+s(x) denotes the surrogate model approximation, and ϵ(x) represents the difference between
+the true function value and the surrogate model prediction. The surrogate model s(x) is com-
+putationally cheap to build and evaluate. Hence, during the optimization process, we exploit
+the information of s(x) to determine points in the variable domain that have a low predicted
+function value at which we do the next expensive evaluation of g.
+   Different types of surrogate models have been developed. There are interpolating models
+such as kriging [20,21] and RBFs [32]. Both model types have been used for optimizing
+problems with computationally expensive objective functions [10,14,16,27,28,34,36,43].
+Polynomial regression models [29] and multivariate adaptive regression splines [11] are
+non-interpolating surrogate models. Also, surrogate model ensembles that aim at exploiting
+different types of surrogate models have been developed [12,25,26,41].
+  Most surrogate model algorithms have been developed for problems where the compu-
+tational expense is incurred by evaluating the objective function and that do not have any
+constraints in addition to the variables’ lower and upper bounds. These algorithms generally
+follow the steps in Algorithm 1.
+
+
+
+
+Algorithm 1 General surrogate model algorithm for problems with computationally expen-
+sive objective functions
+1: Create an initial experimental design and do the expensive objective function evaluations at the selected
+   points.
+2: while Stopping criterion not met do
+3:    Fit or update the chosen surrogate model.
+4:   Use the information from the surrogate model to select the point xnew for doing the next expensive
+     function evaluation.
+5:  Do the expensive evaluation at xnew: fnew =  f (xnew).
+6: end while
+7: Return the best solution found during the optimization process.
+
+                       123
+
+=== PAGE 6 ===
+122                                                                         J Glob Optim (2017) 69:117–136
+
+
+   In Step 1 of Algorithm 1, an initial experimental design is generated (for example, by using
+Latin hypercube sampling, orthogonal arrays), and the computationally expensive objective
+function is evaluated at the chosen points. In general, any experimental design strategy may
+be used, but it must be guaranteed that the number and location of the points satisfy the
+conditions for ﬁtting the chosen surrogate model (for conditions for RBFs, see Sect. 2.3). In
+Step 3, the parameters of the surrogate model are computed based on the already evaluated
+points and their objective function values. Generally, any type of surrogate model may be
+used. The authors of [26] showed that RBFs and ensembles including RBFs perform gen-
+erally well and better than kriging models and ensembles including kriging. The surrogate
+model is used in Step 4 to predict the objective function values at unsampled points. This
+information is exploited for determining at which point the next computationally expensive
+objective function evaluation should be done in Step 5. The algorithm iterates until a prede-
+ﬁned stopping criterion, for example, a maximal number of allowed function evaluations or
+maximum CPU time is reached.
+   Although optimization problems with computationally cheap objective functions and
+expensive constraints are encountered in many application problems (see, for exam-
+ple, [38,42]), to our best knowledge, there are no contributions of algorithms in the literature
+that use surrogate model approximations of expensive black-box constraints and that explic-
+itly exploit the information from the computationally cheap objective function. In the
+following, we are going to adapt the general surrogate model algorithm framework for prob-
+lems of type (1).
+
+2.2 GOSAC: global optimization with surrogate approximation of constraints
+
+We developed the algorithm GOSAC for problems where evaluating  f (x) in Problem (1)
+is computationally inexpensive (milliseconds,  f (x) may or may not be given in analytical
+form) and evaluating the constraints is computationally expensive (several minutes to days).
+The goal is to ﬁnd a near optimal feasible solution while doing only few expensive constraint
+function evaluations. We exploit the cheaply available objective function information in
+order to ﬁnd promising candidate sample points (points with low objective function values).
+We do not know if a point is feasible until we have done the computationally expensive
+simulation for evaluating the constraints. Hence, in order to guide the search and increase the
+probability of selecting a feasible point with a low objective function value, we use surrogate
+models to approximate the computationally expensive constraints. We evaluate the expensive
+constraints to verify the feasibility of the selected point and we update the surrogate models
+of the constraints with the new data. The individual steps of GOSAC are described in detail
+in Algorithms 2, 3, and 4. In the following, we refer to points as “feasible” that satisfy all
+constraints (the computationally expensive constraints, box and integrality constraints). The
+box (and integer) constraints are satisﬁed by the sample point selection method.
+   Algorithm 2 starts in Step 1 by creating an initial experimental design with n0 points.
+The goal of this step is to obtain a good representation of Ω. We use a symmetric Latin
+hypercube design for selecting n0 = 2(d + 1) points, which is twice the number of points
+needed for ﬁtting a cubic RBF. Due to the presence of the simulation constraints, it cannot
+be guaranteed a priori that the points in the initial design are feasible. We have to do the
+expensive constraint function evaluations to determine the feasibility of each point in S0. If
+none of the points are feasible, we use Optimization Phase I (see Algorithm 3) which aims
+at minimizing all constraints simultaneously in order to ﬁnd a ﬁrst feasible point. We then
+go to Optimization Phase II (Algorithm 4) which aims at improving the best feasible point
+we have found so far.
+
+123
+
+=== PAGE 7 ===
+J Glob Optim (2017) 69:117–136                                                         123
+
+
+Algorithm 2 GOSAC: Global Optimization with Surrogate Approximation of Constraints
+1: Create an initial experimental design with n0 points. Ensure that integer constraints are satisﬁed if present.
+   Denote the set of points by S0. Do the cheap objective and the expensive constraint function evaluations
+    at the points in S0.
+2: Set n = n0 (the number of evaluated points) and S = S0 (the set of evaluated points).
+3: if The initial experimental design does not contain a feasible point then
+4:   Optimization Phase I: ﬁnd a ﬁrst feasible point (Algorithm 3).
+5: end if
+6: if Stopping criterion is not satisﬁed then
+7:   Optimization Phase II: improve the best feasible point found so far (Algorithm 4).
+8: end if
+9: Return the best solution found.
+
+
+Algorithm 3 GOSAC Optimization Phase I
+1: while Stopping criterion is not satisﬁed do
+2:    Fit a cubic RBF model to each constraint function (s j(x) = c j(x) + ϵ j(x), j = 1, . . . , m).
+3:   Solvethemulti-objectiveoptimizationproblemminx∈Ω s(x) = [s1(x), s2(x), . . . , sm(x)]T andobtain
+      the set of non-dominated points Y = {y1, . . . , yp}.
+4:   Discard all points yl for which ∥yl −xk∥2 < Δmin, ∀xk ∈S and yl ∈Y and denote the set of
+     remaining points by Y′.
+5:   Find the points in Y′ that violate the fewest constraints. For each remaining point, compute the sum
+     of constraint violations  mj=1 max{c j(x), 0}, and select the point with minimal sum as new sample
+     point xnew.
+6:  Do the expensive constraint function evaluations at the point xnew.
+7:   Update n = n + 1, S = S ∪xnew.
+8:    if All constraints are satisﬁed at xnew then
+9:     break
+10:   end if
+11: end while
+
+
+
+   ThegoalofOptimizationPhaseI(Algorithm3)istoﬁndafeasiblepoint.InStep2,weﬁtan
+RBF model to each individual constraint function, i.e., s j(x) = c j(x)+ϵ j(x), j = 1, . . . , m.
+The goal is to ﬁnd a point x for which c j(x) ≤0 for all  j = 1, . . . , m. Thus, we minimize
+all constraints simultaneously in order to ﬁnd this point (see Step 3):
+
+                     min s(x) = [s1(x), s2(x), . . . , sm(x)]T                        (2)
+                     x∈Ω
+
+From the solution set of this multi-objective optimization problem, we discard all points that
+are closer than Δmin to an already evaluated point (Step 4). We then select the non-dominated
+points that violate the fewest constraints and compute their sums of constraint violations, i.e.
+we compute  mj=1 max{c j(x), 0}. The point with the smallest sum of constraint violations is
+then selected as new evaluation point xnew (Step 5). We do the expensive constraint function
+evaluations at xnew (Step 6) and we update our number n of function evaluations and the
+set S with the new sample point (Step 7). If the new sample point satisﬁes all constraints
+(c j(xnew) ≤0 for all  j = 1, . . . , m), Optimization Phase I ﬁnishes and we go to Phase II
+(Algorithm 4).
+  Once a feasible point has been encountered during Optimization Phase I, the goal is to
+improve the feasible point in Optimization Phase II (Algorithm 4). In Optimization Phase II,
+we ﬁt a surrogate model to each of the m constraints, and thus we have a computationally
+cheap approximation of each constraint, denoted by s j(·),  j = 1 . . . m (Step 3). Given the
+computationally cheap constraint approximations and upper and lower variable bounds, we
+solve the computationally cheap auxiliary problem
+
+                       123
+
+=== PAGE 8 ===
+124                                                                         J Glob Optim (2017) 69:117–136
+
+
+Algorithm 4 GOSAC Optimization Phase II
+1: Denote by xbest the best feasible point in S and by fbest its objective function value.
+2: while Stopping criterion is not satisﬁed do
+3:   Compute m sets of surrogate model parameters corresponding to the m constraints based on the data
+      pairs xk, c j(xk )nk=1, j = 1 . . . m, and denote by s j(·) the corresponding surrogate models.
+4:    if The feasible variable domain deﬁned by   and s j(·) is not empty then
+5:     Minimize the objective function  f (x) such that s j(x) ≤0, j = 1 . . . m, xli ≤xi ≤xui , i = 1 . . . d,
+       and xι ∈Z for ι ∈I. Denote the minimum point by xtemp.
+6:       if ∥xtemp −xk∥2 <   min, for any xk ∈S then
+7:       Find xnew ∈arg max {  (x, S)}.
+                     x∈
+8:      else
+9:       Set xnew = xtemp.
+10:    end if
+11:   else
+12:     Find xnew ∈arg max {  (x, S)}.
+                    x∈
+13:   end if
+14:  Do the computationally expensive constraint evaluations at xnew.
+15:    if c j(xnew) ≤0 for all j = 1 . . . m and  f (xnew) < fbest then
+16:     Update xbest = xnew and fbest =  f (xnew).
+17:   end if
+18:   Update n = n + 1, S = S ∪xnew.
+19: end while
+20: Return the best solution found (xbest, fbest).
+
+
+
+                            minimize  f (x)                                      (3a)
+                                        x
+                                             s.t. s j(x) ≤0,  j = 1 . . . m                          (3b)
+                                    xli ≤xi ≤xui                                         (3c)
+                                      xι ∈Z for ι ∈I                                     (3d)
+
+in order to ﬁnd a new sample point (Step 5). Note that we minimize the true objective function
+inProblem(3)becauseevaluating f (x)iscomputationallycheap,andwecanthereforeexploit
+this cheaply available information for selecting the next sample point. However, since s j(·),
+ j = 1 . . . m, are approximations of the true constraint functions, it is possible that the feasible
+variable domain of Problem (3) is empty. In this case, we want to improve the global ﬁt of the
+surrogate models for the constraints by adding function evaluation points in rather unexplored
+regions of the variable domain (Step 12). If solving (3) leads to a solution that is too close
+to the set of already sampled points, which may happen if the surrogate surfaces are reﬁned
+only locally by repeatedly sampling in the vicinity of xbest, we choose as a new sample point
+the one that maximizes the minimum distance to S (Step 7).
+  We do the computationally expensive constraint evaluations at the newly selected point
+(Step 14). If we have m individual simulation models for computing the m constraint function
+values, we can do the constraint evaluations in parallel. For simplicity, we assume, however,
+that we only have one simulation model that outputs all m constraint function values. If
+necessary, we update the best point found so far (Step 16). We iterate until the stopping
+criterion (the maximum number of allowed expensive constraint evaluations) is satisﬁed.
+  GOSAC is able to escape from local optima because if solving (3) results in a point that
+is too close to S or if the feasible set of (3) is empty, we maximize the minimum distance to
+the set of already evaluated points. Hence, we sample in relatively unexplored regions of the
+variable domain, and thus we are able to detect new valleys where local and global optima
+may be located.
+
+123
+
+=== PAGE 9 ===
+J Glob Optim (2017) 69:117–136                                                         125
+
+
+   Solving the auxiliary optimization problems (2) and (3) is in general a global optimization
+problem. If Problem (3) is convex and the derivatives of the objective functions are either
+available analytically or can be cheaply approximated numerically, we can employ a gradient-
+based algorithm. However, if the auxiliary problem is multimodal, a global optimization
+algorithm should be used. The goal of employing a global optimization algorithm is that
+if only one more function evaluation can be done within the given computational budget,
+then the global minimum of the approximation Problem (3) is the best guess we can make.
+Generally, any optimization algorithm may be used to solve (2) and (3). Since GOSAC is a
+generic algorithm that is designed for problems that may also have integer constraints, we
+use a (multi-objective) genetic algorithm in our implementation.
+  The parameter Δmin is used to determine if two points are too close to each other to be
+considered equal (we use the Euclidean distance). For purely integer problems, Δmin = 1
+because for two points to be different, the distance must be at least one unit. For continuous
+and mixed-integer problems, we set Δmin = 0.001. Δmin determines how thorough the
+local search is (smaller values for Δmin lead to a more thorough local search). For problems
+with very narrow and steep minima, choosing a small Δmin may therefore be more suitable
+because small changes of the solution vector may lead to signiﬁcant improvements of the
+objective function value. Since the objective function is computationally cheap to evaluate,
+this knowledge is readily available and could be exploited for tuning Δmin.
+  GOSAC is a heuristic algorithm whose sampling strategy enables it to escape from local
+optima and explore the whole variable domain. GOSAC’s convergence is similar to a random
+search algorithm. Assuming there exists a globally optimal solution in Ωc, GOSAC will
+eventually ﬁnd this point as n →∞. In practice, however, we have to be satisﬁed with the
+best solution we can ﬁnd within a limited number of function evaluations (often only few
+hundred) because of the time required for a single simulation model evaluation.
+
+2.3 Radial basis functions
+
+In general, any surrogate model (kriging, polynomial regression models, MARS, RBF) may
+be used in our algorithm for approximating the constraints c j(·). Polynomial regression
+modelsandMARSarenon-interpolatingmodels.Sinceweassumethatoursimulationmodels
+are deterministic, we prefer interpolating models. Surrogate models are only approximations
+of the true expensive function and the predictions of interpolating models at already sampled
+points agree with the observed function values. Thus, with interpolating models, we can
+be sure that the surrogate model will be accurate at least at the already sampled points.
+The kriging model is interpolating and has the advantage that it gives an uncertainty estimate
+together with the function value prediction. For our purposes, however, kriging is not practical
+since the computation of the kriging model parameters is computationally efﬁcient only for
+low-dimensional optimization problems. Hence, we use RBF models. They are interpolating,
+their parameters are computationally cheaper to obtain than the kriging model’s, and RBFs
+have been shown to perform well in previous studies [26]. In particular, we use a cubic RBF,
+following the study by [43] in which various RBF kernels have been compared.
+  The RBF interpolant is deﬁned as
+
+                                         n
+                       sRBF(x) =    λkφ(∥x −xk∥2) + ρ(x)                        (4)
+                                 k=1
+
+where sRBF(x) denotes the prediction of the RBF model at the point x, λk, k = 1 . . . n, are
+parameters to be determined, φ(·) denotes the radial basis function (here cubic φ(r) = r3),
+
+                       123
+
+=== PAGE 10 ===
+126                                                                         J Glob Optim (2017) 69:117–136
+
+
+ρ(x) is a polynomial tail whose order depends on the chosen radial basis function type
+(here, the linear tail ρ(x) = β0 + βT x, β = (β1, . . . , βd)T ), and xk ∈S, k = 1 . . . n. The
+parameters of the RBF model are determined by solving a linear system of equations:
+
+                   Φ P  λ   C j
+                         =          .                                (5)
+                           PT 0  β      0
+
+The matrix in (5) is invertible if and only if rank(P) = d + 1 [32]. Hence, we need at least
+d +1 points in the initial experimental design. In GOSAC, we use twice this number of points
+and we regenerate the whole initial experimental design (all n0 = 2(d + 1) points) until the
+rank condition is satisﬁed. In (5),    ιν = φ(∥xι −xν∥2), ι, ν = 1 . . . n, 0 is a matrix with all
+entries 0 of appropriate dimension, and
+                ⎡   ⎤     ⎡ ⎤    ⎡ ⎤
+                          xT1 1          λ1          β1
+                          xT2 1          λ2          β2
+                P =            ,  λ =      β =           .                      (6)                                                                                                                                                                                                                                                                                ...                                                                                                                                                                                                                     ...                                                                                                                ⎢⎢⎢⎢⎢⎢⎣     ...         ... ⎥⎥⎥⎥⎥⎥⎦                                ⎢⎢⎢⎢⎢⎢⎣                                                                                                                                                                                                  ⎥⎥⎥⎥⎥⎥⎦                        ⎢⎢⎢⎢⎢⎣ βd ⎥⎥⎥⎥⎥⎦
+                          xTn 1          λn          β0
+
+  The entries of the right hand side of (5) are the values of the jth constraint, i.e., C j =
+[c j(x1), c j(x2), . . . , c j(xn)]T . Thus, for each constraint c j, j = 1 . . . m, we obtain a different
+parameter set when solving (5).
+
+
+3 Numerical experiments
+
+3.1 Test problems
+
+We assess the efﬁciency of GOSAC by solving a variety of computationally cheap test prob-
+lems and two computationally expensive application problems. The problems have various
+characteristics such as continuous, integer, binary, and mixed-integer variables, linear, nonlin-
+ear, and multimodal objective and constraint functions. The test problems, their identiﬁcation
+number, which we will use later on to refer to each problem, the number of continuous and
+integer variables, the number of constraints, and the global optimum (or best known solution)
+are summarized in Table 1. Problems 1–27 are the computationally cheap test problems. Most
+of the test problems are variants of one of six problems where we only change the number of
+integer variables (for example, Problems 2, 11, and 20 only differ with regard to the number
+of integer variables). We divided these problems into three groups, namely problems with
+mixed-integer variables, purely continuous problems, and purely integer problems. The inte-
+ger variables of Problems 1 and 4 as well as the variables of Problems 19, 20, 24, and 25 are
+binary variables. We provide the analytical descriptions of the cheap test problems in Sect. 1
+of the online supplement. By using the cheap test problems, we can assess the algorithm’s
+performance on problems with a large variety of characteristics in a computationally efﬁcient
+way.
+  Problem 28 is a hypothetical groundwater transport problem that is based on the three-
+dimensional ﬁeld case study of an aquifer described in the MT3DMS manual [44, Chapter
+7]. The goal is to clean up and prevent further contamination of the aquifer. The groundwater
+remediation is done by a pump and treat system. Contaminated water is pumped to the surface
+and treated to reduce the dissolved contaminant concentrations. The computational expense
+
+123
+
+=== PAGE 11 ===
+J Glob Optim (2017) 69:117–136                                                         127
+
+                present
+           types
+                  Variable               Mixed-integer                                                                                                                                                           Continuous                                                                                                                                                 Pure-integer
+
+
+
+
+
+  ∗  f     2.85 0 0   4.58    (−0.74)     −30665.54    682.94     (−119.14)    (0.57)      (-104.33) 0  1.60    (−0.74)     −30665.54    680.63   3.89 0     (−106.76) 13 0    (−0.42)     −30512.45  700
+
+
+
+
+
+  m
+    3 5 3 13 2 6 4 1 1 1 5 3 2 6 4 13 3 1 7 5 2 6 4
+
+
+
+
+
+    dC
+    2 3 2 7 19 3 4 7 15 1 5 3 25 5 7 11 5 2 0 0 0 0 0
+
+
+
+
+
+    dI
+    1 2 3 4 6 2 3 3 15 1 0 0 0 0 0 0 0 0 16 5 25 5 7
+
+
+
+             −1]                                                 −1]experiments                                     45]3                                      45]3                                      45]3
+                                                 [27,                                              [27,                                               [27,
+             ×            ×            ×                                           [−2.22554,                                                                                                                                                                    [−2.22554,numerical   ×                     45]                3π]  ×       45]                                   45]
+the       1]              1]2 1]2 10]3         [33,                 1]2                                           1]         [33,       10]3 1]2         1]2         [33,                                                             [0,                                                                                         [0,           [0,
+                                       ×in               [0,  [0,  [0,  ×                           [−3π,                          ×       [0,                     [0.2,      × ×                     ×   [0.2,                                    ×                   ×                                                                                       10]7 × × 3π]2                                                                                                                                 10]7                      ×    ×                                             10]7  12]10 π]30                                     9]used                                                                                                   102]         ×         102]                                                                                                                                                      102]         1] 10]3 10]3 1]8  10]25                            10]3 1]  10]25         1]8 10]3       1]16 10]3  10]25
+  Ω   [0,  [0,  [0,  [0,  [0,  [78,   [−10,   [−12,  [−π,  [−9,  [0, [0,  [0,  [78,   [−10,  [0,  [0,   [−3π,  [0,  [0,  [0,  [78,   [−10,
+problems
+Test
+
+1
+Table   ID 1 2 3† 4† 5† 6† 7† 8† 9† 10† 11 12 13† 14 15 16† 17 18† 19† 20† 21† 22† 23†
+
+                       123
+
+=== PAGE 12 ===
+128                                                                         J Glob Optim (2017) 69:117–136
+                present                                                                                                                                          constraints,           types                       of
+                  Variable                                                                                                       Mixed-integer        Pure-integer      number
+               m
+                                                                                                                                                    variables,
+                                                                                                                                                    continuous
+                              of
+
+  ∗  f     7.31 0    (1.18)     (−215.15)     (9886.0)       (277864.16)                                                                                         number
+                         dC
+                                                                                                                                                    variables,
+
+  m         13 3 1 1 1 1       integer
+                              of
+                                                                                         number
+                         dI
+
+    dC
+     0 0 0 0 32 0                                                                                                       domain,                                                                                                                               problems
+                                                                                                                      variable
+                                                                                                                                                               multimodal
+    dI         11 5 10 20 32 20          constrained†
+                                                                                                               found),                                                                                                                                     integer-)
+                                                                                value                                                           (and
+                                                                best
+                                                           box-                                                (or              10]3 1]2
+                  [0,       Ω             [0,
+      ×
+     ×                                     12]20                           value          1]8 10]3 3]10       1]64  11]20       number,
+  Ω    [0,  [0,  [0,   [−12,  [0,  [1,                 function
+                                                                                                                                                                                                identiﬁcation optimalcontinued
+
+1                                                                                                       problem∗globallyTable   ID   24† 25† 26† 27† 28 29  ID f
+
+123
+
+=== PAGE 13 ===
+J Glob Optim (2017) 69:117–136                                                         129
+
+
+that arises from calculating the operating costs of the system (the objective function value)
+is low (milliseconds). However, in order to compute the contamination constraint function
+value, the groundwater transport is simulated using MODFLOW96 [15]. A single simulation
+requires on average 2.5 min.
+  Problem 29 arises from the management of agricultural lands in the Cannonsville water-
+shed. The watershed consists of mostly forested and agricultural lands, for which dairy
+farming is the dominant type. Dairy farming has been shown to contribute high levels of
+phosphorus from runoff. Land management practices have been used to improve the water
+quality. Our goal is to minimize the cost of implementing land management practices, specif-
+ically land conversion, to reduce phosphorus runoff. In order to estimate the cost of the land
+conversion, a computationally inexpensive net present value approach is used. Computing the
+constraint function value, however, is computationally expensive (we use a modiﬁed version
+of the SWAT model 2005 [1]). More details for both application problems are in Sect. 2 of
+the online supplement.
+
+3.2 Setup of numerical experiments
+
+There is a lack of algorithms that are able to address optimization problems with compu-
+tationally cheap objectives and black-box expensive constraints and that may have integer
+constraints. Thus, we compared the performance of GOSAC to algorithms that are able to deal
+atleastwithgeneralblack-boxproblemsandintegralityconstraints.Weusethederivative-free
+algorithms NOMAD version 3.6.2 (implemented in the OPTI Toolbox [8]) and MATLAB’s
+genetic algorithm (GA). Note that neither of these methods has been explicitly developed for
+the type of optimization problems we consider here and this shows in the numerical results.
+These algorithms do not take full advantage of the information from the computationally
+cheap objective function throughout the search. In particular, NOMAD assumes that the
+objective and constraint function values are the output of the same black-box simulation.
+GAs are not suitable for computationally expensive problems because they generally require
+thousands of function evaluations to ﬁnd good solutions. These algorithms are, however,
+the only available “go-to” options that may be able to ﬁnd a feasible solution and whose
+implementations are readily available.
+  Our goal is to develop an efﬁcient algorithm that is able to ﬁnd good feasible solutions
+while doing very few constraint function evaluations. Hence, we compare the algorithm’s
+performance based on the best feasible solution found after the same maximum number of
+allowed black-box constraint simulations (our stopping criterion). We assume that we have
+a single black box that returns all m constraint function values for the given variable vector
+(rather than having to run m different black-box simulations), and thus the evaluation time
+of all m constraints is equal. We set the maximum number of allowable simulations to 50d
+for the computationally cheap test problems and to 500 for the application problems. We do
+30 trials for each test problem with each algorithm.
+
+3.3 Numerical results
+
+In the following, we summarize the major ﬁndings of our numerical experiments. The online
+supplement (Sect. 3) contains further numerical results. The ﬁrst crux of solving problems
+with computationally expensive black-box constraints is to ﬁnd a feasible solution. Table 2
+shows for a given problem the number of trials in which an algorithm was not able to ﬁnd
+a feasible solution (small numbers are better). For problems that are not shown in the table,
+all algorithms were able to ﬁnd a feasible solution in all 30 trials. We can see that, in total,
+
+                       123
+
+=== PAGE 14 ===
+130                                                                         J Glob Optim (2017) 69:117–136
+
+
+Table 2 Number of trials (out of                            ID     GOSAC   NOMAD   GA     Variable types present
+30) for which no feasible solution
+was found (small numbers are      1        13         –           18      Mixed-integer
+better)
+                              2        –          –            3
+
+                              3        –          –            2
+
+                              4        –          29          20
+
+                              12       –          21          10      Continuous
+
+                              16       –          –            8
+
+                              19       –          7            1       Pure-integer
+For problems that are not shown,
+all algorithms found a feasible      20       –          –            1
+solution in all 30 trials. Dash       28       –          24           1      Mixed-integer
+denotes that feasible points were                                     Total     13         81          64
+found in all 30 trials
+
+
+GOSAC is able to ﬁnd feasible solutions for more trials than NOMAD and GA (13 failed
+trials versus 81 and 64 failed trials). In particular, GOSAC only fails for one problem, whereas
+NOMAD and GA fail for a large number of trials for four and nine problems, respectively.
+Based on the numerical results, we see that GOSAC’s probability of ﬁnding a feasible solution
+for a given problem is between 56.7 and 100%, NOMAD’s success probability is between
+3.3 and 100%, and GA’s probability of ﬁnding a feasible solution is between 33.3 and 100%.
+   In particular, Problems 1 and 12 differ only with respect to the number of integer variables.
+We can see that GOSAC only had problems ﬁnding a feasible solution for the mixed-integer
+case (Problem 1), whereas NOMAD had difﬁculties ﬁnding feasible solutions for the contin-
+uous case (Problem 12). GA was more successful in ﬁnding feasible points for the continuous
+than the mixed-integer case. In general, these results show that GOSAC’s ﬁrst optimization
+phase is efﬁciently ﬁnding feasible solutions.
+   Table 3 shows the number of trials (out of 30) in which each algorithm ﬁnds a solution
+with a relative error of 1% or less (or an absolute error of 10−6 or less for problems whose
+optimal value is 0) for the computationally cheap multimodal problems (indicated by † in
+Table 1) and the application problems. We compute the relative error by
+
+                                                               f A −f ∗
+                                       re =       ∗      ,                                   (7)                                                                   f
+
+where   f A  is  the  best  feasible  objective function value found by algorithm A ∈
+{GOSAC, NOMAD, GA} in the given trial and f ∗is the function value at the global optimum
+(or the overall best solution found). The results show that for two test problems (Problems
+4 and 28), no algorithm was able to ﬁnd solutions within the given error bounds. Overall,
+we see that GOSAC ﬁnds solutions of the desired accuracy in more trials than NOMAD
+and GA (see the line “Total” that shows the sum for each column). GOSAC did not ﬁnd
+the desired solution accuracy for two problems, and NOMAD and GA both failed for eight
+problems. Section 3 of the online supplement contains a table in which we show the average
+best feasible function value found and the corresponding standard deviations. For reasons of
+space considerations, we summarize the results here only in terms of data and performance
+proﬁles [22].
+   Figures 1 and 2 show data and performance proﬁles, respectively, that illustrate the efﬁ-
+ciency of the algorithms and their performance relative to each other (see Sect. 4 of the online
+supplement for details of computing the proﬁles). The ﬁgures show two problem sets. The
+top parts of the ﬁgures are created by using all test problems, whereas the bottom parts are
+
+123
+
+=== PAGE 15 ===
+J Glob Optim (2017) 69:117–136                                                         131
+
+
+Table 3  For multimodal                            ID        GOSAC     NOMAD      GA      VT
+problems: the number of trials
+out of 30 in which each algorithm   3           12             29              –        MI
+ﬁnds a solution with a relative
+                              4           –              –               –error of ≤1% (or an absolute
+error of ≤10−6 for the problems    5           30             30              30
+with optimal value 0) of the        6           30             30              30
+optimal (best known) solution,
+                              7           25             –               –large numbers are better
+                              8           30             30              30
+
+                              9           –              –               1
+
+                              10          30             30              30
+
+                              13          30             30              30       C
+
+                              16          2              –               –
+
+                              18          30             30              30
+
+                              19          30             22              23              I
+
+                              20          30             30              11
+
+                              21          30             30              30
+
+                              22          30             30              30
+
+                              23          6              –               –
+
+                              24          27             2               3
+
+                              25          30             30              11
+
+                              26          30             –               –
+
+                              27          30             30              30
+VT  Variable  type, MI  mixed-   28          –              –               –
+integer, C continuous, I integer     29          5              –               –
+– That no trial came within the                                     Total        467            383             319
+given error tolerance
+
+
+created by using only the results of the “hard” test problems. The hard test problems exclude
+Problems 1, 3, 17, and 25. In particular, Problems 3, 17, and 25 have linear objectives and
+constraints.
+   Figure 1 shows data proﬁles for all algorithms for the accuracy level τ = 10−2 (percent-
+age of problems solved versus number of expensive simulations). We can see that for both
+problem sets (including and excluding easy test problems), GOSAC ﬁnds signiﬁcantly better
+solutions faster than NOMAD and GA (highest line is best). GOSAC solves approximately
+95% of the problems for the accuracy level τ = 10−2 within the allowed number of sim-
+ulations. NOMAD ﬁnds solutions with this accuracy for 20–25% and GA for about 10%
+of the problems. We can see that the exclusion of the easy problems slightly deteriorates
+the number of problems that NOMAD can solve (25% in the top ﬁgure, 20% in the bottom
+ﬁgure).
+  The performance proﬁles for the accuracy level τ = 10−2 is shown in Fig. 2 (fraction of
+problems where the performance ratio is at most α). The ﬁgure shows that GOSAC is able to
+solve more than 80% of the problems for both problem sets. NOMAD and GA solve about
+10% of the problems. In fact, as we exclude the easy test problems (bottom ﬁgure), we can
+see that GOSAC improves and NOMAD gets worse. This indicates that NOMAD is able
+to learn the characteristics of easy (linear) problems better than GOSAC. The performance
+proﬁle for τ = 10−2 shows, for example, that there is a difference of about 70% between
+
+
+                       123
+
+=== PAGE 16 ===
+132                                                                         J Glob Optim (2017) 69:117–136
+
+Fig. 1  Data proﬁles for all                 (a) 1
+problems (top) and hard
+problems (bottom) for accuracy                                             0.8                        GOSAC
+level τ = 10−2 (see Sect. 4 of the                                     GA
+online supplement for                          0.6                        NOMAD
+computation). We show thepercentage of problems solved by                δa(κ) 0.4
+Algorithm a ∈A (Δa(κ)) versus
+the number of simulations (κ),                  0.2
+where one simulation
+corresponds to evaluating all m                0
+constraints. a Data proﬁles for all                0     200    400    600    800   1000
+problems for accuracy level                      Number of expensive simulations
+τ = 10−2. b Data proﬁles for
+hard problems for accuracy level            (b) 1
+τ = 10−2
+                                             0.8                        GOSAC
+                                                        GA
+                                             0.6                        NOMAD
+                                                         δa(κ)                                             0.4
+
+                                             0.2
+
+                                       0
+                                        0     200    400    600    800   1000
+                                      Number of expensive simulations
+
+Fig. 2  Performance proﬁles for              (a) 1
+all problems (top) and hard
+problems (bottom) for accuracy                  0.8                         GOSAC
+level τ = 10−2 (see Sect. 4 of the                                       GA
+online supplement for                           0.6                        NOMAD
+computation). The proﬁles arebased on the average feasible                      ρa(α) 0.4
+objective function values. Shown
+is the fraction of problems                       0.2
+(ρa(α)) where the performance                                        0
+ratio is at most α for Algorithm                  1          2          4          8
+a ∈A. a Performance proﬁles                                                       Performance ratio α
+for all problems for accuracy
+level τ = 10−2. b Performance             (b) 1
+proﬁles for hard problems for
+accuracy level τ = 10−2                       0.8                          GOSAC
+                                                           GA
+                                                         NOMAD
+                                                          ρa(α) 0.6
+                                            0.4
+
+                                            0.2
+
+                                       0
+                                        1           2           4           8
+                                                      Performance ratio α
+
+
+
+GOSAC and NOMAD for the performance ratio α = 4. This means that for approximately
+70% of the problems NOMAD needs four times more simulations than GOSAC to ﬁnd an
+equally good solution.
+
+123
+
+=== PAGE 17 ===
+J Glob Optim (2017) 69:117–136                                                         133
+
+
+Fig. 3  Progress plots for the                                4                                               x 10
+groundwater application                         1.8
+                                       GOSAC
+(Problem 28). We show the best                                       GA
+function value found within the                   1.6   NOMADgiven number of function                                            value                                                                                                                                                       objective
+evaluations. The lowest line is the                 1.4
+best
+                                                                                                                                                function 1.2                                                                                                                      Average
+
+                                        1
+                                          0     100    200    300    400    500
+                                        Number of function evaluations
+
+
+Fig. 4  Progress plots for the                                              x 106
+watershed management                     10
+                                                              GOSAC
+application (Problem 29). We
+show the best function value                  8                           GA                                                            NOMADfound within the given number of                             valuefunction evaluations. The lowest                                              objective   6
+line is the best
+                                       4                                                                                                                                                function                                                                                                                      Average   2
+
+                                       0
+                                         0     100    200    300    400    500
+                                       Number of function evaluations
+
+
+
+   Figure 3 shows the progress plots for the pump and treat groundwater cleanup problem
+(Problem 28). We show the average best feasible objective function value found within
+the given number of simulations. Progress plots typically have a step shape because the
+algorithms generally do not ﬁnd an improved solution in every iteration (the selected point
+may be infeasible or it may be feasible but does not have a better objective function value),
+and therefore the best feasible solution found so far may stay the same over several iterations.
+The offset of the graphs from the vertical axis indicates the number of function evaluations
+that each algorithm needs to ﬁnd the ﬁrst feasible solution. We can see that NOMAD initially
+achieves a better function value than GOSAC, but NOMAD soon converges to a sub-optimal
+solution, whereas GOSAC makes continuously progress towards improved solutions. GA
+ﬁnds a ﬁrst feasible solution comparatively late (after more than 250 evaluations) and then
+improves the best solution only marginally. Thus, GOSAC’s global search approach and
+its use of all information obtained so far (global information rather than local search and
+information from a subset of the global information), proves more successful at solving the
+expensive application problem. In fact GOSAC outperformed the other algorithms for all 30
+trials.
+   In the watershed management application problem (Problem 29), the goal was to reduce
+the phosphorus runoff by 20% from the base case (when no land is converted). Figure 4
+shows the progress plot for this application. We can see that, initially, all algorithms make
+fast progress, and GOSAC outperforms GA and NOMAD. We investigated which land use
+type (corn or pasture) and wetness classes are the most cost efﬁcient for conversion (see
+Sect. 2.2 of the online supplement for more details about the problem). In the best solution
+found by GOSAC (also the overall best solution found by any algorithm), none of the pasture
+lands are converted. The cheapest way to satisfy the runoff constraint is by converting only
+corn lands. In a preliminary study, we also investigated the effect of various runoff reduction
+
+                       123
+
+=== PAGE 18 ===
+134                                                                         J Glob Optim (2017) 69:117–136
+
+
+goals (40 and 60% of base case) on the solution vector. We found that the best solution for
+both cases involved converting mostly corn lands. Only if the conversion of corn lands is
+not sufﬁcient to reach the phosphorus runoff reduction goal are pasture lands retired. When
+pasture lands must be converted in order to satisfy the runoff constraint, the costs increase
+nonlinearly.
+
+
+4 Conclusions
+
+We introduced the algorithm GOSAC (Global Optimization with Surrogate Approximation
+of Constraints) that aims at solving problems with computationally expensive black-box
+constraint functions and whose objective function is computationally cheap and possibly
+black-box. We developed GOSAC for problems that may have continuous, integer, or mixed-
+integer variables.
+  GOSAC uses surrogate models to approximate the constraints. GOSAC exploits the com-
+putationally cheaply available information from the objective function and the surrogate
+models for the constraints in order to iteratively select sample points at which the compu-
+tationally expensive constraints are evaluated in each iteration. GOSAC uses a two-phase
+approach. The ﬁrst phase aims at ﬁnding a feasible point by solving a multi-objective opti-
+mization problem that aims at simultaneously minimizing the cheap approximations of the
+expensive constraints. The second phase aims at improving the feasible objective function
+value.
+  GOSAC is the ﬁrst surrogate model algorithm that is able to address problems with compu-
+tationally expensive black-box constraints, computationally cheap (and possibly black-box)
+objective functions, and integer constraints. There are no other algorithms that have been
+developed for problems with these characteristics. Hence, in the numerical experiments, we
+compare GOSAC to a genetic algorithm and NOMAD version 3.6.2, which are both able to
+address black-box problems that may have integer constraints. Neither of these algorithms is,
+however, designed to exploit the cheaply available objective function information for guiding
+the search.
+  We compared the algorithms on 27 computationally cheap test problems, one groundwa-
+ter cleanup application problem, and one watershed management problem. The numerical
+experiments show that GOSAC is able to ﬁnd feasible solutions for more problems than GA
+and NOMAD. In fact, GOSAC failed to ﬁnd feasible solutions for less than 50% of the trials
+for only one problem, whereas NOMAD failed for several trials of four problems, and GA
+failed for several trials of nine problems. GOSAC has at least a 56.7% success rate in ﬁnding
+feasible solutions for a given problem, whereas NOMAD has a success rate of at least 3.3%
+and GA 33.3%).
+  The numerical results show that GOSAC is able to ﬁnd signiﬁcantly better feasible solu-
+tions than NOMAD and GA for 23 of the 27 cheap test problems and both application
+problems. Furthermore, data and performance proﬁles show that GOSAC is able to solve
+more problems than NOMAD and GA. GOSAC is able to ﬁnd high-accuracy solutions
+more efﬁciently. For multimodal problems, we showed that GOSAC is more successful than
+NOMAD and GA in ﬁnding solutions within ≤1% relative error of the global optimum.
+   Although many application problems have the characteristics considered here (cheap
+objective, expensive black-box constraints), there is no collection of analytical benchmark
+problems for assessing the solution quality of algorithms. Thus, our goal is to establish such
+a test bench starting with the problems we used here. Furthermore, the constraint function
+
+
+123
+
+=== PAGE 19 ===
+J Glob Optim (2017) 69:117–136                                                         135
+
+
+values may in practice not be the output of the same simulation model run and the evaluation
+times of the constraint functions may vary. Thus, an algorithm that is able to exploit “partial”
+information (some constraint function evaluations are done, others are still running) in an
+asynchronous parallel setting could speed up the optimization time.
+
+
+References
+
+
+ 1. Arnold, J., Srinivasan, R., Muttiah, R., Williams, J.: Large area hydrologic modeling and assessment part
+     1: model development. J. Am. Water Resour. Assoc. 34, 73–89 (1998)
+ 2. Audet, C., Dennis Jr., J.: Mesh adaptive direct search algorithms for constrained optimization. SIAM J.
+    Optim. 17(1), 188–217 (2006)
+ 3. Audet, C., Dennis Jr., J.: A progressive barrier approach for derivative-free nonlinear programming. SIAM
+      J. Optim. 20(1), 445–472 (2009)
+ 4. Basudhar, A., Dribusch, C., Lacaze, S.S.M.: Constrained efﬁcient global optimization with support vector
+    machines. Struct. Multidiscip. Optim. 46(2), 201–221 (2012)
+ 5. Bertsekas, D.: Constrained Optimization and Lagrange Multiplier Methods. Academic Press, New York
+    (1982)
+ 6. Booker, A., Dennis Jr., J., Frank, P., Seraﬁni, D., Torczon, V., Trosset, M.: A rigorous framework for
+    optimization of expensive functions by surrogates. Struct. Multidisc. Optim. 17, 1–13 (1999)
+ 7. Conn, A., Scheinberg, K., Vicente, L.: Introduction to Derivative-Free Optimization. SIAM. 1, 1–12
+    (2009). doi:10.1137/1.9780898718768.ch1
+ 8.  Currie, J., Wilson, D.: Foundations of Computer-Aided Process Operations, Chap. OPTI: Lowering the
+     Barrier Between Open Source Optimizers and the Industrial MATLAB User. Savannah, Georgia, USA
+    (2012)
+ 9.  Fletcher, R., Leyffer, S.: Nonlinear programming without a penalty function. Math. Progr. Ser. A 91(2),
+    239–269 (2002)
+10.  Forrester, A., Sóbester, A., Keane, A.: Engineering Design via Surrogate Modelling: A Practical Guide.
+    Wiley, London (2008)
+11. Friedman, J.: Multivariate adaptive regression splines. Ann. Stat. 19, 1–141 (1991)
+12. Goel, T., Haftka, R.T., Shyy, W., Queipo, N.V.: Ensemble of surrogates. Struct. Multidiscip. Optim. 33,
+    199–216 (2007)
+13. Gramacy, R., Gray, G., Le Digabel, S., Lee, H., Ranjan, P., Wells, G., Wild, S.: Modeling an augmented
+    Lagrangian for blackbox constrained optimization. Technometrics 58(1), 1–11 (2016)
+14. Gutmann, H.: A radial basis function method for global optimization. J. Global Optim. 19, 201–227
+    (2001)
+15. Harbaugh, A., McDonald, M.: User’s documentation for MODFLOW-96: an update to the U.S. Geological
+    Survey modular ﬁnite-difference ground-water ﬂow model. U.S. Geological Survey Open-File Report 96-
+    485, p. 56 (1996)
+16. Jones, D., Schonlau, M., Welch, W.: Efﬁcient global optimization of expensive black-box functions. J.
+    Global Optim. 13, 455–492 (1998)
+17. Le Digabel, S.: Algorithm 909: NOMAD—nonlinear optimization with the MADS algorithm. ACM
+    Trans. Math. Softw. 37, 44 (2011)
+18. Le Digabel, S., Wild, S.: A Taxonomy of Constraints in Simulation-Based Optimization (2015).
+    ArXiv:1505.07881
+19.  Liuzzi, G., Lucidi, S., Rinaldi, F.: Derivative-free methods for mixed-integer constrained optimization
+    problems. J. Optim. Theory Appl. 164, 933–965 (2015)
+20. Martin, J.D., Simpson, T.W.: Use of kriging models to approximate deterministic computer models. AIAA
+      J. 43, 853–863 (2005)
+21. Matheron, G.: Principles of geostatistics. Econ. Geol. 58, 1246–1266 (1963)
+22. Moré,J.,Wild,S.:Benchmarking derivative-free optimization algorithms.SIAMJ.Optim. 20(1),172–191
+    (2009)
+23. Müller, J.: MISO: mixed-integer surrogate optimization framework. Optim. Eng. 17(1), 177–203 (2016)
+24. Müller, J., Krityakierne, T., Shoemaker, C.: SO-MODS: Optimization for high dimensional computation-
+     ally expensive multi-modal functions with surrogate search. In: 2014 IEEE Congress on Evolutionary
+    Computation (CEC), Beijing, China (2014)
+25. Müller, J., Piché, R.: Mixture surrogate models based on Dempster–Shafer theory for global optimization
+    problems. J. Global Optim. 51, 79–104 (2011)
+
+                       123
+
+=== PAGE 20 ===
+136                                                                         J Glob Optim (2017) 69:117–136
+
+
+26. Müller, J., Shoemaker, C.: Inﬂuence of ensemble surrogate models and sampling strategy on the solution
+     quality of algorithms for computationally expensive black-box global optimization problems. J. Global
+    Optim. 60(2), 123–144 (2014)
+27. Müller, J., Shoemaker, C., Piché, R.: SO-I: a surrogate model algorithm for expensive nonlinear integer
+    programming problems including global optimization applications. J. Global Optim. 59(4), 865–889
+    (2013)
+28. Müller, J., Shoemaker, C., Piché, R.: SO-MI: a surrogate model algorithm for computationally expensive
+    nonlinear mixed-integer black-box global optimization problems. Comput. Oper. Res. 40, 1383–1400
+    (2013)
+29. Myers, R., Montgomery, D.: Response Surface Methodology, Process and Product Optimization Using
+    Designed Experiments. Wiley, Hoboken (1995)
+30. Nocedal, J., Wright, S.: Numerical Optimization. Springer, Berlin (2006)
+31.  Parr, J.: Improvement criteria for constraint handling and multiobjective optimization. Ph.D. thesis, Uni-
+     versity of Southampton, University Road, Southampton SO17 1BJ (2013)
+32. Powell, M.: The theory of radial basis function approximation in 1990. Advances in Numerical Analysis,
+     vol. 2: Wavelets, Subdivision Algorithms and Radial Basis Functions. Oxford University Press, Oxford,
+    pp. 105-210 (1992)
+33. Regis, R.: Stochastic radial basis function algorithms for large-scale optimization involving expensive
+    black-box objective and constraint functions. Comput. Oper. Res. 38, 837–853 (2011)
+34. Regis, R., Shoemaker, C.: A stochastic radial basis function method for the global optimization of expen-
+     sive functions. INFORMS J. Comput. 19, 497–509 (2007)
+35. Regis, R., Shoemaker, C.: Combining radial basis function surrogates and dynamic coordinate search in
+    high-dimensional expensive black-box optimization. Eng. Optim. 45, 529–555 (2013)
+36. Regis, R., Shoemaker, C.: A quasi-multistart framework for global optimization of expensive functions
+    using response surface models. J. Global Optim. 56(4), 1719–1753 (2013)
+37. Talgorn, B., Le Digabel, S., Kokkolaras, M.: Statistical surrogate formulations for simulation-based design
+     optimization. J. Mech. Des. 137(2), MD-14-1128 (2015)
+38. Tolson, B., Asadzadeh, M., Maier, H., Zecchin, A.: Hybrid discrete dynamically dimensioned search (HD-
+   DDS) algorithm for water distribution system design optimization. Water Resour. Res. 45(12), W12416
+    (2009)
+39. Tolson, B., Shoemaker, C.: Cannonsville reservoir watershed SWAT2000 model development, calibration
+    and validation. J. Hydrol. 337, 68–86 (2007)
+40. Tolson, B., Shoemaker, C.: Dynamically dimensioned search algorithm for computationally efﬁcient
+    watershed model calibration. Water Resour. Res. W01413(413), 16 (2007)
+41. Viana, F.A.: Multiple Surrogates for Prediction and Optimization. Ph.D. thesis, University of Florida
+    (2011)
+42. Wild, S., Regis, R., Shoemaker, C.: ORBIT: optimization by radial basis function interpolation in trust-
+     regions. SIAM J. Sci. Comput. 30, 3197–3219 (2007)
+43. Wild,S.,Shoemaker,C.:Globalconvergenceofradialbasisfunctiontrust-regionalgorithmsforderivative-
+     free optimization. SIAM Rev. 55, 349–371 (2013)
+44. Zheng, C., Wang, P.: MT3DMS: A Modular Three-Dimensional Multispecies Transport Model. US Army
+    Corps of Engineers (1999)
+
+
+
+
+
+123

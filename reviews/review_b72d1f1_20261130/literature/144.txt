@@ -1,0 +1,1356 @@
+
+=== PAGE 1 ===
+                                                Computers & Operations Research 40 (2013) 1383–1400
+
+
+                                     Contents lists available at SciVerse ScienceDirect
+
+                  Computers & Operations Research
+
+
+                                    journal homepage: www.elsevier.com/locate/caor
+
+
+
+SO-MI: A surrogate model algorithm for computationally expensive
+nonlinear mixed-integer black-box global optimization problems
+
+Juliane M¨uller a,b,n, Christine A. Shoemaker b, Robert Piche´ a
+
+a Tampere University of Technology, Department of Mathematics, P.O. Box 553, 33101 Tampere, Finland
+b Cornell University, School of Civil and Environmental Engineering, School of Operations Research and Information Engineering, Center of Applied
+Mathematics, 220 Hollister Hall, Ithaca, NY 14853-3501, United States
+
+
+a r t i c l e  i n f o              a b s t r a c t
+
+
+Available online 11 September 2012               This paper introduces a surrogate model based algorithm for computationally expensive mixed-integer
+Keywords:                                   black-box global optimization problems with both binary and non-binary integer variables that may
+Surrogate model                            have computationally expensive constraints. The goal is to ﬁnd accurate solutions with relatively few
+Mixed-integer optimization                      function evaluations. A radial basis function surrogate model (response surface) is used to select
+Multimodal                                   candidates for integer and continuous decision variable points at which the computationally expensive
+Black-box                                       objective and constraint functions are to be evaluated. In every iteration multiple new points are
+Nonlinear                                      selected based on different methods, and the function evaluations are done in parallel. The algorithm
+Global optimization                           converges to the global optimum almost surely. The performance of this new algorithm, SO-MI, is
+Radial basis functions
+                                      compared to a branch and bound algorithm for nonlinear problems, a genetic algorithm, and the
+Derivative-free
+                             NOMAD (Nonsmooth Optimization by Mesh Adaptive Direct Search) algorithm for mixed-integer
+                                         problems on 16 test problems from the literature (constrained, unconstrained, unimodal and multi-
+                                      modal problems), as well as on two application problems arising from structural optimization, and
+                                             three application problems from optimal reliability design. The numerical experiments show that SO-
+                                   MI reaches signiﬁcantly better results than the other algorithms when the number of function
+                                              evaluations is very restricted (200–300 evaluations).
+                                                                        & 2012 Elsevier Ltd. All rights reserved.
+
+
+
+
+
+1. Introduction                                                                                 if a single function evaluation requires a time consuming simulation
+                                                                (from several minutes to several hours or even days), the number of
+   Mixed-integer optimization problems naturally arise in many     function evaluations for ﬁnding a good approximation of the global
+application areas such as logistics, engineering design, portfolio    optimum has to be as low as possible.
+optimization or energy generation. These problems are in general      The branch and bound algorithm  is based on recursively
+NP-hard and difﬁcult to solve. Most algorithms for solving mixed-     dividing the set of possible solutions into smaller sets (nodes)
+integer optimization problems are based on branch and bound    during the so-called branching step, and a tree structure evolves.
+methods, or some evolutionary strategy such as genetic algo-    During the bounding step an upper and lower bound on the
+rithms [1–3] or ant colony optimization (for example MIDACO     objective function value is calculated for every solution subset.
+[4]). While  for solving problems with convex objective and     This requires minimizing the costly objective function at least
+constraint functions several software packages are available (for    once because in order to obtain the lower bound, a relaxed
+example DICOPT [5] or BONMIN  [6]), algorithms for solving    problem (where certain integer variables are assumed to be
+nonconvex problems are rather scarce and are usually based on    continuous) must be minimized. For solving computationally
+problem reformulation and convexiﬁcation strategies [7–9]. How-    expensive black-box functions, however, branch and bound might
+ever, when dealing with black-box objective and constraint    not be suitable because to obtain valid lower bounds for multi-
+functions, where  all that is known about the problem is the    modal problems the global optimum of the relaxed problem must
+deterministic output for a given input, reformulating the problem    be found, which requires the application of a global optimization
+is not possible, and other methods must be developed. Moreover,     algorithm. Furthermore, some application problems may not
+                                                                allow a relaxation of the integer variables because this may cause
+  n                                                               the code evaluating the objective function to fail.
+   Corresponding author. Permanent address: Tampere University of Technology,        Evolutionary algorithms such as genetic algorithms [10] mimic
+Department of Mathematics, P.O. Box 553, 33101 Tampere, Finland.
+Tel.: þ358 40 8490 580.                                                the natural process of evolution by survival of the  ﬁttest. An
+    E-mail address: juliane.mueller@tut.ﬁ(J. M ¨uller).                                   initial population of individuals (solutions) is generated randomly.
+
+0305-0548/$ - see front matter & 2012 Elsevier Ltd. All rights reserved.
+http://dx.doi.org/10.1016/j.cor.2012.08.022
+
+=== PAGE 2 ===
+1384                                                                              J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400
+
+
+
+  Nomenclature                                                   k2      dimension of the discrete variables, see Eq. (4)
+                                                              k       problem dimension (k¼k1þk2)
+  z        mixed-integer decision variables, see Eq. (5)           Ob      box-constrained variable domain
+  x       continuous decision variables, see Eq. (5)            OD       discrete box-constrained variable domain
+  u        discrete decision variables, see Eq. (5)                OC      continuous box-constrained variable domain
+   i1       index for continuous variables, see Eq. (3)         O        variable domain deﬁned by box-constraints, linear,
+   i2       index for discrete variables, see Eq. (4)                            nonlinear, and integrality constraints
+   f(z)      objective function value, see Eq. (1)                            sf(z)      radial basis function interpolant, see Eq. (6)
+   yi        ith objective function value                              zmin     best feasible point found so far
+  Zn      the set of n already evaluated points                       fmin      objective function value of the best feasible point
+   fp(z)     objective function value augmented with penalty            found so far
+           term, see Eq. (10)                                          fmax     objective function value of the worst feasible point
+      ~f pðzÞ     objective function value augmented with penalty            found so far
+           term, see Eq. (12)                                 n      number of already sampled points
+   cj(z)     the jth constraint function, see Eq. (2)                  n0     number of points in initial experimental design
+   k1      dimension of the continuous variables, see Eq. (3)
+
+
+
+
+The ﬁttest individuals are chosen for reproduction. Their offspring       Holmstr¨om et al. [35] describe in their paper an adaptive radial
+are generated by random crossover and mutation operations. The     basis function algorithm for solving mixed-integer optimization
+advantage of this algorithm type is that it is possible to escape from    problems. The algorithm uses mixed-integer subsolvers from the
+a local optimum. In general, a large number of function evaluations    commercial TOMLAB optimization environment to solve an auxil-
+must be done to ﬁnd a good approximation of the global optimum     iary problem to determine the points where to evaluate the
+due to the number of individuals in the population and the number    expensive objective function in every iteration of the algorithm.
+of generations. Thus, genetic algorithms may not be suitable for    Holmstr¨om et al. [35] considered mainly low dimensional pro-
+solving computationally expensive optimization problems.           blems (one test problem with 11 dimensions and eight integer
+   Another derivative-free algorithm often referred to in the     variables, and other test problems with six or fewer dimensions
+literature is NOMAD (Nonsmooth Optimization by Mesh Adaptive    with one to four integer variables). The response surface is not
+Direct Search) [11–13]. NOMAD uses a mesh adaptive direct     necessarily unimodal, and solving the auxiliary problem may
+search algorithm designed  for solving constrained black-box     require itself the application of a global optimization algorithm.
+optimization problems. The mesh adaptive direct search is an    Furthermore,  constraints have  to  either be  computationally
+extension of generalized pattern search algorithms for which    cheap, or otherwise added as penalty term to the objective
+superior convergence properties can be shown [14].                 function value. The adjustment of the penalty factor is however
+  NOMAD is applicable for mixed-variable problems, and by    a delicate task, and there are no recommendations on how to
+using the variable neighborhood search [15,16] option in the Cþþ     set it.
+implementation, it is able to escape from local minima [17]. The        Similarly, Rashid et al. [36] use a MINLP subsolver to solve two
+mixed-variable pattern search can be shown to guarantee ﬁrst-     auxiliary optimization problems for determining the next sample
+order optimality conditions with respect to the continuous vari-      site(s). In addition to the computationally expensive objective
+ables, and local optimality in the mixed-integer case is deﬁned by     function, Rashid et  al. [36] consider problems that may have
+user-speciﬁed neighboring points [18]. Although the Cþþ imple-    computationally inexpensive as well as expensive constraints.
+mentation of NOMAD is able to use surrogate models during the    Although a multistart method is applied when optimizing the
+search, the user has to implement the desired model him/herself.     auxiliary problems, there is no guarantee that the actual global
+   Furthermore, there are no extensive numerical studies of using    optimum of the subproblems will be found, and the chosen
+NOMAD for solving constrained mixed-integer problems. Liuzzi    sample points may therefore be derived from local optima of
+et al. [19] compared their derivative-free algorithms to NOMAD    the auxiliary problems.
+on many low-dimensional mixed-integer local optimization pro-      The present work is intended as a contribution to the new area
+blems and few global optimization test problems with at most 20     of applying surrogate models  for solving larger dimensional
+dimensions that have only bound constraints, but application    mixed-integer computationally expensive black-box problems
+problems were not considered in [19].                             without using mixed-integer subsolvers, and where the integer
+   Recently, surrogate model based algorithms have been a focus     variables may take on a wide range of values rather than only
+of interest in the global optimization literature [20–28]. Surrogate    binary values. A theoretical analysis of convergence properties is
+models have proved successful for ﬁnding the global optima of     also presented.
+computationally expensive continuous optimization problems,      The remainder of this paper  is organized as follows. The
+and have been employed  for solving  real world application    problem formulation is given in Section 2, and the concept of
+problems [29–32].                                                 surrogate models using radial basis functions is brieﬂy outlined in
+   Despite  their  success  in  solving continuous  optimization    Section 3. The new algorithm, SO-MI, for solving constrained
+problems, surrogate model algorithms have only started to be    mixed-integer optimization problems using surrogate models is
+considered  for  solving  mixed-integer  optimization problems    described in Section 4, and its theoretical properties are described
+[33–36]. Davis and Ierapetritou [33] suggest an algorithm that     in Theorem  4.1.  In Section 5 the  set up  of the numerical
+is able to handle problems with noisy data, and that have    experiments is described. The performance of SO-MI is compared
+continuous and binary variables. A branch and bound framework     to a genetic algorithm, a branch and bound algorithm, and
+is coupled with Kriging response surfaces and response surface   NOMAD on 16  test problems from the  literature, and ﬁve
+methodology to obtain a balance of local and global search while     application problems that are brieﬂy described in Section  6.
+using a very restricted number of function evaluations.          A more thorough description of the test problems is given in
+
+=== PAGE 3 ===
+                                                                                      J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400                                   1385
+
+
+     150                                                                      3. Surrogate models and radial basis functions
+             u=1
+             u=−5                                                      Surrogate models, also known as response surface models or
+             u=10
+     100                                                      metamodels, are approximations  of simulation models  [20].
+                                                                 Simulation models are used to capture the behavior of physical
+                                                                      processes. A single simulation may however require several hours
+      50
+                                                                         of computation time. Therefore, it is often useful to approximate
+   f(x|u)                                                              the output of a computationally expensive simulation model with
+       0                                                        a surrogate model, i.e. fðxÞ ¼ sf ðxÞþEðxÞ, where f(x) is the simula-
+                                                                      tion output, sf ðxÞ denotes the surrogate model output, and EðxÞ is
+                                                                 the difference between both. Surrogate models can be non-
+     −50                                                               interpolating  (for  example  multivariate  adaptive  regression
+                                                                       splines [37], regression polynomials [38]), or interpolating (for
+                                                          example  Kriging  [24,39],  radial  basis  functions  [22,27,40]).
+    −100                                                          Furthermore, mixture surrogate models [25] have appeared in
+         0           0.5         1           1.5         2           2.5         3     the literature and can be, depending on the models in the
+                                              x
+                                                                  mixture, either interpolating or non-interpolating. For a review
+Fig. 1. Illustrated is the function fðx,uÞ ¼ uxþu sin3ðu3xÞþux2 for three different     of different approaches for using surrogate models in optimiza-
+ﬁxed values of u. The function may be multimodal depending on the discrete     tion see [23]. Surrogate models have been used, amongst others,
+variable values.                                                              for solving groundwater remediation problems and design optimi-
+                                                                    zation problems [27–32,41,42].
+                                                              Denote in the following Zn ¼ fz1, . . . ,zng the set of n sample
+the Online Supplement. The numerical results are summarized in     points where the objective function has been evaluated. The
+Section 7, and Section 8 concludes the paper.                        objective  function  values  at  these  points  are  denoted by
+                                                                                y1, . . . ,yn. In this paper radial basis function (RBF) models are
+                                                              used as surrogate models. The RBF interpolant can be represented as
+
+2. Mixed-integer optimization problem           Xn
+                                                                                                          sf ðzÞ ¼    lifðJz  ziJÞþpðzÞ                                       ð6Þ
+                                                                                                                                  i ¼ 1
+   In the following let f  : Rk1  Zk2/R denote the costly black-box
+objective function that may in general be nonlinear or multimodal.    where  sf denotes the response surface, f : Rþ /R denotes the
+Denote the decision variables by zT ¼ ðxT,uTÞ, where xARk1 denote     radial basis function, and pðzÞ ¼ bTzþa is the polynomial tail. Here,
+the continuous variables, and uAZk2 denote the discrete variables.    b ¼ ½b1, . . . ,bk T ARk and aAR. In this paper the cubic radial basis
+The optimization problem considered in this paper is                  function  fðrÞ ¼ r3  is  used. The parameters  li,  i ¼ 1, . . . ,n,  bi,
+                                                                                                                   i ¼ 1, . . . ,k, and a are determined by solving a linear system of
+minimize  fðzÞ                                                     ð1Þ                                                                   equations [22]:
+
+s:t:  cjðzÞr0 8j ¼ 1, . . . ,m                                         ð2Þ   U  P  k     F                                                  ¼         ,                                               ð7Þ
+                                                                   PT  0   c    0
+  1oxli1 rxi1 rxui1 o1 8i1 ¼ 1, . . . ,k1                          ð3Þ
+                                                          where Fin ¼ fðJzi  znJÞ, i,n ¼ 1, . . . ,n, 0 is a matrix with all entries
+                                                         0 of appropriate dimension, and
+  1ouli2 rui2 ruui2 o1 8i2 ¼ 1, . . . ,k2                          ð4Þ                                                                       2  3                                                    2    3     2  3       b1      2  3                                                                                 zT1  1          l1                      y1
+  xARk1,  uAZk2,  zT ¼ ðxT,uTÞ                                 ð5Þ           zT2  1          l2         b2          y2
+                                                    P ¼                   ,  k ¼        c ¼   ^     ,  F ¼           :               ð8Þ
+                                                                            ^   ^           ^                      ^                          the                             lower                                and upper bounds                                               on the                                                                                                                                                                                                                                                                     66664                                                                                                                                                                                                                                                                                                77775                       66664                                                                                                                                                                                                                                                                                                                                           77775                                                                                                                                                                                                                                                                                                                                                                                                                66664                                                                                                                                                                                                                                                                                                                                                                                                                               77775where  xli1 and                 xui1 denote                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    6666664 bk                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         7777775                                                                                         ln                                                                                                                    yn                                                                                 zTn  1continuous            variables                                          and where                                 1, .                                                       . . ,k1, respectively,                              xi1, i1 ¼                                                                             uli2                                                                                          a
+and uui2 denote the lower and upper bounds on the discrete variables
+ui2, i2 ¼ 1, . . . ,k2, respectively. The jth computationally expensive    The matrix in (7) is invertible if and only if rankðPÞ ¼ kþ1 [43].
+constraint is denoted by cjðzÞ. Inequalities (3) and (4) are the box
+constraints. Denote the box-constrained discrete variable domain by
+OD   Zk2, and the box-constrained continuous variable domain by     4. Surrogate model algorithm for mixed-integer black-box
+OC   Rk1. The mixed-integer box-constrained variable domain is    optimization problems
+denoted by Ob ¼ OC   OD, and it holds that 9OD9 ¼ ko1, i.e. OD is
+a ﬁnite  set. The dimension of the mixed-integer optimization      4.1. General structure of surrogate model algorithms for continuous
+problem  is denoted by k ¼ k1 þk2. Throughout this paper  it  is    problems
+assumed that every point z satisﬁes the integrality constraints
+imposed on u, and that f(z) and cjðzÞ, j ¼ 1, . . . ,m, are continuous       Surrogate model algorithms work  iteratively and have in
+when the discrete variables are ﬁxed.                                general the same structure. Initially, several sample points are
+   The objective functions of the optimization problems cons-    chosen for evaluating the costly objective function. Finding these
+idered in this paper may in general look as illustrated in Fig. 1    sample points can, for example, be done by Latin hypercube
+(constraints left out for simplicity). Illustrated are the graphs of a    sampling [21] or some other experimental design strategy [38].
+function with one discrete and one continuous variable when the    Given that data, the parameters of the chosen response surface
+discrete variable is ﬁxed to three different values. As can be seen,    model are determined. Then, the next sample point where to
+the function depends now only on the continuous variable and    evaluate the expensive objective function is chosen according to
+may be multimodal.                                      some strategy. Gutmann’s strategy [22], for example, is based on
+
+=== PAGE 4 ===
+1386                                                                              J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400
+
+
+solving an auxiliary optimization problem where a ‘bumpiness’    To achieve this goal the following penalty augmented objective
+measure  is minimized. Jones et  al. [24], on the other hand,     function is used
+maximize the expected improvement in order to decide where
+                                             (
+to do the next expensive function evaluation. Regis and Shoemaker                     f max þcpvðzÞ   if z is not feasible
+                                                                                                                                        ð10Þ                                                                                                           f pðzÞ ¼[27] suggested a so-called candidate point strategy that does not                                                                                           fðzÞ          otherwise
+require solving an auxiliary optimization problem. Note however
+that these are all strategies for continuous optimization problems.
+                                                          where cp denotes the penalty factor and f max is the worst feasible
+   After the next sample point has been determined and the
+                                                                         objective function value found so far. This deﬁnition guarantees that
+expensive objective function evaluated at this point, the response
+                                                                   the penalty augmented function values of the infeasible points are
+surface parameters are updated. The surrogate model algorithm
+                                                                           larger than the worst feasible objective function value. Otherwise, if
+iteratively determines the next sample  site and updates the
+                                                              deﬁning the penalty function for example by f ðzÞþcpvðzÞ, it may be
+response surface parameters until a predeﬁned stopping criterion
+                                                                        possible that for a constant penalty factor cp infeasible points reach
+has been met. The following are the components of a general
+                                                                      despite penalty a better objective function value than the feasible
+surrogate optimization method:
+                                                                            points, and the search might be drawn into the infeasible region and
+                                                   many unnecessary objective function evaluations could be done.
+1. Build an initial experimental design and do expensive function
+                                                           To prevent numerical  instabilities, high function values  fp are
+   evaluations.
+                                                                    replaced by the median. The data ðzi,f pðziÞÞ, i ¼ 1, . . . ,n0, from the
+2. Use the data from 1 to compute the parameters of the
+                                                                                        initial experimental design are then used to solve the linear system
+   surrogate model.
+                                                                          of Eq. (7) in Section 3 to obtain the response surface parameters.
+3. Select the next sample point and do the expensive function
+                                                                      Since the goal is to ﬁnd accurate approximations of the global
+   evaluation at this point.
+                                                     optimum within as few function evaluations as possible,  it is
+4. Update the surrogate model parameters.
+                                                                   desired to do only very few function evaluations at infeasible
+5. Iterate through 3 and 4 until a predeﬁned stopping criterion
+                                                                         points. By adding large values to infeasible points as done in (10)
+   has been met.
+                                                                 the response surface is likely to predict high objective function
+                                                                  values for points in the vicinity of infeasible points. The response
+   The surrogate model algorithm presented in this paper has     surface is used to approximate f pðzÞ, and the penalty term acts
+been developed for ﬁnding (near) optimal solutions of mixed-     similarly to a barrier method with the goal to stay initially within
+integer optimization problems. It will in the following be referred    the feasible region. The disadvantage is however that the accuracy
+to as SO-MI (Surrogate Optimization-Mixed-Integer). The single     of the response surface near the boundary of the feasible domain
+steps of SO-MI are described in detail in the following sections.       is decreased. To overcome this drawback the penalty term is
+                                                           changed after 100 function evaluations.1
+4.2. The initial experimental design for SO-MI and penalty functions       The penalty augmented objective function used for the remaining
+                                                                      function evaluations is deﬁned as follows. First the sum of squared
+   The initial experimental design consists of 2kþ1 points that     constraint violations (9) is scaled to the interval [0, 1]
+are generated using a symmetric Latin hypercube design where
+the integer constraints are satisﬁed by rounding the corresponding     vsðzÞ ¼ vðzÞ  vmin                                              ð11Þ
+variable values to the closest integers.                                       vmax  vmin
+    It is assumed that one feasible point is known, and this point is
+added to the initial experimental design. In practice, it can be       if vmin avmax, and vsðzÞ ¼ 0 otherwise (if vmin ¼ vmax, then there are
+assumed that at least one feasible solution  is known due to    no  infeasible  points).  Here  vmin ¼ minfvðziÞ,i ¼ 1,2, ... ,ng  and
+experience and a general understanding of the problem at hand.     vmax ¼ maxfvðziÞ,i ¼ 1,2, . .. ,ng. Thus, feasible points (including the
+Thus, totally n0 ¼ 2ðkþ1Þ points are in the initial experimental     points on the boundary) obtain the value vs¼0, whereas points that
+design, which is twice the minimum number of points required to     violate the constraints obtain positive values for vs depending on
+ﬁt the RBF model of dimension k. Note that there is a potential   how much these points violate the constraints. The new penalty
+problem of the rank of the matrix P in (7) being less than kþ1    augmented objective function values are then deﬁned by
+when rounding the integer variables. This has not been a problem
+in the computational experiments, but, in order to circumvent          ~f pðzÞ ¼ fðzÞþvsðzÞf max:                                         ð12Þ
+this problem, the rank of the matrix P  is computed, and  if
+rankðPÞokþ1, a new initial experimental design is generated     Thus, the worst feasible objective function value f max is added to the
+until rankðPÞ ¼ kþ1. Next, the computationally expensive objec-     function value of the point with the largest constraint violation,
+tive function and the constraints are evaluated at these points.      whereas only a fraction of f max is added as penalty to the objective
+   The constraints cjðzÞ in (2) are integrated during the optimization     function values of points with lower constraint violations. This
+phase in the objective function by a penalty term. A constraint     penalty function does not guarantee that infeasible points have
+violation function                                              worse objective function values than the best feasible point. The
+      m                                                         parameters of the response surface are then computed using the data  X
+vðzÞ ¼           ½maxf0,cjðzÞg 2                                           ð9Þ      ðzi, ~f pðziÞÞ, and may predict better objective function values for
+               j ¼ 1                                                                  infeasible points than for feasible points, and the probability of
+                                                                sampling points at the boundary of the feasible region is larger than
+is used, where it is assumed that zAOb, i.e. only points within the                                                    when using (10).
+box-constrained domain are considered.  If vðzÞ ¼ 0, the point z
+satisﬁes every constraint cjðzÞ, j ¼ 1, . . . ,m. The penalty for constraint
+violations is incorporated in two different ways. At the beginning of
+the algorithm when there are possibly only one or very few feasible          1                                                                                 Numerical experiments showed that for the problems in Section 6 100
+points known, it is preferable to stay within the feasible region and
+                                                                                    evaluations were sufﬁcient to ﬁnd several feasible points. The number may be
+explore it, i.e. to ﬁnd further feasible points, in order to improve     changed depending on the size of the initial experimental design and the total
+the accuracy of the response surface within the feasible region.    number of allowed function evaluations.
+
+=== PAGE 5 ===
+                                                                                      J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400                                   1387
+
+
+4.3.  Selecting the next sample site in SO-MI                          perturbations zh1 and zh2, where z N ð0,1Þ, are then added to
+                                                                 the variables chosen to be perturbed, and integer variables are
+   Preliminary numerical experiments showed that a random    subsequently rounded to the closest integer value. Three standard
+sampling strategy for determining the next sample site is more     deviations for the perturbations have been used in order to
+successful than optimizing some auxiliary function based on the     increase the variability of the generated candidate points.
+response surface. The response surface is in general not unimodal,       Each group contains 500k candidate points, which is sufﬁcient
+and the efﬁciency of methods such as minimizing a bumpiness     to create a large diversity of points in each group. The four groups
+measure [22] or maximizing the expected improvement [24] are    have been generated with the incentive of obtaining points that
+highly dependent on the subsolver used for ﬁnding the optimum    are close to zmin (local search), and points that are randomly
+of these auxiliary problems. The auxiliary problem itself may be a     selected from the variable domain (global search). A balance of
+multimodal optimization problem, and  if the global optimum     local and global search can therefore be established, and  it
+of this problem is not found, then the next sample site may      is possible to explore the vicinity of zmin more thoroughly, as
+be derived from a  local optimum or some other stationary    well as search globally for other promising regions of the variable
+point only. Therefore, a random sampling strategy is employed    domain.
+in this paper.                                                                                      If  it  is a  priori known that the optimization problem  is
+   In every iteration of the algorithm four new sample sites are    unimodal and that the location of the minimum is independent
+chosen for evaluating the expensive objective and constraint     of the discrete variable values, it might be sufﬁcient to use only
+functions. These four points are determined by generating four    candidate points from the third group, and later switching to
+groups of candidate points. The ﬁrst group of points is generated    using candidate points only from the ﬁrst group to further reﬁne
+by perturbing only the continuous variables of the best feasible    the search since the perturbations are in general much smaller
+point found so far (this point is in the following denoted by zmin).    (perturbing an integer variable results in a perturbation of at least
+The discrete variable values of zmin are kept constant. Randomly    one unit). In general, it is however unknown how many local
+chosen continuous variables of zmin are perturbed by randomly    and/or global optima are present. The candidate points in the
+adding or subtracting small, medium and large perturbations. If     fourth group allow the exploration of the whole variable domain,
+k45, then each variable is perturbed with a probability of 5=k.    and thus it is possible to escape from local optima.
+Otherwise,  every  variable  is  perturbed.  Considering  high-        In order to determine the ‘‘best’’ candidate point in each group,
+dimensional problems, this is a practical approach because the    two scoring criteria [27] are used. The ﬁrst criterion is derived
+goal of a local search is to stay within the vicinity of zmin, and    from the objective function value predicted by the response
+perturbing each  variable  of,  for example, a 30-dimensional     surface. Denote vE the Eth candidate point, E ¼ 1, . . . ,t, in any of
+problem may cause candidate points to be far away from zmin    the four groups. For every candidate point E the function sf ðvEÞ in
+[26]. By perturbing only the continuous variables it is possible to     Eq.  (6)  is  evaluated, and  smax ¼ maxE ¼ 1,...,tsf ðvEÞ and  smin ¼
+ﬁnd the minimum of the function fðx9u fixedÞ, which is at least a    minE ¼ 1,...,tsf ðvEÞ are determined, i.e. the maximum and the mini-
+local optimum of f ðzÞ.                           mum of the predicted objective function value over all candidate
+   For generating the candidate points in the second group, the     points is determined. The score of the Eth candidate point derived
+continuous variables of zmin are kept constant, and only randomly    from the predicted function value is then calculated as
+chosen discrete variables are perturbed by randomly adding or
+                                                                                                                       sf ðvEÞ  smin
+subtracting small, medium or large discrete perturbations that     VRðvEÞ ¼                                                      ð13Þ
+                                                                                 smax  smin
+depend on the minimum range of the variables, and that are at
+least one unit. Thus,  it  is possible to explore how much the       if smin asmax, and VRðvEÞ ¼ 1 otherwise. Note that this step is very
+objective function values change when transitioning from one     fast because evaluating the response surface is computationally
+integer variable vector to another (compare for example the three     inexpensive.
+objective function values of the three graphs in Fig. 1 when the      The second criterion  is derived from the distance of the
+continuous variable is kept constant).  If, for example, the global    candidate points to the set of already sampled points Zn. Denote
+optima for each function fðu9x fixedÞ are at the same point x for all   D the Euclidean distance  in Rk. For every candidate point
+u, it is possible to ﬁnd the global optimum of f ðzÞ very efﬁciently.     DðvEÞ ¼ mini ¼ 1,...,nDðvE,ziÞ is computed, where zi AOb is the ith
+   The candidate points in the third group are generated by    already sampled point. Also, Dmax ¼ maxE ¼ 1,...,tDðvEÞ and Dmin ¼
+perturbing randomly chosen discrete and continuous variables    minE ¼ 1,...,tDðvEÞ are determined, i.e. the maximum and minimum
+of zmin by randomly adding or subtracting small, medium and     of the distances of all candidate points to Zn. Then the score for
+large perturbations that are deﬁned as for the ﬁrst two groups.    the Eth candidate point derived from the distance criterion is
+The candidate points in the fourth group are generated by     calculated as
+uniformly sampling points from the whole box-constrained vari-
+                                                                     Dmax  DðvEÞ
+able domain Ob, ensuring that every point in Ob has a positive     VDðvEÞ ¼                                                      ð14Þ                                                                     Dmax  Dmin
+probability of becoming a candidate and therefore also sample
+point. The integrality constraints are satisﬁed by rounding the       if Dmin aDmax, and VDðvEÞ ¼ 1 otherwise.
+corresponding variables to the closest integers. If any candidate     A weighted sum
+point in the ﬁrst three groups exceeds the lower or upper variable    WðvEÞ ¼ wRVRðvEÞþwDVDðvEÞ                                  ð15Þ
+bounds xli1,uli2 or xui2,uui2 in (3) and (4), respectively, then these
+variable values are set to the value of the corresponding bound     of both criteria is then used to determine the best candidate in
+that has been exceeded.                                        each group. Here, wD is the weight for the distance criterion, wR is
+   The standard deviations of the perturbations of the continuous    the weight  for  the  predicted  function  value  criterion, and
+variables have been  set  to  h1 ¼ d minfminfxui1   xli1,i1 ¼ 1, . . . ,    wR þwD ¼ 1. The weights are adjusted in a cycling manner, i.e.
+k1g,minfuui2  uli2,i2 ¼ 1, . . . ,k2gg, where d ¼ 0:1 for large perturba-     starting with a high weight for the distance criterion (wD¼1) and
+tions, d ¼ 0:01 for medium perturbations, and d ¼ 0:001 for small    a low weight for the response surface criterion (wR¼0), the
+perturbations. The standard deviations of the perturbations for    algorithm updates the weights in every iteration, slowly reducing
+the integer variables have been deﬁned as h2 ¼ maxf1,½h1 g, where    the weight of the distance criterion and increasing the weight of
+½h1  is the value of h1 rounded to the closest integer. The random    the response surface criterion. After the weight for the distance
+
+=== PAGE 6 ===
+1388                                                                              J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400
+
+
+criterion has reached zero, it is reset to the initial value, and will           perturbing only  discrete  variable  values  of  zmin,  (iii)
+be reduced in the following iterations anew.                              perturbing continuous and discrete variable values  of
+     If wD is high, then the distance criterion is emphasized, and             zmin, and (iv) uniformly sampling points from Ob.
+candidate points that are far away from Zn are preferred. In this case        (b) Calculate the scoring criteria for every candidate point.
+the search is more global because the best candidate points will be               Predict the objective function value of each candidate
+in regions that are rather unexplored. On the other hand, if wR is              point  vE,E ¼ 1, . . . ,t, using the response surface, and
+high, then the criterion based on the predicted objective function            compute VRðvEÞ in (13).
+value will have more inﬂuence. The search becomes more local             Determine  the  distance  of  each  candidate  point
+because candidate points that have low predicted objective function                  vE,E ¼ 1, . . . ,t, to Zn, and compute VDðvEÞ in (14).
+values will be preferred, and these points are often in the vicinity of           Compute the weighted score for every candidate point
+zmin. By adjusting the weights in a cycling manner, a repeated             WðvEÞ in (15).
+transition from global to local search is achieved.                             (c) Choose from each group the candidate point with the best
+   Based on the ﬁnal score the best candidate point in each group           score W.
+is chosen for doing the next expensive objective and constraint        (d) Do the expensive function evaluations at these points (in
+function evaluations, i.e. one point from each of the four groups is             parallel).
+chosen.  It  is assumed that objective and constraint function         (e) Update best feasible point found so far zmin. Update the
+values are the output of the same computationally expensive          worst feasible objective function value f max, and adjust the
+black-box simulation model, i.e. whenever the objective function            objective  function  values  according  to  (10)  or  (12),
+is evaluated, also the constraint function values are obtained. The          depending on the stage of the algorithm.
+four evaluations can thus be done in parallel because they are           (f) Update the RBF model parameters by solving the system
+independent of each other. Of course, the parallelization can be            (7) using the penalty augmented objective function values
+extended to more than four points if one wishes to select more          from Step 6(e).
+than four candidate points for doing function evaluations.2 After      7. Return the best feasible solution found zmin.
+the function values have been obtained, the four new points are
+added to Zn, and, depending on the stage of the algorithm, either
+fp in Eq. (10) or ~f p in Eq. (12) is computed for each point in Zn. The      4.5. Convergence of SO-MI
+parameters of the response surface (6) are updated by solving the
+system (7) using either the data ðzi,f pðziÞÞ or ðzi,~f pðziÞÞ, i ¼ 1, . . . ,n      The algorithm SO-MI is convergent, speciﬁcally asymptotically
+(depending on the stage of the algorithm), and the algorithm    complete [44]. It is assumed that f is a deterministic real-valued
+iterates through generating candidate points, calculating scores,    function on the compact set ODOb deﬁned by the box con-
+and updating the response surface until a given maximal number     straints, and the linear and nonlinear constraints cj, j ¼ 1, . . . ,m, if
+of function evaluations has been reached.                         they exist. It is assumed that f and cj, j ¼ 1, . . . ,m, are continuous
+                                                  when the integer variables are ﬁxed. Denote f n ¼ infzAOfðzÞ4 1
+4.4. SO-MI algorithm                                              the feasible global minimum. Let zn be a feasible global minimizer
+                                                                         of f over O and suppose that f is continuous at zn.
+
+   The speciﬁc steps of the surrogate model algorithm SO-MI for                                                    Theorem 4.1. The algorithm SO-MI is asymptotically complete, i.e.
+computationally expensive mixed-integer black-box optimization                                                               assuming an indeﬁnitely long run-time and exact computations, a
+problems is given below.                                                                         global minimum of the optimization problem (1)–(5) will be found
+                                                                 with probability one.
+Algorithm 1. SO-MI
+                                                            The proof of the theorem is given in the Online Supplement.
+1. Repeatedly generate a large initial experimental Latin hyper-
+   cube design with 2kþ1 points, round the discrete variables to
+   the closest integers, and add a known feasible point to the     5. Numerical experiments
+   design until rankðPÞ ¼ kþ1, where P is deﬁned in (8). Denote
+   the points by z1, . . . ,zn0, where n0 ¼ 2ðkþ1Þ.                     The SO-MI algorithm has been implemented and tested in
+2. Do the costly function evaluations to obtain yi ¼ fðziÞ, and    Matlab 2010a. The performance of SO-MI  is in the following
+    cjðziÞ,i ¼ 1, . . . ,n0,  j ¼ 1 . . . ,m.                                      analysis compared in numerical experiments to a branch and
+3. Find  the  best  feasible  point  zmin ¼ arg min ffðziÞ where    bound algorithm for solving nonlinear mixed-integer optimiza-
+   cjðziÞr0 8j ¼ 1 . . . ,mg with lowest function value  f min, and     tion problems, a genetic algorithm, and the mixed-integer option
+   determine  the  worst  feasible  objective  function  value     of the Cþþ implementation of NOMAD [12,17].
+     f max ¼ max ff ðziÞ where cjðziÞr0 8j ¼ 1 . . . ,mg.                   The branch and bound algorithm for nonlinear problems is
+4. Compute  f pðziÞ,i ¼ 1, . . . ,n0, the adjusted objective function    based on the implementation by Kuipers [45] and applies the
+   values according to (10).                                          trust-region-reﬂective algorithm (Matlab optimization toolbox
+5. Use the data ðzi,f pðziÞÞ,i ¼ 1, . . . ,n0, to calculate the RBF model    function fmincon) when solving the relaxed subproblems in the
+   parameters by solving (7).                                         tree nodes. The maximum number of function evaluations to
+6. Iterate until the maximal number of allowed function evalua-     solve one subproblem has been kept at the default value 100k.
+   tions has been reached:                                   The branch and bound implementation uses a depth-ﬁrst search
+    (a) Create  four groups  of candidate  points by randomly    with backtracking. The branching variable is chosen such that
+         (i) perturbing only continuous variable values of zmin, (ii)      9fðx1, . . . ,xk1,u1, . . . ,ui2, . . . ,uk2Þ   f ðx1, . . . ,xk1,u1, . . . ,½ui2  , . . . ,uk2Þ9  is
+                                                         maximized over all i2 Af1, . . . ,k2g, where ½ui2  is the value of the
+                                                                            i2th discrete variable rounded to its closest integer.
+    2 If objective and constraint function values are the output of separate black-box      The branch and bound algorithm has been included in the
+simulation models, it might be favorable (depending on the number of constraints
+                                                            comparison because  it is a widely used algorithm for solving
+and their corresponding computational demand) to use mþ1 processors, and do
+objective and constraint evaluations for one point at a time in parallel rather than    mixed-integer optimization problems. However, as argued before,
+using one processor for each point.                                        the performance of branch and bound cannot be expected to be
+
+=== PAGE 7 ===
+                                                                                      J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400                                   1389
+
+
+good on multimodal problems due to the computation of the      trial of a given test problem. This feasible point was either the
+lower bounds in the tree nodes that would require a global     starting point for the algorithm (NOMAD and branch and bound),
+optimization algorithm. The comparison with branch and bound    or it was added to the initial experimental design/initial genera-
+is included to show that although the algorithm is suitable for     tion (SO-MI and genetic algorithm).
+solving mixed-integer problems with special characteristics such      The mixed-integer global optimization solver arbfMIP con-
+as convexity, it is not a feasible option for ﬁnding (near) optimal    tained in the commercial TOMLAB optimization environment
+solutions to black-box problems within only very few function     [35] has not been included in the comparison for the following
+evaluations.                                                          reasons. TOMLAB has been developed for unconstrained problems
+   The genetic algorithm has a population of 20 individuals, 20    and problems that have computationally cheap constraints. If the
+generations, and, following [46], uses real-coded chromosomes.     constraints are computationally expensive, they have  to be
+The parents for generating the next generation’s individuals are    incorporated in the objective function with a penalty term. There
+chosen based on their objective function value fp. Crossover and    are however no recommendations on how to adjust the penalty
+mutation operations have been applied for generating the off-     factor. Moreover, the objective and constraint function values
+spring. In the crossover operation two parents are chosen and the    must be computed in separate Matlab ﬁles, and thus there are
+crossover point  is selected randomly. The mutation operator     difﬁculties applying the penalty method used  in SO-MI  as
+randomly selects variables of the parent and adds a value dz,    described in Section 3. A fair comparison between SO-MI and
+where z is a random variable drawn from the normal distribution   TOMLAB for constrained problems is therefore not possible.
+N ð0,1Þ, and d¼1 initially and increases if the mutation does not       Furthermore, arbfMIP has several parameters that need to be
+result in new offspring,  i.e. variable vectors that are not yet    adjusted (for example, global search type, cycle length, global and
+included  in the population. The  discrete  variables are then     local solver, etc.), which may have to be adjusted according to the
+rounded to the closest integer values, and variables exceeding     test problem, and which is without further knowledge of the
+any upper or lower bounds are replaced by the respective value of    problem at hand difﬁcult to do such that the comparison with the
+the bound that has been exceeded.                                 other algorithms would be fair.
+   As suggested by the literature [47,48] and in order to help the      The mixed-integer global optimization solver arbfMIP has been
+genetic algorithm to perform well within a limited number of     applied to a ﬁve- and a 30-dimensional unconstrained test problem
+function evaluations, a dynamic adjustment of the crossover and    with computationally cheap objective functions. The calculations
+mutation probabilities is applied. The probability of using cross-     for the ﬁve-dimensional problem have been interrupted after more
+over decreases as the number of generations increases, whereas    than two hours computation time and the algorithm was not close
+the probability of using mutation increases with the generation     to having done 300 computationally cheap function evaluations.
+number. Hence, a transition from a rather global to a more local    For the 30-dimensional problem, the algorithm required more than
+search can be achieved as the algorithm advances. The linear and    2 h for ﬁnding only 50 points for doing the computationally cheap
+nonlinear constraints have been incorporated in the objective     function evaluations,  i.e. the arbfMIP tends to become  itself a
+function with a penalty term. The branch and bound algorithm    computational burden (SO-MI needs less than a tenth of that
+and the genetic algorithm were implemented and tested with     time). Assuming an allowed maximum number of 300 function
+Matlab 2010a.                                                         evaluations, where each evaluation would take about 2 min, the
+  NOMAD 3.5 has been obtained from [12] and can solve mixed-     total time for solving the problem would almost double for the 30-
+integer problems [17]. The Cþþ implementation has been used    dimensional problem. Thus, the TOMLAB optimization environ-
+because  it incorporates the variable neighborhood search (the    ment seems to be efﬁcient only for problems where the function
+setting VNS_SEARCH 0.75 as suggested in the user manual has     evaluation  requires  considerably more  time.  Also the  solver
+been used) that enables the algorithm to escape from local     glcSolve could be used, which is signiﬁcantly faster than arbfMIP.
+optima. The constraints are treated with the progressive barrier    For glcSolve it is however not possible for the user to deﬁne a
+approach (setting PB). Although the user manual states that     starting point (the given feasible point). Thus, also for this solver a
+NOMAD can be used with a surrogate model, the software does      fair comparison of the algorithms would not be possible. For the
+not include an implementation of a surrogate model. Therefore,    reasons stated above, TOMLAB has not been included in the
+NOMAD has not been used with surrogate models in the numer-    computational experiments.
+ical experiments.
+   In the SO-MI algorithm, the penalty factor cp¼100 in (10) has
+been used. The factor guarantees that infeasible points will     6. Test problems
+have worse  function  values than  the worst  feasible  point.
+By subsequently replacing large function values with the median,      6.1.  Generic test problems
+numerical  instabilities  can  be  prevented.  Furthermore,  the
+numerical experiments showed that the strategy of using four        Totally, 16 test problems (which are modiﬁcations of literature
+candidate point groups with different ranges of perturbations as    problems) have been used to examine the efﬁciency and solution
+well as randomly sampled points as described in Section 4.3 is     quality of SO-MI compared to branch and bound, the genetic
+very successful. During the iterations improvements were found     algorithm, and NOMAD. Four test problems used by Koziel and
+by points from all four groups.                                  Michalewicz [49] (test problems 5–8, Table 1), that are originally
+   The maximum number of allowed function evaluations for    continuous global optimization test problems, have been used
+SO-MI, the genetic algorithm, and NOMAD has been set to 300    and integrality constraints have been imposed on some of the
+since the algorithm developed in this paper  is intended for    continuous variables.
+problems for which only a limited number of function evaluations       Four test problems from the Mixed-Integer Nonlinear Program-
+can be done, and in many real life applications even 100 function    ming models library MINLPLib [50] (test problems 3, 9, 11, 12,
+evaluations are already computationally infeasible. Branch and    Table  1), ﬁve problems that have only box constraints (test
+bound was run until it stopped, but only the ﬁrst 300 function    problems 2, 10, 13, 14, 15, Table 1), and three test problems from
+evaluations have been considered in the comparison. Thirty trials     [51] have been used to compare the algorithms (see also [52–54],
+have been made with every algorithm for every problem, and     integer variables are binary variables in these cases, test problems
+every algorithm was given the same feasible point for the same     1, 4, 16, Table 1). The mathematical description of all test problems
+
+=== PAGE 8 ===
+1390                                                                              J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400
+
+
+
+Table 1
+Summary of test problems; NLC—nonlinear constraints, LC—linear constraints, FEA—ﬁnite element analysis, k—problem dimension, k2—dimension of integer variables,
+UM—unimodal, MM—multimodal; see Online Supplement for further information (a) http://www.aridolan.com/ga/gaa/MultiVarMin.html, (b) reliability–redundancy
+allocation problem.
+
+  Problem ID            k            Domain                                              k2             Notes                           Characteristics
+
+  1                   11               ½0,1 8   ½0,0:997   ½0,0:9985   ½0,0:9988             4              [52]                      3 NLC, 4 LC, MM
+  2                    8                        ½  10,10 8                                      4           Convex                  No constraints, UM
+  3                    5              ½0,10 3   ½0,1 2                                  2              [50]                      2 NLC, 3 LC, UM
+  4                    3               ½0,1    ½0:2,1      ½  2:22554, 1                      1              [70]                      1 NLC, 2 LC, MM
+  5                   25              ½0,10 25                                       6              [49]                      1 NLC, 1 LC, MM
+  6                    5             ½78,102   ½33,45   ½27,45 3                       2              [49]                      6 NLC, UM/ﬂat
+  7                    2             ½13,100   ½0,100                                1              [49]                      2 NLC, MM
+  8                    7                        ½  10,10 7                                      3              [49]                      4 NLC, MM
+  9                    5              ½0,10 3   ½0,1 2                                  3               [50], linear                 3 LC, UM
+  10                   5                        ½ 100,100 5                                    2               (a)                     No constraints, MM
+  11                  10               ½3,9 10                                        5              [50]                    No constraints, UM
+  12                  10              ½3,99 10                                       5              [50]                    No constraints, UM
+  13                  12                        ½  1,3 12                                       5              [71]                    No constraints, MM
+  14                  12                        ½  10,30 12                                     5              [71]                    No constraints, MM
+  15                  30                        ½  1,3 30                                      10              [71]                    No constraints, MM
+  16                  11               ½0,1 8   ½0,10 3                                  4              [54]                      4 NLC, 9 LC, MM
+  17                  14              ½10,60 11   ½2000,3200 3                         11             2-dim. truss                FEA
+  18                  31              ½1,10 24   ½0,1000 7                             24             3-dim. truss                FEA
+  19                  10              ½1,10 5   ½0,0:999999 5                           5                 (b), bridge                 3 NLC
+  20                   8              ½1,10 4   ½0,0:999999 4                           4                 (b), overspeed              3 NLC
+  21                  10              ½1,10 5   ½0,0:999999 5                           5                 (b), series-parallel           3 NLC
+
+
+
+
+is for convenience given in the Online Supplement together with    Depending on the system under consideration different levels of
+the best known solution. Although some of the problems have      reliability must be guaranteed. The consequences of the failure of a
+convex objective functions, the constraints determine the number     system’s reliability may vary signiﬁcantly between different appli-
+of local optima. Many problems have therefore several local     cations (compare for example the crash of an airplane and the
+optima. Furthermore, some problems have ﬂat regions, i.e. regions    malfunctioning  of a  coffee  machine). Although  the  reliability
+where several points of the variable domain have the same    requirements for different systems are in general very different,
+function value.                                                    the common goal is to maximize the total system reliability.
+                                                            The reliability of a system is deﬁned as the probability that a
+6.2.  Structural design applications                               system or device will perform its intended function for a speciﬁed
+                                                             time period under given restrictions such as production costs, for
+  Two applications from structural design have been examined.    example. The most commonly used system reliability measure is
+Mixed-integer optimization problems are often encountered in this    the mean time to failure (MTTF). The higher the MTTF is the
+application area, for example when designing truss structures.         higher the system’s reliability.
+   The goal is in general to minimize structural costs such as      The engineer has in general two options for increasing the
+the total weight of the structure while satisfying constraints     reliability of a system. On the one hand, it is possible to increase
+such  as  limits on  the maximal nodal displacements when    the reliability of single components (continuous variables), and
+loads are applied. A ﬁnite element analysis must be done to    on the other hand redundancy can be provided at various stages
+determine these nodal displacements, and depending on the     of the system (discrete variables). Because the component cost
+number of elements involved and the type of ﬁnite element     often increases exponentially when the component reliability
+analysis required, the computation times may become a consider-    exceeds a certain limit, it might be cheaper to use components
+able burden [55–59].                                                   of lower  reliability and  to provide redundancy,  i.e.  to add
+   The need for integer as well as continuous decision variables    more components of the same kind of lower reliability to the
+arises because technological requirements do not allow the    system. Although additional components also incur costs, the
+production of truss members with arbitrary cross-sectional areas.     cost increase might be less compared to the costs caused by
+Rather, catalogues are used from which commercially available     increasing the component reliability. A tradeoff between compo-
+member sizes may be chosen. Therefore, discrete variables enter    nent reliability increments and component redundancy arises.
+the design problem. On the other hand, as the length of the truss     This problem type is in the literature referred to as reliability–
+element  is  variable  (one can always weld  truss members    redundancy allocation (see for example [60]).
+together), continuous variables are encountered. A more thorough       Since reliability is a probability, it is in practice difﬁcult to test
+description of the two examined design optimization problems is    a system’s reliability. A single test of the system is in general not
+given in the Online Supplement.                                      representative, and performing multiple tests or tests of systems
+                                                             with a high MTTF may be too expensive. Thus, when adjusting
+                                                                                reliability and redundancy parameters for maximizing the total
+6.3.  Reliability–redundancy allocation problems                    system reliability, it is important to strictly limit the number of
+                                                                                reliability tests to a minimum.
+   Three application problems arising from reliability engineering        In the  literature, different heuristic algorithms [61,62], as
+are examined. Reliability engineering is an important topic in ﬁelds    well  as  algorithms based on branch and bound  [63] and
+such as system, mechanical, electronics or software engineering.    evolutionary algorithms [64,65] have been developed for solving
+
+=== PAGE 9 ===
+                                                                                      J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400                                   1391
+
+
+reliability–redundancy  allocation  problems.  However,  these        In order to better compare the solution quality of the algorithms
+methods require in general many function evaluations which     for the four problem classes, the ‘‘score’’ rows of Tables 2, 4, 6 and 8
+may become infeasible in practice.                             summarize how much each algorithm deviates from the best
+   Three reliability–redundancy allocation problems have in the     feasible solution averaged over 30 trials (numbers in %). The value
+following been examined, namely a series-parallel conﬁguration,      is computed for each column (100 eval., 200 eval., and 300 eval.)
+a  bridge system, and an overspeed  protection system  (see    and each algorithm as
+[66–69]). Block diagrams for a simple bridge and series-parallel                 n   n
+                                                         1 X  f a                                                                                                                               f bestconﬁguration, and the conﬁguration speciﬁc data are given in the                                                                                     100,                                       ð16Þ                                                                                               n
+Online Supplement.                                       9N 9 p AN    f best
+
+                                                         where N is the set of problems in each category (box-constrained/
+6.4. Overview of test problems                                                                          constrained/structural/reliability-redundancy), p denotes a certain
+                                                            problem within the category,  f nbest  is the best average feasible
+  A summary of all test problems is shown in Table 1. The                                                                         objective function value reached for a given problem after n function
+column k2 denotes the number of discrete variables, and the                                                 n                                                                      evaluations (n is 100, 200, or 300), and fa is the average objective
+column Notes gives information about the origin of the problem.                                                                      function value reached by algorithm a (a is SO-MI, GA, B&B, or
+The column Characteristics contains information about the pro-                                                NOMAD) after n evaluations for a given problem. The best algorithm
+blem constraints, where NLC stands for nonlinear constraints, and                                                                             for a given problem receives therefore the score 0, whereas all other
+LC for linear constraints, and indicates whether the problem is                                                                    algorithms with worse results obtain a positive number. Thus, by
+unimodal (UM) or multimodal (MM). FEA means that a ﬁnite                                                                              this deﬁnition, the smaller the reported score is, the better is the
+element analysis has to be done for evaluating the constraints.                                                                       algorithm’s performance because the lower is the deviation from the
+                                                                      best solution.
+                                                                          In addition, Tables  3,  5,  7, and 9 contain information of
+7. Numerical results
+                                                                 hypothesis testing for differences in means between the algor-
+                                                             ithms after 100, 200, and 300 function evaluations.
+   In the following the genetic algorithm will be referred to as
+GA, and the branch and bound algorithm for nonlinear problems
+will be abbreviated by B&B. The test problems have been divided
+into four groups as follows. Table 2 shows the results for all test      7.1.  Results for box-constrained problems
+problems that have only box constraints. Table 4 summarizes the
+results of the algorithms for problems that have in addition to the      The results for the box-constrained problems in Table 2 show
+box constraints linear and/or nonlinear constraints. Table 6 shows     that SO-MI and NOMAD outperform B&B and GA on all problems
+the numerical results for the structural design application pro-     of this group. Comparing the feasible function values averaged
+blems, and the results of the reliability–redundancy allocation    over all 30 trials shows that SO-MI is better than NOMAD for ﬁve
+problems are given in Table 8 (note that these are maximization    out of seven problems after 100 function evaluations (column 3),
+problems).                                                            indicating that SO-MI ﬁnds improvements faster. SO-MI is also
+   Each table shows the problem ID as deﬁned in Table 1, and the     superior after 200 and 300 function evaluations.
+function value achieved by every algorithm after 100, 200, and      B&B did not ﬁnd any improvements during 300 function
+300 function evaluations, respectively, averaged over 30 trials    evaluations for test problems 11, 12, 13, 14 and 15. GA found
+together with the corresponding standard errors of the mean    improvements for all problems, but could not compete with SO-
+(SEM) in columns 100 eval., 200 eval., 300 eval. The reported   MI or NOMAD. B&B has in general the worst performance, and is
+numbers are  all for feasible points only. Note that  if a test    outperformed by  all other algorithms  for ﬁve out  of seven
+problem has constraints, then the constraints are evaluated  if    problems including the unimodal test problems. This fact indi-
+and only if the objective function is evaluated, i.e. every objective     cates that the optimization of the subproblems in the leaves of the
+function evaluation  is followed by the evaluation of  all con-    branch and bound algorithm consumes too many function eva-
+straints, and constraints are not evaluated at a point without     luations, and feasible solutions with respect to the integer con-
+the objective function being evaluated. In many real-life applica-     straints cannot be found efﬁciently.
+tion problems objective and constraint function values are the       Problems 13 and 14 are essentially the same problems, but
+output of the same computationally expensive black-box simula-    problem 14 has a larger variable domain. The results show that for
+tion, and therefore  this assumption has been made  in the    both problems the results found by SO-MI after 300 evaluations are
+numerical experiments. The columns dim. and 9OD9 in all tables    about equal to the results found by NOMAD, whereas the results of
+give information about the problem dimension and the cardin-   NOMAD for problem 14 are for all evaluations signiﬁcantly worse.
+ality of the discrete variable domain. The last column indicates   B&B found for problem 13 only very slight improvements of the
+whether the problem is unimodal (UM) or multimodal (MM).          initially given feasible solution within 300 evaluations, and was
+    It has to be emphasized that the algorithms are compared with    not able to ﬁnd any improvements when the variable domain
+respect to the number of function evaluations needed to ﬁnd    was increased. Also the performance of GA is signiﬁcantly worse
+improvements, and that the computation times of the algorithms     for the problem with larger variable domain (problem 14) than for
+are neglected because in applications where a function evaluation    problem 13.
+may take up to several hours or even days, the algorithms’        Similarly, problems 11 and 12 have the same structure, but
+computation times become insigniﬁcant. The objective function    problem 12 has a larger variable domain. The results show that
+values reported in the tables are for feasible points only. It shall    SO-MI is able to ﬁnd for both problems a near optimal feasible
+be noted at this point that the performance of NOMAD, GA, and     solution within fewer than 100 function evaluations, whereas
+B&B may be improved by combining these algorithms with   NOMAD reaches competitive results after 300 evaluations. B&B
+surrogate models. However, publicly available codes are rather    did not ﬁnd any improvements of the initially given solutions for
+scarce, and as in the case of the Cþþ implementation of NOMAD,    both problems. GA performs slightly worse for problem 12 (the
+the developers ask the user to implement the surrogate model    ﬁnal solution is about 40% worse than the best feasible solution
+him/herself.                                                              after 300 evaluations) than for problem 11 (the ﬁnal solution
+
+=== PAGE 10 ===
+1392                                                                              J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400
+
+
+
+Table 2
+Mean objective function values (mean) over 30 trials with 100, 200, and 300 function evaluations for box-constrained problems. Best result of all algorithms is marked by
+bold. Standard errors of means (SEM) are given for each algorithm in italic. All problems are minimization problems. MM—multimodal, UM—unimodal.
+
+  Problem        Algorithm        Statistic     100 eval.      200 eval.      300 eval.       Dim.      9OD9    MM/UM
+
+  10            SO-MI        Mean          386.33         420.91         432.58      5         1012   MM
+                         SEM          16.74           14.87           15.17
+             GA          Mean          240.21         300.64         306.96
+                         SEM          18.78           18.54           18.04
+              B&B         Mean        644.33           120.76         357.94
+                         SEM          107.72          95.97           19.42
+            NOMAD      Mean          380.20         460:05         479.98
+                         SEM          14.49           12.41            9.37
+
+  11            SO-MI        Mean          42.92          42.99          42.99       10        75     UM
+                         SEM          0.19             0.13             0.13
+             GA          Mean          17.00          26.31          33.73
+                         SEM          0.78             0.76             0.77
+              B&B         Mean         4.23            4.23            4.23
+                         SEM          1.08             1.08             1.08
+                          Mean          26.78          32.99          38.26
+            NOMAD      SEM          1.03             1.01             0.87
+
+  12            SO-MI        Mean          9581.32        9584.62        9584.62     10        975     UM
+                         SEM          5.26             0.79             0.79
+             GA          Mean          4931.94        5648.29        5825.53
+                         SEM          170.55          168.37          172.75
+              B&B         Mean          1513.54        1513.54        1513.54
+                         SEM          131.72          131.72          131.72
+            NOMAD      Mean          5280.95        7436.47        9201.87
+                         SEM          184.13          222.49          75.23
+
+  13            SO-MI        Mean           4.89            8.48            9.63        12        55     MM
+                         SEM          0.33             0.30             0.23
+             GA          Mean         2.69              1.71            3.74
+                         SEM          0.60             0.34             0.28
+              B&B         Mean        23.88          23.88          23.88
+                         SEM          2.05             2.05             2.05
+            NOMAD      Mean          7.51            8.66            9.27
+                         SEM          0.43             0.19             0.31
+
+  14            SO-MI        Mean        27.95             5.78            8.27        12        415    MM
+                         SEM          2.85             0.27             0.34
+             GA          Mean        816.53         510.26         376.38
+                         SEM          40.68           26.82           22.18
+              B&B         Mean        2802.79        2802.79        2802.79
+                         SEM          180.28          180.28          180.28
+            NOMAD      Mean        23.10          19.88          13.23
+                         SEM          1.94             1.13             2.31
+
+  15            SO-MI        Mean          6.59            10.29          11.80        30         510    MM
+                         SEM          0.37             0.36             0.47
+             GA          Mean        25.48          13.83          10.73
+                         SEM          1.46             1.09             1.07
+              B&B         Mean        62.03          62.03          62.03
+                         SEM          3.64             3.64             3.64
+            NOMAD      Mean           6.39           19.27          19.52
+                         SEM          2.08             0.90             0.88
+
+
+  Score in %     SO-MI                    9             9             8
+             GA                       700           1550          827
+              B&B                      2325          8282          5830
+            NOMAD                   15            81            46
+
+  2 convex      SO-MI        Mean         0.00            0.00            0.00          8         214     UM
+                         SEM          0.00             0.00             0.00
+             GA          Mean        274.17         153.30         82.79
+                         SEM          21.13           11.26            8.28
+              B&B         Mean        1471.05        1274.99        4.29
+                         SEM          132.65          145.11          1.10
+            NOMAD      Mean        117.70          7.36            0.14
+                         SEM          1.23             1.68             0.05
+
+
+
+
+is about 22% worse than the best feasible solution after 300     (11, 12, 13, and 14) show that the performance of SO-MI is less
+evaluations), indicating that the performance of GA decreases     affected by the size of the variable domain than the other
+when the variable domain gets  larger. These four problems     algorithms.
+
+=== PAGE 11 ===
+                                                                                      J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400                                   1393
+
+
+
+Table 3
+Hypothesis testing for differences in means (m) after 100, 200, and 300 function                                                                                     −2000
+evaluations for box-constrained problems. ðnnÞ denotes signiﬁcance at the a ¼ 1                                                                                                                                  SO−MI
+percentage point for H0 : mSO MI ¼ mA,AAfGA,B&B,NOMADg, and H1 : mSO MI omA;                                                       GA
+ð  Þ denotes signiﬁcance at the a ¼ 5 percentage point, and ð   Þ denotes signiﬁ-                                                     NOMAD
+cance at the a ¼ 1 percentage point for H0 : mSO MI ¼ mNOMAD, and H1 : mSO MI 4           −4000                                              B&B
+mNOMAD.                                                                                                                                                                   value
+
+  Problem      Algorithm A     100 evals.     200 evals.     300 evals.                                                                                                                                                                                                                                                                                              function  −6000
+  10            GA                                                                          ðnnÞ                                      ðnnÞ              ðnnÞ
+            B&B                                                        ðnnÞ                                                                          ðnnÞ                         Avg.                                      ðnnÞ
+          NOMAD                                       ð  Þ                    ð   Þ
+                                                                                     −8000
+  11         GA                 ðnnÞ              ðnnÞ              ðnnÞ
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ
+          NOMAD            ðnnÞ              ðnnÞ              ðnnÞ
+                                                                                     −10000
+  12         GA                 ðnnÞ              ðnnÞ              ðnnÞ
+                                                                                            0                  100                 200                 300
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ
+          NOMAD            ðnnÞ              ðnnÞ              ðnnÞ                                        Number of function evaluations
+
+  13         GA                 ðnnÞ              ðnnÞ              ðnnÞ               Fig. 2. Objective function value for feasible points averaged over 30 trials vs.
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ           number of function evaluations; test problem 12, box-constrained minimization
+          NOMAD               ð   Þ                                           problem.
+
+  14         GA                 ðnnÞ              ðnnÞ              ðnnÞ
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ       NOMAD eventually ﬁnds a feasible solution that is very similar
+          NOMAD                             ðnnÞ              ðnnÞ
+                                                                               (less than 4% difference) to the one found by SO-MI, but comparing
+  15         GA                 ðnnÞ              ðnnÞ              ðnnÞ          the graphs of SO-MI and NOMAD after 100 and 200 function
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ
+                                                                      evaluations, for example, shows that SO-MI performs signiﬁcantly
+          NOMAD                                       ð   Þ                  ð   Þ
+                                                                           better. GA also ﬁnds improvements, but is not able to perform
+   2         GA                 ðnnÞ              ðnnÞ              ðnnÞ
+                                                                   nearly as well as SO-MI. B&B did not ﬁnd any improvements
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ
+          NOMAD            ðnnÞ              ðnnÞ              ðnnÞ          within 300 function evaluations for this test problem.
+
+                                                                                   7.2.  Results for constrained problems
+
+
+   The scores for each algorithm in the table are computed      The numerical results for the constrained test problems are
+without taking the convex problem 2 into consideration because    shown in Table 4. The results show that SO-MI performs best for
+SO-MI was developed for non-convex and multimodal problems,     six out of nine test problems after 100 evaluations, and for ﬁve
+and was not expected to work so well on a convex problem. The    out of nine test problems after 200 and 300 evaluations, respec-
+convex problem was included only to examine how well SO-MI     tively. NOMAD on the other hand had the best performance only
+might do on this problem class. The scores in the table show that     for one of the nine test problems after 200 function evaluations,
+SO-MI performs better than all other algorithms and has the     respectively, and for two of nine test problems after 300 function
+smallest  deviations from  the  best  feasible  solution  found.     evaluations. These results indicate that SO-MI performs in general
+Although SO-MI does not continuously perform best on  all     better than NOMAD also for the constrained problems, and that
+problems, the cases where it is outperformed by NOMAD show    SO-MI  is able  to ﬁnd improvements within fewer function
+that the differences between the results found by NOMAD and     evaluations as compared to NOMAD.
+SO-MI are much smaller than the differences for the problems      B&B found the best results for test problems three, six, and
+where SO-MI outperforms NOMAD. Compared to GA and B&B, SO-     nine, where test problem six is in particular a convex problem,
+MI and NOMAD perform signiﬁcantly better.                    and test problems three and nine have a linear objective function.
+   The standard  errors  of the means (SEM) given  for each     Test problems three and nine are essentially the same problem,
+algorithm in Table 2 are for SO-MI in general lowest (except for    but the nonlinear constraints have been left out in test problem
+test problem 10). The hypothesis testing for differences in means     nine. Moreover, for test problems three and nine the globally
+between the different algorithms in Table 3 shows that except for    optimal point of the continuous relaxation is the same as when
+problems 10, 13, and 15 the average feasible objective function     integer constraints are imposed (the global optimum of the
+values of SO-MI are signiﬁcantly lower than those of GA, NOMAD,    continuous problem has all variable values zero), which explains
+and B&B  at the signiﬁcance  level a ¼ 0:01. NOMAD reaches    the superior performance of B&B on these problems.
+signiﬁcantly lower values than SO-MI only for test problems 10       For test problem eight the optimization of the relaxed sub-
+and 15 after 200 and more function evaluations, and for problem    problems in the tree nodes of B&B did not converge and the
+13 for up to 100 evaluations. The SEM values reported for B&B for    algorithm stalled. Thus, the reported result is the average of the
+test problems 11, 12, 13, 14, and 15 correspond to the value    function values of the initially given feasible points for the 30
+computed based on the initially given feasible points since B&B      trials. Moreover, B&B was not able to ﬁnd improvements/escape
+was not able to ﬁnd any improvements for these test problems.     from a local optimum for the remaining ﬁve test problems (test
+    Fig. 2 illustrates the development of the objective function    problems 1, 4, 5, 7 and 16) within 300 evaluations, and has for
+value  for feasible points averaged over 30  trials versus the    these problems the worst performance among  all compared
+number of function evaluations for all four compared algorithms     algorithms.
+for test problem 12. Since the problem was about minimization,     GA was able to improve the initially given solution for all but
+the best algorithm is the one that achieves the fastest reduction    one test problem, and performs in general better than B&B, but
+of the objective function value. The ﬁgure shows that SO-MI     signiﬁcantly worse than SO-MI and NOMAD. Although GA has
+improves the objective function value within the lowest number    been developed for solving multimodal optimization problems,
+of function evaluations as compared to GA, NOMAD and B&B.    the number of function evaluations required is very large due to
+
+=== PAGE 12 ===
+1394                                                                              J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400
+
+
+                                      by
+                                                                                                                  marked   algorithm
+                                      is the
+                                                                                                                                                                                               algorithms and                                                         all   converge
+                                      of not
+                                                             did                                                                                                                  result
+                                                                            Best  nodes
+                                                                                  tree
+                                                             the
+                                         in                                                                                                                                                                                                                                     constraints.
+
+                                                       MM                      MM                      MM                      MM                      MM                                                                                                                                                                   problems               MM/UM                                                                                                                                                                            nonlinear
+                                                                                                                  and/or  relaxed
+                                             24           2                           116                      14                           213                                                                                                                  linear thefor         9OD9
+                                                                                                                                                                                               additional   subsolver
+                                                         and the            Dim.    11           3                      25           2           7
+                                                                                  that
+                                                                                                                          means,
+
+                                n                                                                                                                                                                                                                                                                                              box-constraints                                                             B&B               eval.                                                                                                                                                                                                                                                                                                                        728.43  763.38                                                                            with                             0.72       0.33       0.09       0.64                                                           0.32       0.16       0.09       0.19                     4186.56           3616.21           3194.01           3847.36                                                                         300             0.02       0.03       0.02       0.02       2.93 0.01 3.16 0.02 3.18 0.02 2.90 0.01            0.01       0.00       0.00       0.01            8.12        99.71        93.41        47.62           761.448 8.63 629 368                                                                                                                                                                                        problems.                                                                                                                                                         problems
+                                                         for
+                                                                                                                                                                                                                                                     minimization               eval.                                                                                                                                                                                                                                                                                                                        665.90  890.30                                                                                                                                                                                                                  evaluations are         200        0.66 0.02 0.31 0.03 0.09 0.02 0.53 0.02       2.95 0.02 3.16 0.02 3.18 0.02 2.94 0.01       0.25 0.01 0.15 0.00 0.09 0.00 0.19 0.01           4182.99 9.37  3380.55  99.30  3194.01  93.41  3845.79  47.20          847.65  15.68 874 409
+                                                                                                                                                         function   problems
+                                                         300 All
+                                                         and  italic.                                                                                                                                                                                                                                                                                                                                                045.15                                                                                                                          eval.                                                                                                                                                                                                                                                                                                                                436.77                                         in                                                                                                                                                                                                                      0.15                                                                                                             0.50                                                                                                                                  0.09                                                                                                                                                                                                                                 0.09                                                                                                                                             0.47                                                                                                                                                                                                                                            0.17                                                                                                                                                                                                                                                                                                                                                                                                                                                        4156.44                                                                                                                                                                                                                                                                                                                                                                                                                                                                          3266.52                                                                                                                                                                                                            0.18                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             3194.01                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               3825.44                                                                                                                                                                                                                                        095                                                                                                                                                                                                                 0.00                                                                                                                                                                                                                            0.00                                                                                                                  0.03 0.26 0.03                                                                                                                                       0.02                                                                             1 446                                                                                                                                                                                                                                      0.00                                                                                                                                                                                                                                                 0.01                                                                                                                                                                                                                                                                                                                                 14.39                                                                                                                                                                                                                                                                                                                                              88.78                                                                                                                                                                                                                                                                                                                                                           93.41                                                                            200,                   UM—unimodal.     100                                                                                                                                                                                                                                                                                                                                                                        48.91           1057.39  17.81                                                                                                                                                  0.02       2.99 0.02 3.16 0.02 3.18 0.02 3.03 0.02
+                                                                            100,                                                                                                                                                                                        algorithm                                                                            with
+                                                                                  each
+                                                                                                                  trials for                                      30                      MM—multimodal,              Statistic        Mean SEM Mean SEM Mean SEM Mean SEM       Mean SEM Mean SEM Mean SEM Mean SEM       Mean SEM Mean SEM Mean SEM Mean SEM       Mean SEM Mean SEM Mean SEM Mean SEM       Mean SEM Mean SEM                                                                                                      given                                                                            over
+                                                             are                                                                                                                                                                                                                         available.                                                                                                                  (mean)  (SEM)                                                                 not
+                                           is
+                                                                                                                  values  means                                                                 SEM               Algorithm          SO-MI   GA     B&B        NOMAD               SO-MI   GA     B&B        NOMAD               SO-MI   GA     B&B        NOMAD               SO-MI   GA     B&B        NOMAD               SO-MI   GA
+                                         of
+                                                                                       also                                                                                                                                                         function  errors
+                                                                                                                                                                                                   therefore                  4   objective   Standard                                                                                                                                                                          Problem  1           4           5           7           8                                                                                         Table Mean  bold.   stalled,
+
+=== PAGE 13 ===
+                                                                                      J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400                                   1395
+
+
+
+
+
+                                        MM/ﬂat                                UM                                                                 UM/ﬂat                      UM
+
+
+
+           24                                        112                                 975                           112
+
+
+
+
+
+             11                5           5           5
+
+
+ 981.97                                                                                                                                                                                                                      078.49          461.46          665.54          215.53
+                                                            579 700                           30   29   30   304361 NA  835.22  18.79       6.20 0.06  10.10 0.31  10.93 0.35 7.76 0.23  1 12 28 11 0.04 0.01 1.03 0.24 0.00 0.00 0.01 0.01               51.23          108.62       0.00        45.52       0.17 0.07 0.67 0.22 0.00 0.00 0.00 0.00
+
+ 981.97                                                                                                                                                                                                               983.69          285.90          665.54          998.12
+                                                            351 226                           29   29   30   294361 NA  1124.20  66.73       6.60 0.10  10.60 0.29  10.93 0.35 8.65 0.30  0 15 25 15 0.09 0.02 2.36 0.34 0.00 0.00 0.21 0.07               53.92        99.67       0.00        66.70       0.35 0.15 1.42 0.26 0.00 0.00 0.16 0.06
+
+ 981.97                                                                                                                                                                                                               767.98          993.04          665.54          407.09
+                                                            265 666                           29   28   30   294361 NA  3830.17  916.38       8.05 0.22  10.75 0.33  10.93 0.35 9.09 0.29  0 17 22 50 0.44 0.06 3.69 0.34 0.00 0.00 0.62 0.11               67.99          100.28       0.00          129.71       0.67 0.14 4.33 0.35 0.00 0.00 0.41 0.09
+
+
+ Mean SEM Mean SEM       Mean SEM Mean SEM Mean SEM Mean SEM                            Mean SEM Mean SEM Mean SEM Mean SEM       Mean SEM Mean SEM Mean SEM Mean SEM       Mean SEM Mean SEM Mean SEM Mean SEM
+
+
+
+
+
+n
+B&B        NOMAD               SO-MI   GA     B&B        NOMAD               SO-MI GA B&B  NOMAD  SO-MI   GA     B&B        NOMAD               SO-MI   GA     B&B        NOMAD               SO-MI   GA     B&B        NOMAD
+
+
+
+
+
+                   %
+                                     in                                                                                                                                                                        linear             16                                                      Score    3           6           9
+
+=== PAGE 14 ===
+1396                                                                              J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400
+
+
+Table 5                                                                                   0
+Hypothesis testing for differences in means (m) after 100, 200, and 300 function                                                               SO−MI
+evaluations for box-constrained problems with additional linear and/or nonlinear                                                       GA
+                                                                                               −0.05                                         NOMAD
+constraints. ðnÞ denotes signiﬁcance at the a ¼ 5 percentage point, and ðnnÞ denotes
+                                                                                                                          B&B
+signiﬁcance at the a ¼ 1 percentage point for H0 : mSO MI ¼ mA,AAfGA,B&B,NOMADg,
+and H1 : mSO MI omA; ð  Þ denotes signiﬁcance at the a ¼ 5 percentage point, and ð   Þ              −0.1
+                                              point                                                          for                                                                 anddenotes         signiﬁcance                      at                       the                                                                                                      :                      a ¼ 1 percentage                                              H0                                                        mSO MI ¼ mNOMAD,
+                                   signiﬁcance                                                  at the                                              5                                                          percentage                                                                               point,                               ð                                  Þ denotes                                          a ¼H1      : mSO          MI 4mNOMAD;                                                                 and                 value −0.15
+ð     Þ denotes signiﬁcance at the a ¼ 1 percentage point for H0 : mSO MI ¼ mB&B, and
+H1 : mSO MI 4mB&B.                                                                                                                                                                                                                                       function   −0.2
+  Problem      Algorithm A     100 evals.     200 evals.     300 evals.                 Avg.
+                                                                                               −0.25
+  1         GA                 ðnnÞ              ðnnÞ              ðnnÞ
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ                      −0.3
+          NOMAD                             ðnnÞ              ðnnÞ
+
+   4         GA                 ðnnÞ              ðnnÞ              ðnnÞ                     −0.35
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ                        0        50       100       150       200       250       300
+          NOMAD                                                              ð  Þ
+                                                                                                       Number of function evaluations
+   5         GA                 ðnnÞ              ðnnÞ              ðnnÞ
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ               Fig. 3. Objective function value for feasible points averaged over 30 trials vs. number
+          NOMAD                             ðnnÞ              ðnnÞ               of function evaluations; test problem 5, constrained minimization problem.
+
+   7         GA                 ðnnÞ              ðnnÞ              ðnnÞ
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ
+          NOMAD            ðnnÞ              ðnnÞ              ðnnÞ           supplied feasible solutions, but are not able to ﬁnd any more
+                                                          improvements after about 150 function evaluations.   8         GA                 ðnnÞ               ðnÞ                ðnÞ
+            B&B          NA         NA         NA
+          NOMAD            ðnnÞ              ðnnÞ              ðnnÞ             7.3.  Results for structural design problems
+
+  16         GA                 ðnnÞ              ðnnÞ              ðnnÞ
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ            The results for the structural design optimization applications
+          NOMAD            ðnnÞ              ðnnÞ              ðnnÞ           are shown in Table 6. For both problems SO-MI outperforms all
+   3         GA                 ðnnÞ              ðnnÞ              ðnnÞ           other algorithms and reaches signiﬁcantly better results within
+            B&B                     ð     Þ                ð     Þ                ð     Þ          the same number of function evaluations. B&B was not able to
+          NOMAD                                      ﬁnd any improvements for the three-dimensional truss dome
+   6         GA                 ðnnÞ              ðnnÞ              ðnnÞ          problem. For the two-dimensional truss the optimization of the
+            B&B                     ð     Þ                ð     Þ                ð     Þ          relaxed subproblems in the tree nodes of B&B did not converge
+          NOMAD            ðnnÞ                                         ð  Þ
+                                                                within the allowed 100k function evaluations, and therefore the
+   9         GA                 ðnnÞ              ðnnÞ               ðnÞ           average  of the function values  of the 30  different  initially
+            B&B                     ð     Þ                ð  Þ                   ð     Þ         provided feasible points is given in the table, and the standard
+          NOMAD                                                              ð   Þ
+                                                                       error of the mean is therefore not available. B&B had the worst
+                                                             performance for both structural design problems.
+                                                  GA was able to improve the initially supplied feasible solutions
+the number of individuals in the single generations and the    and outperformed NOMAD on the three-dimensional truss dome
+number of generations.                                              application (the 31-dimensional problem), but does worse than
+   Also for this problem class a score has been computed that   NOMAD on the smaller problem 17. The scores at the end of the
+measures how much each algorithm deviates from the best     table reﬂect again that SO-MI performs better than  all other
+feasible average result found after 100, 200, and 300 evaluations.    algorithms on this problems class. Averaging over both structural
+Test problems 3, 6 and 9 have not been included in the calculation    design problems shows that GA outperforms NOMAD.
+because problem 6 is convex, and problems 3 and 9 have linear       For this problem class the standard errors of the means are for
+objective functions and the continuous relaxations lead directly to    SO-MI at almost all stages of the algorithm lower than for the
+an integer feasible solution. SO-MI has been developed for multi-    other algorithms (except for GA after 100 evaluations for test
+modal problems and therefore these problems are left out when    problem 18). Also the results of the statistical tests in Table 7
+computing the scores. The scores show that SO-MI performs also    show that the means of the feasible objective function values
+for this problem class better than any of the other algorithms.     attained by SO-MI are signiﬁcantly lower than the results found
+NOMAD performs better than GA and B&B, and its performance    by the other algorithms.
+improves as the number of function evaluations increases.            The objective function value averaged over all 30 trials versus
+   The hypothesis testing for differences in means in Table 5    the number of function evaluations for the three-dimensional
+shows again that SO-MI attains signiﬁcantly better results (at the     truss dome application problem is illustrated for all four algo-
+level a ¼ 0:01) than all other algorithms for most problems. For    rithms in Fig. 4. The ﬁgure shows that SO-MI ﬁnds signiﬁcantly
+reasons explained above, B&B performs signiﬁcantly better on the     better solutions than all other algorithms. Fig. 5 illustrates the
+special problems 3, 6, and 9.                                        best design obtained for the 2D truss problem. Thicker lines
+    Fig. 3 illustrates the development of the function value for     illustrate truss members with larger cross-sectional areas. The
+feasible points averaged over 30 trials versus the number of    arrows indicate the height of nodes 2, 4, and 6. The maximal
+function evaluations for all algorithms for test problem ﬁve. The    nodal displacement occurs at node 7 in vertical direction.
+ﬁgure shows that SO-MI is able to ﬁnd signiﬁcantly better feasible
+solutions than the other three algorithms. It can be seen that all      7.4.  Results for reliability–redundancy problems
+B&B trials got stuck in the same point, and the algorithm did not
+ﬁnd any improvements within 300 function evaluations. NOMAD       Table 8 summarizes the results of the four compared algorithms
+and GA are able to ﬁnd slight improvements of the initially     for the reliability–redundancy allocation application problems.
+
+=== PAGE 15 ===
+                                                                                      J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400                                   1397
+
+
+
+Table 6
+Mean objective function values (mean) over 30 trials with 100, 200, and 300 function evaluations for structural design optimization problems. Best result of all algorithms
+is marked by bold. Standard errors of means (SEM) are given for each algorithm in italic. B&Bn means, that the subsolver for the relaxed problems in the tree nodes did not
+converge and the algorithm stalled, and therefore also SEM is not available. Both problems are minimization problems.
+
+  Problem           Algorithm          Statistic       100 eval.         200 eval.         300 eval.         Dim.        9OD9
+
+  17 2D truss        SO-MI         Mean         102624.50        98099.88         95902.51        14          5111
+                             SEM           807.45             707.95            614.30
+                GA           Mean         112 975.58       112 924.52       112 816.52
+                             SEM           889.47             900.90            933.85
+                   B&Bn          Mean         113 161.21       113 161.21       113 161.21
+                             SEM        NA           NA           NA
+              NOMAD        Mean         103 354.72       101 433.69       98 484.86
+                             SEM           815.42             858.34            932.62
+
+  18 3D dome       SO-MI         Mean         186 281.11       83 525.43        73 010.86        31          1024
+                             SEM           5716.76           3007.10           1640.95
+                GA           Mean         277 476.80       239 829.09       212 346.21
+                             SEM           3942.84           4613.54           3666.28
+                 B&B           Mean         355 160.38       355 160.38       355 160.38
+                             SEM           6786.15           6786.15           6786.15
+              NOMAD        Mean         303 995.43       268 712.00       244 911.47
+                             SEM           9193.94           7153.09           8595.33
+
+
+  Score in %         SO-MI                       0               0               0
+                GA                          30              97              101
+                 B&B                         50              164             196
+              NOMAD                      32              108             115
+
+
+
+
+Table 7
+Hypothesis testing for differences in means (m) after 100, 200, and 300 function
+evaluations for structural design optimization problems. ðnÞ denotes signiﬁcance
+at the a ¼ 5 percentage point; ðnnÞ denotes signiﬁcance at the a ¼ 1 percentage
+point; H0 : mSO MI ¼ mA,AAfGA,B&B,NOMADg, and H1 : mSO MI omA.
+
+  Problem      Algorithm A     100 evals.     200 evals.     300 evals.
+
+  17         GA                 ðnnÞ              ðnnÞ              ðnnÞ
+            B&B          NA         NA         NA
+          NOMAD                             ðnnÞ               ðnÞ
+                                                                                                Fig.  5. Best design of the 2D truss problem. Thicker  lines symbolize truss
+  18         GA                 ðnnÞ              ðnnÞ              ðnnÞ          members with larger cross-sectional areas. The largest deﬂection is in vertical
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ              direction at node 7. See Online Supplement for the problem description and data.
+          NOMAD            ðnnÞ              ðnnÞ              ðnnÞ
+
+                                                                     four decimals are reported. The results show that SO-MI performs
+                                                                     best for  all three problems for over 200 function evaluations,
+      4                                                                  indicating that SO-MI is successful in ﬁnding improvements more
+                                                                        efﬁciently than all other algorithms.
+                                             NOMAD achieves only marginally better results for problem 20
+                                                                           after 300 function evaluations. B&B was not able to ﬁnd any
+      3                                                                   feasible improvements of the initially supplied feasible points,
+     value                                                      andof theforrelaxedthe series-parallelproblems insystemthe tree(problemnodes did21)nottheconverge.optimizationThe
+
+
+                                                                      objective function values of the initially supplied feasible points.       function 2                                                            reported numbers for B&B for this problem are the average of the
+    Avg.                                             GA found slight improvements for all three test problems, but was
+                                                                        in general not as good as SO-MI or NOMAD. This fact is also
+           SO−MI                                                  reﬂected by the scores at the end of the table. SO-MI performs
+          GA                                                       best on this problem class, and the performance of NOMAD
+      1    NOMAD                                                            improves as the number of function evaluations increases.
+           B&B
+                                                            The standard errors of the means are for all algorithms very
+                                                                   low, but again SO-MI and NOMAD have the lowest values. The
+        0         50        100        150        200        250        300
+                                                                                statistical test results for differences of means are reported in
+                          Number of function evaluations
+                                                                 Table 9, and the results show that the mean of SO-MI is for all
+Fig. 4. Objective function value for feasible points averaged over 30 trials vs.    problems at almost all stages of the algorithm (100, 200, and 300
+number of function evaluations; test problem 18, truss dome design optimization,     evaluations) signiﬁcantly higher (maximization problem) than for the
+minimization problem.                                                   other algorithms (at levels a ¼ 0:01 and a ¼ 0:05, respectively).
+                                                                                     Fig. 6 shows the objective function value for feasible points
+The goal is here to maximize the reliability of the system, and    averaged over 30 trials versus the number of function evaluations
+therefore large numbers are better. Note that in this application     for all algorithms for the series-parallel system (test problem 21).
+area the digits after the decimal point are important and therefore    Note that  for the maximization problem the algorithm that
+
+=== PAGE 16 ===
+1398                                                                              J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400
+
+
+Table 8                                                                                  1
+Mean objective function values (mean) over 30 trials with 100, 200, and 300                 SO−MI
+function evaluations for reliability–redundancy allocation problems (maximiza-               GA
+tion problems). Best result of all algorithms is marked by bold. Standard errors of              0.9    NOMAD
+means (SEM) are given for each algorithm in italic. B&Bn means, that the subsolver                B&B
+for the relaxed problems in the tree nodes did not converge and the algorithm
+stalled, and therefore also SEM is not available.                                                    0.8                                                                                                                                                                                value
+  Problem     Algorithm  Statistic 100    200    300    Dim. 9OD9                       0.7
+                                         eval.    eval.    eval.                                                                                                                                                                                                                                                                                          function
+  19 bridge    SO-MI    Mean    0.9843 0.9974 0.9982 10    510                            Avg.  0.6
+  system             SEM     0.00    0.00    0.00
+           GA      Mean    0.8211 0.8224 0.8369
+                   SEM     0.03    0.03    0.02                                        0.5
+            B&B     Mean    0.7573 0.7573 0.7573
+                   SEM     0.03    0.03    0.03
+          NOMAD   Mean    0.9640  0.9849 0.9950                                     0.4
+                   SEM     0.01    0.00    0.00                                     0         50        100       150       200       250       300
+                                                                                                      Number of function evaluations
+  20 over-    SO-MI    Mean    0.9939 0.9988 0.9991 8     410
+  speed              SEM     0.00    0.00    0.00                                                                                                Fig. 6. Objective function value for feasible points averaged over 30 trials vs.
+           GA      Mean    0.9588 0.9637 0.9646                                                                   number of function evaluations; test problem 21, reliability–redundancy alloca-
+                   SEM     0.01    0.00    0.00                                                                                        tion for series-parallel conﬁguration, maximization problem.
+            B&B     Mean    0.8060  0.8060  0.8060
+                   SEM     0.03    0.03    0.03
+          NOMAD   Mean    0.9884 0.9971 0.9992
+                   SEM     0.00    0.00    0.00
+
+  21 series    SO-MI    Mean    0.9618 0.9962 0.9977 10    510
+  parallel             SEM     0.01    0.00    0.00
+           GA      Mean    0.6452 0.6452 0.6539
+                   SEM     0.04    0.04    0.04
+             B&Bn     Mean    0.4731 0.4731 0.4731
+                   SEM    NA    NA    NA
+          NOMAD   Mean    0.8132 0.9388 0.9833
+                   SEM     0.04    0.01    0.01
+
+
+  Score in %   SO-MI            0      0      0
+           GA               17     18     18
+             B&Bn             31     32     32
+          NOMAD          6      2      0
+
+                                                                                                Fig. 7. Best reliability–redundancy allocation for the bridge system. Redundancy
+                                                                             has been added at components 1, 2, 3, and 4. See Online Supplement for the
+                                                                         problem description and data.
+
+
+Table 9
+Hypothesis testing for differences in means (m) after 100, 200, and 300 function
+evaluations for reliability–redundancy allocation problems. ðnÞ denotes signiﬁ-
+                                                                       After the points in the initial experimental design have beencance at the a ¼ 5 percentage point; ðnnÞ denotes signiﬁcance at the a ¼ 1
+percentage  point; H0 : mSO MI ¼ mA,AAfGA,B&B,NOMADg, and H1 : mSO MI 4mA     evaluated, SO-MI immediately ﬁnds signiﬁcantly better feasible
+(maximization problem).                                                    results than all other algorithms. Fig. 7 shows the best reliability–
+                                                           redundancy allocation for the bridge system (test problem 19).
+  Problem      Algorithm A     100 evals.     200 evals.     300 evals.     As can be seen, redundancy has been added at various stages.
+
+  19         GA                 ðnnÞ              ðnnÞ              ðnnÞ
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ
+          NOMAD             ðnÞ               ðnnÞ               ðnÞ             8. Conclusions
+
+  20         GA                 ðnnÞ              ðnnÞ              ðnnÞ
+            B&B                ðnnÞ              ðnnÞ              ðnnÞ              In this paper a surrogate model approach for ﬁnding (near)
+          NOMAD                             ðnnÞ                      optimal solutions to black-box mixed-integer global optimization
+  21         GA                 ðnnÞ              ðnnÞ              ðnnÞ          problems within a very restricted number of function evaluations
+            B&B          NA         NA         NA          has been presented. The algorithm, SO-MI, iteratively evaluates
+          NOMAD            ðnnÞ              ðnnÞ               ðnÞ           the computationally expensive simulation model at four chosen
+                                                                    points of the variable domain in parallel and updates a radial
+                                                                       basis function surrogate model. Four perturbation methods are
+increases the average feasible objective function value fastest is    used to diversify the selection of candidates for the next sample
+best. The ﬁgure shows that NOMAD ﬁnds immediately improve-    point in every iteration, and based on scoring criteria the best
+ments of the given feasible point because it uses only one point    point of each group is chosen. In general, more than four points
+from which the mesh adaptive direct search starts. SO-MI on the    could be chosen to make use of more processors. The algorithm
+other hand generates at ﬁrst an initial experimental design and    SO-MI converges to the global optimum almost surely.
+starts the ‘‘systematic’’ search for improvements after all points in      SO-MI has been shown to perform very well in comparison to a
+the starting design have been evaluated. This is reﬂected by the    branch and bound algorithm for nonlinear problems  [45], a
+initially constant average feasible objective function value of     genetic algorithm, and the NOMAD algorithm for multimodal
+SO-MI (the value is constant until evaluation 2(kþ1)¼22 because    mixed-integer problems [17] on 16  test problems from the
+no other feasible points were in the initial experimental design).     literature containing unconstrained, constrained, unimodal, and
+
+=== PAGE 17 ===
+                                                                                      J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400                                   1399
+
+
+multimodal problems, two application problems arising from    proof for this type of problem. It is expected that the performance
+structural optimization, and three application problems from     of SO-MI for black-box constrained problems can be further
+optimal reliability design.                                     improved by replacing the penalty approach for example with
+   The numerical results show that SO-MI is able to ﬁnd sig-    an approach that uses a response surface for each constraint to
+niﬁcantly better solutions than the other algorithms for 10 out of    eliminate candidate points from consideration. A comparison of
+16 literature test problems and all application problems when the    various ways for handling constraints exceeds however the scope
+number of function evaluations is low (200 to 300 evaluations).     of this paper and is left for future research.
+On the remaining six problems, SO-MI performed only slightly
+worse than the best algorithm which  is also reﬂected in a
+measure that is computed based on the deviation of the results    Acknowledgments
+obtained by each algorithm from the best solution. This measure
+shows that SO-MI performs in general better than  all other      The ﬁrst author thanks the Finnish Academy of Science and
+algorithms for each problem group (unconstrained, constrained,     Letters, Vilho, Yrj¨o and Kalle V¨ais¨al¨a Foundation for the ﬁnancial
+structures problems, and reliability problems). Statistical tests on     support. Prof. Shoemaker has been supported by NSF CISE: AF
+the differences of means for each problem also support this    1116298 and CPA-CSA-T 0811729. Finally, we would like to thank
+conclusion.                                                       the anonymous reviewers for their helpful suggestions.
+   The genetic algorithm and branch and bound have for almost
+all problems the worst performance, whereas NOMAD is able to
+                                                        Appendix A. Supplementary dataﬁnd competitive solutions for some problems. Note however that
+the results of these algorithms may be further improved by
+                                                                 Supplementary data associated with this article can be found inincorporating a surrogate model. The test problems included also
+a convex test problem (problem 2) for which SO-MI performed    the online version at http://dx.doi.org.10.1016/j.cor.2012.08.022.
+best, and two  special unimodal problems where the global
+optimum of the continuous relaxation  is at an integer point
+(problems 3 and 9). As may be expected, branch and bound    References
+performed very well on problems 3 and 9, indicating that the
+algorithm may be preferred if the speciﬁc problem structure is       [1] Costa L, Oliveira P. Evolutionary algorithms approach to the solution of mixed
+known to be mathematically tractable. However, for black-box           integer non-linear programming problems. Computers and Chemical Engi-
+problems, branch and bound requires  in general too many          neering 2001;25:257–66.
+                                                                                              [2] Gantovnik V, G ¨urdal Z, Watson L, Anderson-Cook C. A genetic algorithm for
+function evaluations when computing lower bounds  for the         mixed integer nonlinear programming problems using separate constraint
+objective function value in the tree nodes. Also, for multimodal          approximations. AIAA Journal 2005;43:1844–9.
+problems these lower bounds are not necessarily valid and       [3] Haupt R. Antenna design with a mixed integer genetic algorithm. IEEE
+                                                                                        Transactions on Antennas and Propagation 2007;55:577–82.
+pruning decisions may eventually be wrong.                                   [4] Schl ¨uter M, Gerdts M, R ¨uckmann  J-J. MIDACO: new global optimization
+   Although developed for multimodal problems, the genetic          software for MINLPs, 2010. /http://www.midaco-solver.com/about.htmlS.
+algorithm does not perform well in the computational experi-       [5] Viswanathan   J, Grossmann  I. A combined penalty function and outer-
+                                                                                  approximation method for MINLP optimization. Computers and Chemical
+ments. Genetic algorithms require in general many function          Engineering 1990;14:769–82.
+evaluations (¼population size   number of generations) to ﬁnd       [6] Bonami P, Biegler L, Conn A, Cornue´jols G, Grossmann  I, Laird C, et al. An
+good solutions. Thus, when only a very low number of evaluations          algorithmic framework for convex mixed integer nonlinear programs. Dis-
+                                                                                             crete Optimization 2008;5:186–204.
+can be allowed due to restrictions on the computational expense,                                                                                              [7] Nowak I. Relaxation and decomposition methods for mixed integer nonlinear
+either the number of individuals in each generation has to be         programming. Birkh¨auser; 2005.
+reduced, which restricts the diversity in the population, or the       [8] Nowak  I, Vigerske  S. LaGO—a (heuristic) branch and cut algorithm for
+number of generations has to be reduced, which reduces the         nonconvex  MINLPs.  Central European  Journal  of  Operations  Research
+                                                                                 2008;16:127–38.
+evolutionary aspect of the algorithm.                                             [9] Smith E, Pantelides C. A symbolic reformulation/spatial branch-and-bound
+   The NOMAD algorithm is also a derivative-free method, and          algorithm for the global optimization of nonconvex MINLPs. Computers and
+the Cþþ implementation incorporates a mixed-integer version,         Chemical Engineering 1999;23:457–78.
+                                                                                      [10] Holland J. Adaptation in natural and artiﬁcial systems. Ann Arbor: University
+and the variable neighborhood search that allows the algorithm           of Michigan Press; 1975.
+to escape from local optima. There are local convergence results      [11] Abramson M, Audet C, Chrissis  J, Walston  J. Mesh adaptive direct search
+for NOMAD, but in the numerical experiments NOMAD  is in          algorithms   for  mixed   variable   optimization.  Optimization   Letters
+                                                                                   2009;3:35–47.
+general outperformed by SO-MI, especially on the structural      [12] Abramson M, Audet C, Couture G, Dennis Jr  J, Le Digabel S. The NOMAD
+optimization problems where the difﬁculty was in the black-box            project. Software available at: /http://www.gerad.ca/nomadS, 2011.
+constraints rather than the objective function. However, com-      [13] Abramson M, Audet C, Dennis Jr J. Filter pattern search algorithms for mixed
+                                                                                             variable constrained optimization problems. SIAM Journal on Optimization
+pared to branch and bound and the genetic algorithm, NOMAD          2004;11:573–94.
+performed very well.                                                            [14] Abramson M, Audet C. Convergence of mesh adaptive direct search to
+   In conclusion, the introduced algorithm SO-MI extends the          second-order stationary points. SIAM Journal on Optimization 2006;17:
+                                                                                 606–19.
+research area of using surrogate models for solving mixed-integer                                                                                      [15] Hansen  P, Mladenovic´ N. Variable neighborhood search: principles and
+optimization problems. The used candidate point approach works           applications. European Journal of Operational Research 2001;130:449–67.
+better than solving an auxiliary optimization subproblem for      [16] Mladenovic´ N, Hansen P. Variable neighborhood search. Computers and
+determining the next sample site (which in general requires a          Operations Research 1997;24:1097–100.
+                                                                                      [17] Audet C, Be´chard V, Le Digabel S. Nonsmooth optimization through mesh
+mixed-integer global optimization subsolver for the considered          adaptive direct search and variable neighborhood search. Journal of Global
+problem class). The computational results indicate that SO-MI is a          Optimization 2008;41:299–318.
+promising algorithm and performs signiﬁcantly better than com-      [18] Audet C, Dennis Jr J. Pattern search algorithms for mixed variable program-
+                                                                                  ming. SIAM Journal on Optimization 2000;11:573–94.
+monly used algorithms for mixed-integer problems when dealing      [19] Liuzzi G, Lucidi S, Rinaldi F. Derivative-free methods for bound constrained
+with multimodal black-box functions. In addition it can be shown          mixed-integer optimization, Computational Optimization and Applications,
+that the SO-MI algorithm converges to the global optimum almost          2011, http://dx.doi.org/10.1007/s10589-011-9405-3.
+                                                                                      [20] Booker A, Dennis Jr J, Frank P, Seraﬁni D, Torczon V, Trosset M. A rigorous
+surely for multimodal mixed-integer problems with black-box         framework for optimization of expensive functions by surrogates. Structural
+objective functions. None of the other algorithms have such a           Multidisciplinary Optimization 1999;17:1–13.
+
+=== PAGE 18 ===
+1400                                                                              J. M¨uller et al. / Computers & Operations Research 40 (2013) 1383–1400
+
+
+[21] Forrester  A,  So´bester  A,  Keane  A.  Engineering  design  via  surrogate      [46] Herrera F, Lozano M, Verdegay  J. Tackling real-coded genetic algorithms:
+    modelling—a practical guide. Wiley; 2008.                                          operators and tools for behavioural analysis. Artiﬁcial Intelligence Review
+[22] Gutmann H. A radial basis function method for global optimization. Journal          1998;12:265–319.
+     of Global Optimization 2001;19:201–27.                                         [47] Srinivas M, Patnaik L. Adaptive probabilities of crossover and mutation in
+[23] Jones D. A taxonomy of global optimization methods based on response           genetic algorithms. IEEE Transactions on Systems, Man and Cybernetics
+     surfaces. Journal of Global Optimization 2001;21:345–83.                          1994;24:565–667.
+[24] Jones D, Schonlau M, Welch W. Efﬁcient global optimization of expensive      [48] Zhang J, Chung H, Lo W. Clustering-based adaptive crossover and mutation
+     black-box functions. Journal of Global Optimization 1998;13:455–92.                   probabilities  for genetic algorithms. IEEE Transactions on Evolutionary
+[25] M ¨uller  J, Piche´ R. Mixture surrogate models based on Dempster–Shafer         Computation 2007;11:326–35.
+     theory for global optimization problems. Journal of Global Optimization      [49] Koziel S, Michalewicz Z. Evolutionary algorithms, homomorphous mappings,
+     2011;51:79–104.                                                         and  constrained  parameter  optimization.  Evolutionary  Computation
+[26] Regis R. Stochastic radial basis function algorithms for large-scale optimiza-          1999;7:19–44.
+     tion  involving expensive black-box  objective and  constraint  functions.      [50] Bussieck M, Stolbjerg Drud A, Meeraus A. MINLPLib—a collection of test
+                                                                             models for mixed-integer nonlinear programming. INFORMS Journal on    Computers and Operations Research 2011;38:837–53.
+                                                                            Computing 2003;15:114–9.[27] Regis R, Shoemaker C. A stochastic radial basis function method for the global
+                                                                                      [51] Adjiman C, Androulakis  I, Floudas C. Global optimization of mixed-integer
+     optimization  of  expensive  functions. INFORMS  Journal on Computing
+                                                                                       nonlinear problems. AIChE Journal 2000;46:1769–97.
+     2007;19:497–509.
+                                                                                      [52] Berman O, AshraﬁN. Optimization models for reliability of modular software
+[28] Wild S, Regis R, Shoemaker C. ORBIT: optimization by radial basis function
+                                                                                       systems. IEEE Transactions on Software Engineering 1993;19:1119–23.
+     interpolation  in  trust-regions. SIAM  Journal  on  Scientiﬁc  Computing
+                                                                                      [53] Floudas C, Pardalos O, Adjiman C, Esposito W, Gumus Z, Harding S, et al.
+    2007;30:3197–219.
+                                                                         Handbook of test problems in local and global optimization. Dordrecht:
+[29] Glaz B, Friedmann P, Liu L. Surrogate based optimization of helicopter rotor
+                                                                             Kluwer Academic Publishers; 1999.
+     blades for vibration reduction in forward ﬂight. Structural and Multidisci-      [54] Yuan X, Zhang S, Piboleau L, Domenech S. Une me´thode d’optimisation non
+     plinary Optimization 2008;35:341–63.                                                           line´aire en variables mixtes pour  la conception de  proce´de´s.  R.A.I.R.O.
+[30] Jouhaud  J, Sagaut P, Montagnac M, Laurenceau J. A surrogate-model based          Operation Research 1988;22:331–46.
+     multidisciplinary shape optimization method with application to a 2D      [55] Dede T, Bekiro˘glu S, Ayvaz Y. Weight minimization of trusses with genetic
+     subsonic airfoil. Computers and Fluids 2007;36:520–9.                                algorithm. Applied Soft Computing 2011;11:2565–75.
+[31] Lam X, Kim Y, Hoang A, Park C. Coupled aerostructural design optimization      [56] Jensen H, Sepulveda   J.  Structural optimization  of uncertain dynamical
+     using the kriging model and integrated multiobjective optimization algo-          systems  considering  mixed-design  variables.  Probabilistic  Engineering
+     rithm. Journal of Optimization Theory and Applications 2009;142:533–56.           Mechanics 2011;26:269–80.
+[32] Li C, Wang F, Chang Y, Liu Y. A modiﬁed global optimization method based on      [57] Rajan S, Nguyen D. Design optimization of discrete structural systems using
+     surrogate model and  its application in packing proﬁle optimization of          MPI-enabled genetic algorithm. Structural and Multidisciplinary Optimization
+     injection molding process. The International Journal of Advanced Manufac-          2004;27:1–9.
+     turing Technology 2010;48:505–11.                                             [58] Schittkowski K, Zillober C, Zotemantel R. Numerical comparison of nonlinear
+[33] Davis E, Ierapetritou M. Kriging based method for the solution of mixed-         programming algorithms for structural optimization. Structural Optimization
+     integer nonlinear programs containing black-box functions. Journal of Global          1994;7:1–19.
+     Optimization 2009;43:191–205.                                                 [59] Stocki R, Kolanek K, Jendo S, Kleiber M. Study on discrete optimization
+[34] Hemker T. Derivative free surrogate optimization for mixed-integer non-          techniques in reliability-based optimization of truss structures. Computers
+     linear black box problems in engineering, PhD thesis, TU Darmstadt; 2008.          and Structures 2001;79:2235–47.
+[35] Holmstr¨om K, Quttineh N, Edvall M. An adaptive radial basis algorithm      [60] Kuo W, Prasad V, Tillman F, Hwang C-L. Optimal reliability design: funda-
+     (ARBF) for expensive black-box mixed-integer constrained global optimiza-          mentals and applications. Cambridge University Press; 2001.
+      tion. Journal of Global Optimization 2008;41:447–64.                            [61] Gopal K, Aggarwal K, Gupta J. A method for solving reliability optimization
+[36] Rashid K, Ambani  S, Cetinkaya E. An adaptive multiquadric radial basis          problem. IEEE Transactions on Reliability 1980;R-29:36–8.
+     function method for expensive black-box mixed-integer nonlinear con-      [62] Tillman F, Hwang C, Kuo W. Determining component reliability and redun-
+     strained optimization. Engineering Optimization http://dx.doi.org/10.1080/         dancy  for optimum system  reliability. IEEE Transactions on  Reliability
+                                                                                  1977;R-26:162–5.    0305215X.2012.665450, 2012.
+                                                                                      [63] Kuo W, Lin H, Xu  Z, Zhang W. Reliability optimization with Lagrange[37] Friedman J. Multivariate adaptive regression splines. The Annals of Statistics
+                                                                                             multiplier and branch-and-bound technique. IEEE Transactions on Reliability
+     1991;19:1–141.
+                                                                                  1987;R-36:624–30.
+[38] Myers  R, Montgomery D. Response  surface methodology, process and
+                                                                                      [64] Coit D, Smith A. Reliability optimization of series-parallel systems using a
+     product  optimization  using  designed  experiments.  Wiley-Interscience
+                                                                                          genetic algorithm. IEEE Transactions on Reliability 1996;45:254–66.
+     Publication; 1995.
+                                                                                      [65] Hsieh Y, Chen T, Bricker D. Genetic Algorithms for reliability design problems,
+[39] Currin C, Mitchell T, Morris M, Ylvisaker D. A Bayesian approach to the design
+                                                                                        Technical Report, Department of Industrial Engineering, University of Iowa;
+    and analysis of computer experiments, Technical Report, Oak Ridge National
+                                                                                    1997.
+     Laboratory, Oak Ridge, TN; 1988.                                                                                      [66] Chen T-C. IAs based approach for reliability redundancy allocation problems.
+[40] Duchon  J. Constructive theory of functions of several variables. Berlin:                                                                                     Applied Mathematics and Computation 2006;182:1556–67.
+     Springer-Verlag; 1977.                                                          [67] Dhingra A. Optimal apportionment of reliability and redundancy in series
+[41] Regis R, Shoemaker C. Constrained global optimization of expensive black-          systems  under  multiple  objectives.  IEEE  Transactions  on  Reliability
+    box functions using radial basis functions. Journal of Global Optimization          1992;41:576–82.
+     2005;31:153–71.                                                                  [68] Hikita M, Nakagawa Y, Nakashima K, Narihisa H. Reliability optimization of
+[42] Regis R, Shoemaker C. Improved strategies for radial basis function methods          systems by a surrogate-constraints algorithm. IEEE Transactions on Reliability
+      for global optimization. Journal of Global Optimization 2007;37:113–35.             1992;R-41:473–80.
+[43] Powell M. The theory of radial basis function approximation in 1990,      [69] Yokota  T, Gen M,  Li  Y-X. Genetic algorithm  for nonlinear mixed-integer
+     advances in numerical analysis, vol. 2: wavelets, subdivision algorithms         programming problems and its application. Computers and Industrial Engineering
+    and radial basis functions. Oxford University Press, Oxford; 1992, p. 105–210.          1996;30:905–17.
+[44] Neumeier A. Complete search in constrained global optimization. Acta      [70] Floudas C. Nonlinear and mixed-integer optimization: fundamentals and
+    Numerica 2004;13:271–369.                                                          applications Oxford: Oxford University Press; 1995.
+[45] Kuipers E. /http://www.mathworks.com/matlabcentral/ﬁleexchange/95S, Last      [71] T¨orn A, Zilinskas A. Global optimization. Lecture notes in computer science,
+     accessed May 31, 2011. (2000).                                                                 vol. 350. Berlin: Springer-Verlag; 1989.

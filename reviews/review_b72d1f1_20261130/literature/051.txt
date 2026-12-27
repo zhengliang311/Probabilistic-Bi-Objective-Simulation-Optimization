@@ -1,0 +1,684 @@
+
+=== PAGE 1 ===
+         Bayesian Deep Ensembles via the
+             Neural Tangent Kernel
+
+
+
+         Bobby He             Balaji Lakshminarayanan         Yee Whye Teh
+     Department of Statistics          Google Research          Department of Statistics
+       University of Oxford               Brain team                University of Oxford
+  bobby.he@stats.ox.ac.uk    balajiln@google.com    y.w.teh@stats.ox.ac.uk
+
+
+                                Abstract
+
+      We explore the link between deep ensembles and Gaussian processes (GPs) through
+         the lens of the Neural Tangent Kernel (NTK): a recent development in understand-
+        ing the training dynamics of wide neural networks (NNs). Previous work has
+       shown that even in the inﬁnite width limit, when NNs become GPs, there is no
+      GP posterior interpretation to a deep ensemble trained with squared error loss.
+     We introduce a simple modiﬁcation to standard deep ensembles training, through
+         addition of a computationally-tractable, randomised and untrainable function to
+        each ensemble member, that enables a posterior interpretation in the inﬁnite width
+          limit. When ensembled together, our trained NNs give an approximation to a
+         posterior predictive distribution, and we prove that our Bayesian deep ensembles
+       make more conservative predictions than standard deep ensembles in the inﬁnite
+        width limit. Finally, using ﬁnite width NNs we demonstrate that our Bayesian deep
+        ensembles faithfully emulate the analytic posterior predictive when available, and
+        can outperform standard deep ensembles in various out-of-distribution settings, for
+        both regression and classiﬁcation tasks.
+
+1  Introduction
+Consider a training dataset D consisting of N i.i.d. data points D = {X, Y} = {(xn, yn)}Nn=1,
+with x2Rd representing d-dimensional features and y representing C-dimensional targets. Given
+input features x and parameters ✓2Rp we use the output, f(x, ✓)2RC, of a neural network (NN) to
+model the predictive distribution p(y|x, ✓) over the targets.1   For univariate regression tasks, p(y|x, ✓)
+will be Gaussian: −logp(y|x, ✓) is the squared error                                                    2σ2 (y −f(x, ✓))2 up to additive constant, for
+ﬁxed observation noise σ22R+ . For classiﬁcation tasks, p(y|x, ✓) will be a Categorical distribution.
+Given a prior distribution p(✓) over the parameters, we can deﬁne the posterior over ✓, p(✓|D), usingBayes’ rule and subsequently the posterior predictive distribution at a test point (x⇤, y⇤):
+                                Z
+                          p(y⇤|x⇤, D) =   p(y⇤|x⇤, ✓)p(✓|D) d✓                           (1)
+The posterior predictive is appealing as it represents a marginalisation over ✓weighted by posterior
+probabilities, and has been shown to be optimal for minimising predictive risk under a well-speciﬁed
+model [1]. However, one issue with the posterior predictive for NNs is that it is computationally
+intensive to calculate the posterior p(✓|D) exactly. Several approximations to p(✓|D) have beenintroduced for Bayesian neural networks (BNNs) including: Laplace approximation [2]; Markov
+chain Monte Carlo [3, 4]; variational inference [5–9]; and Monte-Carlo dropout [10].
+Despite the recent interest in BNNs,  it has been shown empirically that deep ensembles [11],
+which lack a principled Bayesian justiﬁcation, outperform existing BNNs in terms of uncertainty
+quantiﬁcation and out-of-distribution robustness, cf. [12]. Deep ensembles independently initialise
+and train individual NNs (referred to herein as baselearners) on the negative log-likelihood loss
+34th Conference on Neural Information Processing Systems (NeurIPS 2020), Vancouver, Canada.
+
+=== PAGE 2 ===
+    PN
+L(✓)=         n=1 `(yn, f(xn, ✓)) with `(y, f(x, ✓))= −logp(y|x, ✓), before aggregating predictions.Understanding the success of deep ensembles, particularly in relation to Bayesian inference, is a key
+question in the uncertainty quantiﬁcation and Bayesian deep learning communities at present: Fort
+et al. [13] suggested that the empirical performance of deep ensembles is explained by their ability to
+explore different functional modes, while Wilson and Izmailov [14] argued that deep ensembles are
+actually approximating the posterior predictive.
+In this work, we will relate deep ensembles to Bayesian inference, using recent developments
+connecting GPs and wide NNs, both before [15–21] and after [22, 23] training. Using these insights,
+we devise a modiﬁcation to standard NN training that yields an exact posterior sample for f(·, ✓)in the inﬁnite width limit. As a result, when ensembled together our modiﬁed baselearners give a
+posterior predictive approximation, and can thus be viewed as a Bayesian deep ensemble.
+One concept that is related to our methods concerns ensembles trained with Randomised Priors
+to give an approximate posterior interpretation, which we will use when modelling observation
+noise in regression tasks. The idea behind randomised priors is that, under certain conditions,
+regularising baselearner NNs towards independently drawn “priors” during training produces exact
+posterior samples for f(·, ✓). Randomised priors recently appeared in machine learning applied toreinforcement learning [24] and uncertainty quantiﬁcation [25, 26], like this work. To the best of our
+knowledge, related ideas ﬁrst appeared in astrophysics where they were applied to Gaussian random
+ﬁelds [27]. However, one such condition for posterior exactness with randomised priors is that the
+model f(x, ✓) is linear in ✓. This is not true in general for NNs, but has been shown to hold for wide
+NNs local to their parameter initialisation, in a recent line of work. In order to introduce our methods,
+we will ﬁrst review this line of work, known as the Neural Tangent Kernel (NTK) [22].
+
+2 NTK Background
+Wide NNs, and their relation to GPs, have been a fruitful area recently for the theoretical study of
+NNs: we review only the most salient developments to this work, due to limited space.
+First introduced by Jacot et al. [22], the empirical NTK of f(·, ✓t) is, for inputs x, x0, the kernel:
+                             ˆ⇥t(x, x0) = hr✓f(x, ✓t), r✓f(x0, ✓t)i                           (2)
+and describes the functional gradient of a NN in terms of the current loss incurred on the training set.
+Note that ✓t depends on a random initialisation ✓0, thus the empirical NTK is random for all t > 0.
+Jacot et al. [22] showed that for an MLP under a so-called NTK parameterisation, detailed in
+Appendix A, the empirical NTK converges in probability to a deterministic limit ⇥, that stays
+constant during gradient training, as the hidden layer widths of the NN go to inﬁnity sequentially.
+Later, Yang [28, 29] extended the NTK convergence result to convergence almost surely, which is
+proven rigorously for a variety of architectures and for widths (or channels in Convolutional NNs) of
+hidden layers going to inﬁnity in unison. This limiting positive-deﬁnite (p.d.) kernel ⇥, known as the
+NTK, depends only on certain NN architecture choices, including: activation, depth and variances for
+weight and bias parameters. Note that the NTK parameterisation can be thought of as akin to training
+under standard parameterisation with a learning rate that is inversely proportional to the width of the
+NN, which has been shown to be the largest scale for stable learning rates in wide NNs [30–32].
+Lee et al. [23] built on the results of Jacot et al. [22], and studied the linearised regime of an NN.
+Speciﬁcally, if we denote as ft(x) = f(x, ✓t) the network function at time t, we can deﬁne the ﬁrst
+order Taylor expansion of the network function around randomly initialised parameters ✓0 to be:
+                                                      lin
+                          f t (x) = f0(x) + r✓f(x, ✓0)∆✓t                              (3)
+where ∆✓t = ✓t −✓0 and f0 = f(·, ✓0) is the randomly initialised NN function.
+For notational clarity, whenever we evaluate a function at an arbitrary input set X 0 instead of a
+single point x0, we suppose the function is vectorised. For example, ft(X) 2 RNC denotes the
+concatenated NN outputs on training set X, whereas r✓ft(X) = r✓f(X, ✓t) 2 RNC⇥p. In theinterest of space, we will also sometimes use subscripts to signify kernel inputs, so for instance
+⇥x0X = ⇥(x0, X) 2 RC⇥NC and ⇥XX = ⇥(X, X) 2 RNC⇥NC throughout this work.
+The results of Lee et al. [23] showed that in the inﬁnite width limit, with NTK parameterisation and
+gradient ﬂow under squared error loss, f tlin (x) and ft(x) are equal for any t ≥0, for a shared random
+
+                                       2
+
+=== PAGE 3 ===
+initialisation ✓0. In particular, for the linearised network it can be shown, that as t!1:
+                                      lin
+                  f 1(x) = f0(x) −ˆ⇥0(x, X)ˆ⇥0(X, X)−1(f0(X) −Y)                   (4)
+and thus as the hidden layer widths converge to inﬁnity we have that:
+                                lin
+               f 1(x) = f1(x) = f0(x) −⇥(x, X)⇥(X, X)−1(f0(X) −Y)               (5)
+We can replace ⇥(X, X)−1 with the generalised inverse when invertibility is an issue. However, thiswill not be a main concern of this work, as our methods will add regularisation that corresponds
+to modelling observation/output noise, which both ensures invertibility and alleviates any potential
+convergence issues due to fast decay of the NTK eigenspectrum [33].
+From Eq. (5) we see that, conditional on the training data {X, Y}, we can decompose f1 into
+f1(x) = µ(x)+γ(x) where µ(x) = ⇥(x, X)⇥(X, X)−1Y is a deterministic mean and γ(x) =
+f0(x)−⇥(x, X)⇥(X, X)−1f0(X) captures predictive uncertainty, due to the randomness of f0.
+Now, if we suppose that, at initialisation, f0 d⇠GP(0,                                             k) for an arbitrary kernel k : Rd⇥Rd ! RC⇥C,
+                           ⌃(x, x0)) for two inputs x, x0, where:1then we have f1(·) d⇠GP(µ(x),                                                      #                    $
+          ⌃(x, x0) = kxx0 + ⇥xX ⇥−1XX kXX ⇥−1XX ⇥Xx − ⇥xX ⇥−1XX kXx0 + h.c.           (6)
+For a generic kernel k, Lee et al. [23] observed that this limiting distribution for f1 does not have aposterior GP interpretation unless k and ⇥are multiples of each other.
+As mentioned in Section 1, previous work [15–21] has shown that there is a distinct but closely related
+kernel K, known as the Neural Network Gaussian Process (NNGP) kernel, such that f0 d! GP(0, K)
+at initialisation in the inﬁnite width limit and K 6= ⇥. Thus Eq. (6) with k=K tells us that, for wideNNs under squared error loss, there is no Bayesian posterior interpretation to a trained NN, nor is
+there an interpretation to a trained deep ensemble as a Bayesian posterior predictive approximation.
+
+3  Proposed modiﬁcation to obtain posterior samples in inﬁnite width limit
+Lee et al. [23] noted that one way to obtain a posterior interpretation to f1 is by randomly initialisingf0 but only training the parameters in the ﬁnal linear readout layer, as the contribution to the NTK ⇥
+from the parameters in ﬁnal hidden layer is exactly the NNGP kernel K.2 f1 is then a sample from
+the GP posterior with prior kernel NNGP, K, and noiseless observations in the inﬁnite width limit i.e.
+f1(X 0) d⇠N(KX 0X K−1XX Y, KX 0X 0 −KX 0X K−1XX KXX 0). This is an example of the “sample-then-optimise” procedure of Matthews et al. [34], but, by only training the ﬁnal layer this procedure limits
+the earlier layers of an NN solely to be random feature extractors.
+We now introduce our modiﬁcation to standard training that trains all layers of a ﬁnite width NN
+and obtains an exact posterior interpretation in the inﬁnite width limit with NTK parameterisation
+and squared error loss. For notational purposes, let us suppose ✓=concat({✓L, ✓L+1}) with
+✓L2Rp−pL+1 denoting L hidden layers, and ✓L+12RpL+1 denoting ﬁnal readout layer L+1.
+Moreover, deﬁne ⇥L=⇥−K to be the p.d. kernel corresponding to contributions to the NTK from
+all parameters before the ﬁnal layer, and ˆ⇥Lt   to be the empirical counterpart depending on ✓t. To
+motivate our modiﬁcation, we reinterpret f tlin in Eq. (3) by splitting terms related to K and ⇥L:
+                        lin           f t (x) = f0(x) +         ✓0)∆✓L+1t  + 0C +        ✓0)∆✓Lt             (7)                     |      r✓L+1f(x,{z            }  |    r✓Lf(x,{z          }
+                          K                   ⇥−K
+                                                                                                                         lin (x)=f0(x) lacks extra                                                                           0where 0C 2RC is the zero vector. As seen in Eq. (7), the distribution of fvariance, ⇥L(x, x), that accounts for contributions to the NTK ⇥from all parameters ✓L before
+the ﬁnal layer. This is precisely why no Bayesian intepretation exists for a standard trained wide NN,
+as in Eq. (6) with k=K. The motivation behind our modiﬁcation is now very simple: we propose to
+manually add in this missing variance. Our modiﬁed NNs, ˜f(·, ✓), will then have trained distribution:
+                                 0)         ⇥−1                                                                                                        0                 ˜f1(X  d⇠N(⇥X 0X XX Y, ⇥X 0X −⇥X 0X ⇥−1XX ⇥XX 0)                  (8)
+1Throughout this work, the notation “+h.c.” means “plus the Hermitian conjugate”, like Lee et al. [23].
+ For example: ⇥xX ⇥−1XX kXx0 + h.c. = ⇥xX ⇥−1XX kXx0 + ⇥x0X ⇥−1XX kXx2Up to a multiple of last layer width in standard parameterisation.
+
+
+                                       3
+
+=== PAGE 4 ===
+on a test set X 0, in the inﬁnite width limit. Note that Eq. (8) is the GP posterior using prior kernel ⇥
+and noiseless observations ˜f1(X)=Y, which we will refer to as the NTKGP posterior predictive. We
+construct ˜f by sampling a random and untrainable function δ(·) that is added to the standard forward
+pass f(·, ✓t), deﬁning an augmented forward pass:
+                                                ˜f(·, ✓t) = f(·, ✓t) + δ(·)                                   (9)
+
+ Given       a parameter                        initialisation                            scheme                                           and                                                                    initial parameters                                                                                our                                                                                    cho-                                                                ✓0                                       init(·)                                                                          d⇠init(·),                                                                   ˜✓sen    formulation                  for                               is as follows:                                        1)                                      sample                                                            independently                                                                                  denote                                                                             of ✓0; 2)                       δ(·)                           d⇠init(·)
+˜✓=concat({˜✓L, ˜✓L+1}); and 3) deﬁne ✓⇤=concat({˜✓L, 0pL+1}). In words, we set the pa-
+rameters in the ﬁnal layer of an independently sampled ˜✓to zero to obtain ✓⇤. Now, we deﬁne:
+                                δ(x) = r✓f(x, ✓0)✓⇤                                 (10)
+There are a few important details to note about δ(·) as deﬁned in Eq. (10). First, δ(·)#  has the$ same
+                                                                                       0, ˆ⇥L0    in thedistribution in both NTK and standard parameterisations,3 and also δ(·) | ✓0 d⇠GPNTK parameterisation.4 Moreover, Eq. (10) can be viewed as a single Jacobian-vector product (JVP),
+which packages that offer forward-mode autodifferentiation (AD), such as JAX [35], are efﬁcient at
+computing for ﬁnite NNs. It is worth noting that our modiﬁcation adds only negligible computational
+and memory requirements on top of standard deep ensembles [11]: a more nuanced comparison can
+be found in Appendix G. Alternative constructions of ˜f are presented in Appendix C.
+To ascertain whether a trained ˜f1 constructed via Eqs. (9, 10) returns a sample from the GP posteriorEq. (8) for wide NNs, the following proposition, which we prove in Appendix B.1, will be useful:
+Proposition 1. δ(·) d! GP(0, ⇥L) and is independent of f0(·) in the inﬁnite width limit. Thus,
+˜f0(·) = f0(·) + δ(·) d! GP(0, ⇥).
+Using Proposition 1, we now consider the linearisation of ˜ft(·), noting that r✓˜f0(·) = r✓f0(·):
+              ˜ftlin (x) = f0(x) +         ✓0)∆✓L+1t  + δ(x) +        ✓0)∆✓Lt          (11)                    |      r✓L+1f(x,{z            }  |     r✓Lf(x,{z           }
+                         K                    ⇥−K
+
+
+                        tThe fact that r✓˜f                              lin (·)=r✓f0(·) is crucial in Eq. (11), as this initial Jacobian is the feature map ofthe linearised NN regime from Lee et al. [23]. As per Proposition 1 and Eq. (11), we see that δ(x)
+adds the extra randomness missing from f 0lin (x) in Eq. (7), and reinitialises ˜f0 as a sample from
+GP(0, K) to GP(0, ⇥) for wide NNs. This means we can set k=⇥in Eq. (6) and deduce:
+
+                                                                                             0Corollary 1. ˜f1(X 0) d⇠N(⇥X 0X ⇥−1XX Y, ⇥X 0X                            −⇥X 0X ⇥−1XX ⇥XX 0), and hence a trained ˜f1returns a sample from the posterior NTKGP in the inﬁnite width limit.
+
+To summarise: we deﬁne our new NN forward pass to give ˜ft(x) = ft(x)+δ(x) for standard forward
+pass ft(x), and an untrainable δ(x) deﬁned as in Eq. (10). As given by Corollary 1, independently
+trained baselearners ˜f1 can then be ensembled to approximate the NTKGP posterior predictive.
+We will call ˜f1 trained in this section an NTKGP baselearner, regardless of parameterisation orwidth. We are aware that the name NTK-GP has been used previously to refer to Eq. (6) with NNGP
+kernel K, which is what standard training under squared error with a wide NN yields. However, webelieve GPs in machine learning are synonymous with probabilistic inference [36], which Eq. (6) has
+no connection to in general, so we feel the name NTKGP is more appropriate for our methods.
+
+3In this work ⇥always denotes the NTK under NTK parameterisation. It is also possible to model ⇥to be the
+ scaled NTK under standard parameterisation (which depends on layer widths) as in Sohl-Dickstein et al. [32]
+ with minor reweightings to both δ(·) and, when modelling observation noise, the L2-regularisation described in Appendix D.
+                                                         !
+                                                                        0  ", because ˜✓L4With NTK parameterisation, it is easy to see that δ(·) | ✓0 d⇠GP 0, ˆ⇥L                                                                        d⇠N(0, Ip−pL+1). To extend this to standard parameterisation, note that Eq. (10) is just the ﬁrst order term in the Taylor expansion
+ of f(x, ✓0 + ✓⇤), which has a parameterisation agnostic distribution, about ✓0.
+
+
+                                       4
+
+=== PAGE 5 ===
+3.1  Modelling observation noise
+So far, we have used squared loss `(y, ˜f(x, ✓)) = 2σ21 (y −˜f(x, ✓))2 for σ2=1, and seen how
+our NTKGP training scheme for ˜f gives a Bayesian interpretation to trained networks when we
+assume noiseless observations. Lemma 3 of Osband et al. [24] shows us how to draw a posterior
+                                                                              ✓), σ2) for σ2>0:sample for linear ˜f if we wish to model Gaussian observation noise y d⇠N( ˜f(x,
+by adding i.i.d. noise to targets y0n d⇠N(yn, σ2) and regularising L(✓) with a weighted L2 term,
+either k✓k2⇤or k✓−✓0k2⇤, depending on if you regularise in function space or parameter space. Theweighting ⇤is detailed in Appendix D. These methods were introduced by Osband et al. [24] for
+the application of Q-learning in deep reinforcement learning, and are known as Randomised Prior
+parameter (RP-param) and Randomised Prior function (RP-fn) respectively. The randomised prior
+(RP) methods were motivated by a Bayesian linear regression approximation of the NN, but they do
+not take into account the difference between the NNGP and the NTK. Our NTKGP methods can
+be viewed as a way to ﬁx this for both the parameter space or function space methods, which we
+will name NTKGP-param and NTKGP-fn respectively. Similar regularisation ideas were explored in
+connection to the NTK by Hu et al. [37], when the NN function is initialised from the origin, akin to
+kernel ridge regression.
+
+3.2  Comparison of predictive distributions in inﬁnite width
+Having introduced the different ensemble training methods considered in this paper: NNGP; deep
+ensembles; randomised prior; and NTKGP, we will now compare their predictive distributions
+in the inﬁnite width limit with squared error loss. Table 1 displays these limiting distributions,
+f1(·) d⇠GP(µ, ⌃), and should be viewed as an extension to Equation (16) of Lee et al. [23].  In
+
+Table 1: Predictive distributions of wide ensembles for various training methods. std denotes standard
+training with f(x, ✓), and ours denotes training using our additive δ(x) to make ˜f(x, ✓).
+
+                Layers    Output  Method                              µ(x)                             ⌃(x, x0)                  trained    Noise
+  NNGP        Final    σ2 ≥0  KxX (KXX +σ2I)−1Y            Kxx0 −KxX (KXX +σ2I)−1KXx0
+                                                                            #                    $
+   Deep                                                        ⇥−1      +h.c.                All (std)   σ2 = 0         ⇥−1                   Kxx0 − ⇥xX XX KXx0 Ensembles                     ⇥xX XX Y                    ⇥−1    ⇥−1                                                     ⇥xX XX KXX XX ⇥Xx0
+                                                                       #                             $
+ Randomised                                                                                +h.c.                All (std)   σ2 > 0                             Kxx0 − ⇥xX (⇥XX +σ2I)−1KXx0    Prior                   ⇥xX (⇥XX +σ2I)−1Y                                        +⇥xX (⇥XX +σ2I)−1(KXX +σ2I)(⇥XX +σ2I)−1⇥Xx0
+  NTKGP     All (ours)  σ2 ≥0  ⇥xX (⇥XX +σ2I)−1Y            ⇥xx0 −⇥xX (⇥XX +σ2I)−1⇥Xx0
+
+order to parse Table 1, let us denote µNNGP, µDE, µRP, µNTKGP and ⌃NNGP, ⌃DE, ⌃RP, ⌃NTKGP to be
+the entries in the µ(x) and ⌃(x, x0) columns of Table 1 respectively, read from top to bottom. We
+see that µDE(x) = µNTKGP(x) if σ2=0, and µRP(x) = µNTKGP(x) if σ2>0. In words: the predictive
+mean of a trained ensemble is the same when training all layers, both with standard training and our
+NTKGP training. This holds because both f0 and ˜f0 are zero mean. It is also possible to compare the
+predictive covariances as the following proposition, proven in Appendix B.2, shows:
+Proposition 2. For σ2=0, ⌃NTKGP ⌫⌃DE ⌫⌃NNGP. Similarly, for σ2>0, ⌃NTKGP ⌫⌃RP ⌫⌃NNGP.
+Here, when we write k1 ⌫k2 for p.d. kernels k1, k2, we mean that k1−k2 is also a p.d. kernel.One consequence of Proposition 2 is that the predictive distribution of an ensemble of NNs trained
+via our NTKGP methods is always more conservative than a standard deep ensemble, in the linearised
+NN regime, when the ensemble size K!1.  It is not possible to say in general when this willbe beneﬁcial, because in practice our models will always be misspeciﬁed. However, Proposition
+2 suggests that in situations where we suspect standard deep ensembles might be overconﬁdent,
+such as in situations where we expect some dataset shift at test time, our methods should hold an
+advantage. Note, wide randomised prior ensembles (σ > 0) were also theoretically shown to make
+more conservative predictions than corresponding NNGP posteriors in Ciosek et al. [26], albeit
+without the connection to the NTK.
+
+                                       5
+
+=== PAGE 6 ===
+3.3  Modelling heteroscedasticity
+Following Lakshminarayanan et al. [11], if we wish to model heteroscedasticity in a univariate
+regression setting such that each training point, (xn, yn), has an individual observation noise σ2(xn)
+then we use the heteroscedastic Gaussian NLL loss (up to additive constant):
+
+                                             (y0n         ✓))2    log σ2(xn)                        `(y0n, ˜f(xn, ✓)) =    −˜f(xn,   +                               (12)
+                                      2σ2(xn)          2
+where y0n=yn+σ(xn)✏n and ✏n    i.i.d.        1).   It is easy to see that for ﬁxed σ2(xn), our                   ⇠  N(0,
+                                                                                             2NTKGP trained baselearners will still have a Bayesian interpretation: Y0   ⌃−1                                                                  Y0 and ˜f(X, ✓)
+⌃−12 ˜f(X, ✓) returns us to the homoscedastic case, where ⌃=diag(σ2(X))2RN⇥N. We will followLakshminarayanan et al. [11] and parameterise σ2(x)=σ2✓(x) by an extra output head of the NN,
+that is trainable alongside the mean function µ✓(x) when modelling heteroscedasticity.5
+
+3.4 NTKGP Ensemble Algorithms
+We now proceed to train an ensemble of K NTKGP baselearners. Like previous work [11, 24], we
+independently initialise baselearners, and also use a ﬁxed, independently sampled training set noise
+✏k 2RNC if modelling output noise. These implementation details are all designed to encouragediversity among baselearners, with the goal of approximating the NTKGP posterior predictive for our
+Bayesian deep ensembles. Appendix F details how to aggregate predictions from trained baselearners.
+In Algorithm 1, we outline our NTKGP-param method: data_noise adds observation noise to
+targets; concat denotes a concatenation operation; and init(·) will be standard parameterisationinitialisation in the JAX library Neural Tangents [38] unless stated otherwise. As discussed by Pearce
+et al. [25], there is a choice between “anchoring”/regularising parameters towards their initialisation or
+an independently sampled parameter set when modelling observation noise. We anchor at initialisation
+as the linearised NN regime only holds local to parameter initialisation [23], and also this reduces the
+memory cost of sampling parameters sets. Appendix E details our NTKGP-fn method.
+
+Algorithm 1 NTKGP-param ensemble
+Require: Data D = {X, Y}, loss function L, NN model f✓: X ! Y, Ensemble size K 2 N, noise
+  procedure: data_noise, NN parameter initialisation scheme: init(·)   for k = 1, . . . , K do
+    Form {Xk, Yk} = data_noise(D)
+      Initialise ✓k d⇠init(·)
+      Initialise ˜✓k d⇠init(·) and denote ˜✓k                       = concat({˜✓L                                                       k   , ˜✓L+1k   })
+     Set ✓⇤k = concat({˜✓L                         k   , 0pL+1})
+                                k    Deﬁne δ(x) = r✓f(x, ✓k)✓⇤
+    Deﬁne ˜fk(x, ✓t) = f(x, ✓t) + δ(x) and set ✓0 = ✓k
+
+                                     2    Optimise L( ˜fk(Xk, ✓t), Yk) + 1                                  k✓t −✓kk2⇤for ✓t to obtain ˆ✓k  end for
+
+                           k=1  return ensemble { ˜fk(·, ˆ✓k)}K
+
+3.5  Classiﬁcation methodology
+For classiﬁcation, we follow recent works [23, 39, 40] which treat classiﬁcation as a regression
+task with one-hot regression targets. In order to obtain probabilistic predictions, we temperature
+scale our trained ensemble predictions with cross-entropy loss on a held-out validation set, noting
+that Fong and Holmes [41] established a connection between marginal likelihood maximisation and
+cross-validation.
+Because δ(·) is untrainable in our NTKGP methods, it is important to match the scale of the NTK⇥to the scale of the one-hot targets in multi-class classiﬁcation settings. One can do this either
+by introducing a scaling factor > 0 such that we scale either: 1) ˜f    ˜f1  so that ⇥    21 ⇥, or
+2) ec    ec where ec 2 RC is the one-hot vector denoting class c C. We choose option 2) for
+5We use the sigmoid function, instead of softplus [11], to enforce positivity on σ2✓(·), because our data will be standardised.
+
+
+                                       6
+
+=== PAGE 7 ===
+our implementation, tuning on a small set of values chosen to match the second moments of the
+randomly initialised baselearners, in logit space, of each ensemble method on the training set. We
+found to be an important hyperparameter that can determine a trade-off between in-distribution and
+out-of-distribution performance: see Appendix H for further details.
+
+4  Experiments
+Due to limited space, Appendix I will contain all experimental details not discussed in this section.
+
+Toy 1D regression task  We begin with a toy 1D example y = xsin(x) + ✏, using homoscedastic
+✏                                  20 points partitioned into two clusters, in order to detail d⇠N(0, 0.12). We use a training set ofuncertainty on out-of-distribution test data. For each ensemble method, we use MLP baselearners
+with two hidden layers of width 512, and erf activation. The choice of erf activation means that both
+the NTK ⇥and NNGP kernel K are analytically available [23, 42]. We compare ensemble methods to
+the analytic GP posterior using either ⇥or K as prior covariance function using the Neural Tangentslibrary [38].
+Figure 1 compares the analytic NTKGP posterior predictive with the analytic NNGP posterior
+predictive, as well as three different ensemble methods: deep ensembles, RP-param and NTKGP-
+param. We plot 95% predictive conﬁdence intervals, treating ensembles as one Gaussian predictive
+distribution with matched moments like Lakshminarayanan et al. [11]. As expected, both NTKGP-
+param and RP-param ensembles have similar predictive means to the analytic NTKGP posterior.
+Likewise, we see that only our NTKGP-param ensemble predictive variances match the analytic
+NTKGP posterior. As foreseen in Proposition 2, the analytic NNGP posterior and other ensemble
+methods make more conﬁdent predictions than the NTKGP posterior, which in this example results
+in overconﬁdence on out-of-distribution data.6
+
+
+
+
+
+Figure 1: All subplots plot the analytic NTKGP posterior (in red). From left to right, (in blue):
+analytic NNGP posterior; deep ensembles; RP-param; and NTKGP-param (ours). For each method
+we plot the mean prediction and 95% predictive conﬁdence interval. Green points denote the training
+data, and the black dotted line is the true test function y = xsin(x).
+Flight Delays  We now compare different ensemble methods on a large scale regression problem
+using the Flight Delays dataset [43], which is known to contain dataset shift. We train heteroscedastic
+baselearners on the ﬁrst 700k data points and test on the next 100k test points at 5 different starting
+points: 700k, 2m (million), 3m, 4m and 5m. The dataset is ordered chronologically in date through
+the year 2008, so we expect the NTKGP methods to outperform standard deep ensembles for the later
+starting points. Figure 2 (Left) conﬁrms our hypothesis. Interestingly, there seems to be a seasonal
+effect between the 3m and 4m test set that results in stronger performance in the 4m test set than
+the 3m test set, for ensembles trained on the ﬁrst 700k data points. We see that our Bayesian deep
+ensembles perform slightly worse than standard deep ensembles when there is little or no test data
+shift, but fail more gracefully as the level of dataset shift increases.
+Figure 2 (Right) plots conﬁdence versus error for different ensemble methods on the combined test
+set of 5⇥100k points. For each precision threshold ⌧, we plot root-mean-squared error (RMSE)on examples where predictive precision is larger than ⌧, indicating conﬁdence. As we can see, our
+NTKGP methods incur lower error over all precision thresholds, and this contrast in performance is
+magniﬁed for more conﬁdent predictions.
+
+MNIST vs NotMNIST We next move onto classiﬁcation experiments, comparing ensembles
+trained on MNIST and tested on both MNIST and NotMNIST.7 Our baselearners are MLPs with
+6Code for this experiment is available at: https://github.com/bobby-he/bayesian-ntk.
+7Available at http://yaroslavvb.blogspot.com/2011/09/notmnist-dataset.html
+
+                                       7
+
+=== PAGE 8 ===
+Figure 2: (Left) Flight Delays NLLs for ensemble methods trained on ﬁrst 700k points of the dataset
+and tested on various out-of-distribution test sets, with time shift between training set and test set
+increasing along the x-axis. (Right) Error vs Conﬁdence curves for ensembles tested on all 5⇥100ktest points combined. Both plots include 95% CIs corresponding to 10 independent ensembles.
+
+2-hidden layers, 200 hidden units per layer and ReLU activation. The weight parameter initialisation
+variance σ2W is tuned using the validation accuracy on a small set of values around the He initialisation,
+σ2W =2, [44] for all classiﬁcation experiments.  Figure 3 shows both in-distribution and out-of-
+distribution performance across different ensemble methods. In Figure 3 (left), we see that our
+NTKGP methods suffer from slightly worse in-distribution test performance, with around 0.2%
+increased error for ensemble size 10. However, in Figure 3 (right), we plot error versus conﬁdence on
+the combined MNIST and NotMNIST test sets: for each test point (x, y), we calculate the ensemble
+prediction p(y = k|x) and deﬁne the predicted label as ˆy = argmaxkp(y = k|x), with conﬁdence
+p(y = ˆy|x). Like Lakshminarayanan et al. [11], for each conﬁdence threshold 0 ⌧1, weplot the average error for all test points that are more conﬁdent than ⌧. We count all predictions on
+the NotMNIST test set to be incorrect. We see in Figure 3 (right) that the NTKGP methods vastly
+outperform both deep ensembles and RP methods, obtaining over 15% lower error on test points
+that have conﬁdence ⌧=0.6, compared to all baselines. This is because our methods correctly make
+much more conservative predictions on the out-of-distribution NotMNIST test set, as can be seen by
+Figure 4, which plots histograms of predictive entropies. Due to the simple MLP architecture and
+ReLU activation, we can compare ensemble methods to analytic NTKGP results in Figures 3 & 4,
+where we see a close match between the NTKGP ensemble methods (at larger ensemble sizes) and
+the analytic predictions, both on in-distribution and out-of-distribution performance.
+
+
+
+
+
+Figure 3: (Left) Classiﬁcation error on MNIST test set for different ensemble sizes. (Right) Error
+versus Conﬁdence plots for ensembles, of size 10, trained on MNIST and tested on both MNIST and
+NotMNIST. CIs correspond to 5 independent runs.
+
+
+CIFAR-10 vs SVHN   Finally, we present results on a larger-scale image classiﬁcation task: en-
+sembles are trained on CIFAR-10 and tested on both CIFAR-10 and SVHN. We conduct the same
+setup as for the MNIST vs NotMNIST experiment, with baselearners taking the Myrtle-10 CNN
+architecture [40] of channel-width 100. Figure 5 compares in distribution and out-of-distribution
+performance: we see that our NTKGP methods and RP-fn perform best on in-distribution test error.
+Unlike on the simpler MNIST task, there is no clear difference on the corresponding error versus
+conﬁdence plot, and this is also reﬂected in the entropy histograms, which can be found in Figure 8
+of Appendix I.
+
+                                       8
+
+=== PAGE 9 ===
+Figure 4: Histograms of predictive entropy on MNIST (top) and NotMNIST (bottom) test sets for
+different ensemble methods of different ensemble sizes, and also for Analytic NTKGP.
+
+
+
+
+
+Figure 5: (Left) Classiﬁcation error on CIFAR-10 test set for different ensemble sizes. (Right) Error
+versus Conﬁdence plots of ensembles trained on CIFAR-10 and tested on both CIFAR-10 and SVHN.
+CIs correspond to 5 independent runs.
+5  Discussion
+We built on existing work regarding the Neural Tangent Kernel (NTK), which showed that there is
+no posterior predictive interpretation to a standard deep ensemble in the inﬁnite width limit. We
+introduced a simple modiﬁcation to training that enables a GP posterior predictive interpretation for
+a wide ensemble, and showed empirically that our Bayesian deep ensembles emulate the analytic
+posterior predictive when it is available.  In addition, we demonstrated that our Bayesian deep
+ensembles often outperform standard deep ensembles in out-of-distribution settings for both regression
+and classiﬁcation tasks.
+In terms of limitations, our methods may perform worse than standard deep ensembles [11] when
+conﬁdent predictions are not detrimental, though this can be alleviated via NTK hyperparameter
+tuning. Moreover, our analyses are planted in the “lazy learning” regime [45, 46], and we have not
+considered ﬁnite-width corrections to the NTK during training [47–49]. In spite of these limitations,
+the search for a Bayesian interpretation to deep ensembles [11] is of particular relevance to the
+Bayesian deep learning community, and we believe our contributions provide useful new insights to
+resolving this problem by examining the limit of inﬁnite-width.
+A natural question that emerges from our work is how to tune hyperparameters of the NTK to
+best capture inductive biases or prior beliefs about the data. Possible lines of enquiry include: the
+large-depth limit [50], the choice of architecture [51], and the choice of activation [52]. Finally, we
+would like to assess our Bayesian deep ensembles in non-supervised learning settings, such as active
+learning or reinforcement learning.
+
+
+
+                                       9
+
+=== PAGE 10 ===
+Broader Impact
+We believe that our Bayesian deep ensembles may be useful in situations where predictions that are
+robust to model misspeciﬁcation and dataset shift are crucial, such as weather forecasting or medical
+diagnosis.
+
+Acknowledgments and Disclosure of Funding
+We thank Arnaud Doucet, Edwin Fong, Michael Hutchinson, Lewis Smith, Jasper Snoek, Jascha
+Sohl-Dickstein and Sheheryar Zaidi, as well as the anonymous reviewers, for helpful discussions and
+feedback. We also thank the JAX and Neural Tangents teams for their open-source software. BH is
+supported by the EPSRC and MRC through the OxWaSP CDT programme (EP/L016710/1).
+
+References
+ [1] James Aitchison. Goodness of Prediction Fit. Biometrika, 62(3):547–554, 1975.
+
+ [2] David JC MacKay. Bayesian Methods for Adaptive Models. PhD thesis, California Institute of
+     Technology, 1992.
+
+ [3] Radford M Neal. Bayesian Learning for Neural Networks, volume 118. Springer Science &
+     Business Media, 2012.
+
+ [4] Max Welling and Yee W Teh. Bayesian Learning via Stochastic Gradient Langevin Dynamics.
+     In Proceedings of the 28th International Conference on Machine Learning (ICML-11), pages
+     681–688, 2011.
+
+ [5] Alex Graves. Practical Variational Inference for Neural Networks. In Advances in Neural
+     Information Processing Systems, pages 2348–2356, 2011.
+
+ [6] Charles Blundell, Julien Cornebise, Koray Kavukcuoglu, and Daan Wierstra. Weight Uncertainty
+      in Neural Networks. In International Conference on Machine Learning, pages 1613–1622,
+     2015.
+
+ [7] Christos Louizos and Max Welling. Multiplicative Normalizing Flows for Variational Bayesian
+     Neural Networks. In Proceedings of the 34th International Conference on Machine Learning-
+    Volume 70, pages 2218–2227. JMLR. org, 2017.
+
+ [8] Yeming Wen, Paul Vicol, Jimmy Ba, Dustin Tran, and Roger Grosse.  Flipout: Efﬁcient
+     Pseudo-Independent Weight Perturbations on Mini-Batches. arXiv preprint arXiv:1803.04386,
+     2018.
+
+ [9] Shengyang Sun, Guodong Zhang, Jiaxin Shi, and Roger Grosse. Functional Variational Bayesian
+     Neural Networks. arXiv preprint arXiv:1903.05779, 2019.
+
+[10] Yarin Gal and Zoubin Ghahramani. Dropout as a Bayesian Approximation: Representing
+    Model Uncertainty in Deep Learning. In International Conference on Machine Learning, pages
+     1050–1059, 2016.
+
+[11] Balaji Lakshminarayanan, Alexander Pritzel, and Charles Blundell.  Simple and Scalable
+      Predictive Uncertainty Estimation using Deep Ensembles. In Advances in Neural Information
+     Processing Systems, pages 6402–6413, 2017.
+
+[12] Yaniv Ovadia, Emily Fertig, Jie Ren, Zachary Nado, D Sculley, Sebastian Nowozin, Joshua V
+      Dillon, Balaji Lakshminarayanan, and Jasper Snoek. Can You Trust Your Model’s Uncertainty?
+     Evaluating Predictive Uncertainty Under Dataset Shift. In NeurIPS, 2019.
+
+[13] Stanislav Fort, Huiyi Hu, and Balaji Lakshminarayanan. Deep Ensembles: A Loss Landscape
+      Perspective. arXiv preprint arXiv:1912.02757, 2019.
+
+[14] Andrew Gordon Wilson and Pavel Izmailov. Bayesian Deep Learning and a Probabilistic
+     Perspective of Generalization. arXiv preprint arXiv:2002.08791, 2020.
+
+[15] Radford M Neal. Priors for Inﬁnite Networks. In Bayesian Learning for Neural Networks,
+     pages 29–53. Springer, 1996.
+
+                                       10
+
+=== PAGE 11 ===
+[16] Jaehoon Lee, Jascha Sohl-dickstein, Jeffrey Pennington, Roman Novak, Sam Schoenholz, and
+    Yasaman Bahri. Deep Neural Networks as Gaussian Processes. In International Conference on
+     Learning Representations, 2018.
+
+[17] Alexander G de G Matthews, Mark Rowland, Jiri Hron, Richard E Turner, and Zoubin Ghahra-
+     mani. Gaussian Process Behaviour in Wide Deep Neural Networks. In International Conference
+    on Learning Representations, volume 4, 2018.
+
+[18] Adrià Garriga-Alonso, Carl Edward Rasmussen, and Laurence Aitchison. Deep Convolu-
+      tional Networks as shallow Gaussian Processes.  In International Conference on Learning
+     Representations, 2019.
+
+[19] Roman Novak, Lechao Xiao, Yasaman Bahri, Jaehoon Lee, Greg Yang, Daniel A. Abolaﬁa, Jef-
+      frey Pennington, and Jascha Sohl-dickstein. Bayesian Deep Convolutional Networks with Many
+     Channels are Gaussian Processes. In International Conference on Learning Representations,
+     2019.
+
+[20] Greg Yang. Tensor Programs I: Wide Feedforward or Recurrent Neural Networks of Any
+     Architecture are Gaussian Processes. arXiv preprint arXiv:1910.12478, 2019.
+
+[21]  Jiri Hron, Yasaman Bahri, Jascha Sohl-Dickstein, and Roman Novak. Inﬁnite attention: NNGP
+     and NTK for deep attention networks. arXiv preprint arXiv:2006.10540, 2020.
+
+[22] Arthur Jacot, Franck Gabriel, and Clément Hongler. Neural Tangent Kernel: Convergence and
+     Generalization in Neural Networks. In Advances in Neural Information Processing Systems,
+     pages 8571–8580, 2018.
+
+[23] Jaehoon Lee, Lechao Xiao, Samuel Schoenholz, Yasaman Bahri, Roman Novak, Jascha Sohl-
+     Dickstein, and Jeffrey Pennington. Wide Neural Networks of Any Depth Evolve as Linear
+    Models under gradient descent. In Advances in Neural Information Processing Systems, pages
+     8570–8581, 2019.
+
+[24] Ian Osband, John Aslanides, and Albin Cassirer.  Randomized Prior Functions for Deep
+     Reinforcement Learning. In Advances in Neural Information Processing Systems, pages 8617–
+     8629, 2018.
+
+[25] Tim Pearce, Mohamed Zaki, Alexandra Brintrup, Nicolas Anastassacos, and Andy Neely.
+     Uncertainty in Neural Networks: Bayesian Ensembling. arXiv preprint arXiv:1810.05546,
+     2018.
+
+[26] Kamil Ciosek, Vincent Fortuin, Ryota Tomioka, Katja Hofmann, and Richard Turner. Con-
+     servative Uncertainty Estimation By Fitting Prior Networks. In International Conference on
+     Learning Representations, 2020. URL https://openreview.net/forum?id=BJlahxHYDS.
+[27] Yehuda Hoffman and Erez Ribak. Constrained Realizations of Gaussian Fields: A Simple
+     Algorithm. The Astrophysical Journal, 380:L5–L8, 1991.
+
+[28] Greg Yang. Scaling Limits of Wide Neural Networks with Weight Sharing: Gaussian Process
+     Behavior, Gradient Independence, and Neural Tangent Kernel Derivation.  arXiv preprint
+     arXiv:1902.04760, 2019.
+
+[29] Greg Yang. Tensor Programs II: Neural Tangent kernel for Any Architecture. arXiv preprint
+     arXiv:2006.14548, 2020.
+
+[30] Ryo Karakida, Shotaro Akaho, and Shun-ichi Amari. Universal Statistics of Fisher Information
+     in Deep Neural Networks: Mean Field Approach. In The 22nd International Conference on
+     Artiﬁcial Intelligence and Statistics, pages 1032–1041, 2019.
+
+[31] Daniel Park, Jascha Sohl-Dickstein, Quoc Le, and Samuel Smith. The Effect of Network
+    Width on Stochastic Gradient Descent and Generalization: an Empirical Study. In International
+     Conference on Machine Learning, pages 5042–5051, 2019.
+
+[32] Jascha Sohl-Dickstein, Roman Novak, Samuel S Schoenholz, and Jaehoon Lee. On the
+     inﬁnite width limit of neural networks with a standard parameterization.  arXiv preprint
+     arXiv:2001.07301, 2020.
+
+                                       11
+
+=== PAGE 12 ===
+[33] Ronen Basri, David Jacobs, Yoni Kasten, and Shira Kritchman. The Convergence Rate of Neural
+    Networks for Learned Functions of Different Frequencies. In Advances in Neural Information
+     Processing Systems, pages 4761–4771, 2019.
+
+[34] Alexander G de G Matthews, Jiri Hron, Richard E Turner, and Zoubin Ghahramani. Sample-
+     then-optimize posterior sampling for Bayesian linear models. In NeurIPS Workshop on Advances
+      in Approximate Bayesian Inference, 2017.
+
+[35] James Bradbury, Roy Frostig, Peter Hawkins, Matthew James Johnson, Chris Leary, Dougal
+     Maclaurin, and Skye Wanderman-Milne. JAX: composable transformations of Python+NumPy
+     programs, 2018. URL http://github.com/google/jax.
+
+[36] Carl Edward Rasmussen. Gaussian Processes in Machine Learning. In Summer School on
+    Machine Learning, pages 63–71. Springer, 2003.
+
+[37] Wei Hu, Zhiyuan Li, and Dingli Yu. Simple and Effective Regularization Methods for Training
+    on Noisily Labeled Data with Generalization Guarantee.  In International Conference on
+     Learning Representations, 2020. URL https://openreview.net/forum?id=Hke3gyHYwH.
+
+[38] Roman Novak, Lechao Xiao, Jiri Hron, Jaehoon Lee, Alexander A. Alemi, Jascha Sohl-
+     Dickstein, and Samuel S. Schoenholz. Neural Tangents: Fast and Easy Inﬁnite Neural Networks
+     in Python. In International Conference on Learning Representations, 2020. URL https:
+    //github.com/google/neural-tangents.
+
+[39] Sanjeev Arora, Simon S Du, Wei Hu, Zhiyuan Li, Russ R Salakhutdinov, and Ruosong Wang.
+    On Exact Computation with an Inﬁnitely Wide Neural Net. In Advances in Neural Information
+     Processing Systems, pages 8139–8148, 2019.
+
+[40] Vaishaal Shankar, Alex Fang, Wenshuo Guo, Sara Fridovich-Keil, Ludwig Schmidt, Jonathan
+     Ragan-Kelley, and Benjamin Recht.  Neural Kernels Without Tangents.  arXiv preprint
+     arXiv:2003.02237, 2020.
+
+[41] E Fong and C C Holmes. On the marginal likelihood and cross-validation. Biometrika, 107(2):
+     489–496, 01 2020. ISSN 0006-3444. doi: 10.1093/biomet/asz077.
+
+[42] Christopher KI Williams. Computing with Inﬁnite Networks. In Advances in neural information
+     processing systems, pages 295–301, 1997.
+
+[43] James Hensman, Nicolo Fusi, and Neil D Lawrence. Gaussian Processes for Big Data. In
+     Uncertainty in Artiﬁcial Intelligence, page 282. Citeseer, 2013.
+
+[44] Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun. Delving Deep into Rectiﬁers:
+     Surpassing Human-Level Performance on Imagenet Classiﬁcation. In The IEEE International
+     Conference on Computer Vision (ICCV), December 2015.
+
+[45] Lenaic Chizat, Edouard Oyallon, and Francis Bach. On Lazy Training in Differentiable
+     Programming. In Advances in Neural Information Processing Systems, pages 2937–2947, 2019.
+
+[46] Blake Woodworth, Suriya Gunasekar, Jason D Lee, Edward Moroshko, Pedro Savarese, Itay
+     Golan, Daniel Soudry, and Nathan Srebro. Kernel and Rich Regimes in Overparametrized
+     Models. arXiv preprint arXiv:2002.09277, 2020.
+
+[47] Ethan Dyer and Guy Gur-Ari. Asymptotics of Wide Networks from Feynman Diagrams. arXiv
+     preprint arXiv:1909.11304, 2019.
+
+[48] Jiaoyang Huang and Horng-Tzer Yau. Dynamics of Deep Neural Networks and Neural Tangent
+     Hierarchy. arXiv preprint arXiv:1909.08156, 2019.
+
+[49] Boris Hanin and Mihai Nica. Finite Depth and Width Corrections to the Neural Tangent Kernel.
+     In International Conference on Learning Representations, 2020. URL https://openreview.
+    net/forum?id=SJgndT4KwB.
+
+[50] Souﬁane Hayou, Arnaud Doucet, and Judith Rousseau. Mean-ﬁeld Behaviour of Neural Tangent
+     Kernel for Deep Neural Networks. arXiv preprint arXiv:1905.13654, 2019.
+
+                                       12
+
+=== PAGE 13 ===
+[51] Sheheryar Zaidi, Arber Zela, Thomas Elsken, Chris Holmes, Frank Hutter, and Yee Whye
+     Teh.  Neural Ensemble Search for Performant and Calibrated Predictions.  arXiv preprint
+     arXiv:2006.08573, 2020.
+
+[52] Matthew Tancik, Pratul P Srinivasan, Ben Mildenhall, Sara Fridovich-Keil, Nithin Raghavan,
+     Utkarsh Singhal, Ravi Ramamoorthi, Jonathan T Barron, and Ren Ng. Fourier Features Let
+    Networks Learn High Frequency Functions in Low Dimensional Domains. arXiv preprint
+     arXiv:2006.10739, 2020.
+
+[53] Yann A LeCun, Léon Bottou, Genevieve B Orr, and Klaus-Robert Müller. Efﬁcient BackProp.
+     In Neural networks: Tricks of the trade, pages 9–48. Springer, 2012.
+
+[54] David Williams.  Probability with Martingales.  Cambridge University Press, 1991.  doi:
+    10.1017/CBO9780511813658.
+
+[55] Patrick Billingsley. Probability and Measure. John Wiley and Sons, second edition, 1986.
+
+[56] Linh Tran, Bastiaan S Veeling, Kevin Roth, Jakub Swiatkowski, Joshua V Dillon, Jasper Snoek,
+     Stephan Mandt, Tim Salimans, Sebastian Nowozin, and Rodolphe Jenatton. Hydra: Preserving
+    Ensemble Diversity for Model Distillation. arXiv preprint arXiv:2001.04694, 2020.
+
+[57] Aidan N Gomez, Mengye Ren, Raquel Urtasun, and Roger B Grosse. The Reversible Residual
+     Network: Backpropagation Without Storing Activations. In Advances in Neural Information
+     Processing Systems 30, pages 2214–2224, 2017.
+
+[58] Joost van Amersfoort, Lewis Smith, Yee Whye Teh, and Yarin Gal. Uncertainty Estimation
+     Using a Single Deep Deterministic Neural Network. In International Conference on Machine
+     Learning, 2020.
+
+[59] Michael W Dusenberry, Ghassen Jerfel, Yeming Wen, Yi-an Ma, Jasper Snoek, Katherine
+      Heller, Balaji Lakshminarayanan, and Dustin Tran. Efﬁcient and Scalable Bayesian Neural Nets
+     with Rank-1 Factors. arXiv preprint arXiv:2005.07186, 2020.
+
+[60] Diederik P Kingma and Jimmy Ba. Adam: A Method for Stochastic Optimization. arXiv
+     preprint arXiv:1412.6980, 2014.
+
+
+
+
+
+                                       13

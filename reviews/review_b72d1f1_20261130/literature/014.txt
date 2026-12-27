@@ -1,0 +1,1616 @@
+
+=== PAGE 1 ===
+                                             Transportation Research Part B 175 (2023) 102787
+
+
+                                           Contents lists available at ScienceDirect
+
+                      Transportation Research Part B
+
+
+                                      journal homepage: www.elsevier.com/locate/trb
+
+
+
+A multi-scale control framework for urban traffic control with
+connected and automated vehicles
+Qiangqiang Guo a, Xuegang (Jeff) Ban b,∗
+
+a University of Washington, 135 More Hall, Seatle, WA, 98195, United States of America
+b University of Washington, 121G More Hall, Seatle, WA, 98195, United States of America
+
+
+A R T I C L E   I N F O           A B S T R A C T
+
+
+Keywords:                                 Urban traffic control is multi-scale in both temporal and spatial domains, which is of great
+Connected and automated vehicles                 importance to improve the quality and efficiency of our transportation system. In this paper,
+Multi-scale modeling and control              we propose a general multi-scale modeling and control framework for urban traffic control
+Signal-vehicle coupled control                     with connected and automated vehicles (CAVs). We apply the proposed multi-scale framework
+Model predictive control
+                                                  to explicitly model and solve the two-scale signal-vehicle coupled control (SVCC) problem under
+Stability analysis
+                                               the environment of full penetration of CAVs. To solve the SVCC problem, we propose a model
+                                                  predictive control (MPC) scheme and develop a stability analysis method based on the concept
+                                                   of consistency of key states between the two scales. We show numerical results of the SVCC
+                                        model and comparisons with some benchmark methods. We also discuss how to extend the
+                                    SVCC model to the mixed traffic flow and tri-scale/multi-scale urban traffic control problems.
+
+
+
+
+1. Introduction
+
+
+   Urban transportation system is multi-modal and multi-scale in both spatial and temporal domains. Even when we limit ourselves
+to the control of vehicular traffic, as shown in Fig. 1, the multi-scale nature of urban traffic control (UTC) is evident as it contains
+traffic control at multiple levels (scales): from vehicle control to intersection or freeway segment control, corridor and sub-network
+(regional) level control, and to network (global) control. Traffic at each scale has its own behavior  (i.e., ‘‘dynamics’’) while
+interacting with traffic at other scales, especially the ‘‘neighboring’’ scales (e.g., intersection control dynamics interact with the
+dynamics at the vehicle scale and corridor scale more than those at other scales). Furthermore, each scale has specific temporal and
+spatial contexts when control is concerned. Using the temporal scale as an example: vehicle control often occurs in sub-seconds or
+even milliseconds when safety-critical applications are considered (e.g., collision avoidance), intersection control runs in seconds,
+and corridor control can run in minutes, while sub-network and regional control often happen in even larger time intervals.
+   Such a multi-scale temporal and spatial system is extremely complex to model, analyze, and solve. While the multi-scale nature
+(or the so-called ‘‘hierarchical’’ or ‘‘multiresolution’’ feature) of UTC has long been recognized (Head et al., 1992), UTC has
+been mainly studied separately for each individual scale, with sparse and limited integrative investigations on multi-scale systems
+(e.g., signal timing optimization of both corridors and intersections, signal-vehicle coupled control (SVCC), etc.; see Xu et al., 2018;
+Guo et al., 2019b; Ge et al., 2019; Guo et al., 2019a), and recent developments of multi-resolution (multi-scale) traffic simulation
+models (Mirchandani et al., 2018). There are (at least) two main reasons for this. First, multi-scale control is a mathematically
+challenging problem, and to this day, there is no systematic theory, model, or algorithm that can properly analyze and efficiently
+solve a general multi-scale control system, despite some recent advances (Chapman and Mesbahi, 2016) and increasing applications
+
+
+  ∗Corresponding author.
+     E-mail addresses:  guoqq77@gmail.com (Q. Guo), banx@uw.edu (X. Ban).
+
+https://doi.org/10.1016/j.trb.2023.102787
+Received 4 April 2022; Received in revised form 18 April 2023; Accepted 28 June 2023
+Available online 15 July 2023
+0191-2615/© 2023 Elsevier Ltd. All rights reserved.
+
+=== PAGE 2 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+
+
+
+
+                                                 Fig. 1.  Illustration of the multi-scale urban traffic control system.
+
+
+
+in various domains. This prevents one from adopting the multi-scale control framework to model and study UTC. Second, for long, the
+data and information transmission between different scales are quite limited such that the interactions with neighboring scales are
+often ignored or simplified. For example, when optimizing the signal timing plan at an intersection, only vehicle arrivals are detected
+and available to signal control and all vehicles can then be treated (and simplified) as homogeneous vehicles (or different groups
+of homogeneous vehicles). Since effective means are lacking for intersection signal control to collect the individual characteristics
+of different vehicles (large v.s. small, gasoline v.s. hybrid or electric), albeit important for traffic signal optimization, such detailed
+characteristics and more dynamic interactions between vehicles and the traffic signal system have to be substantially simplified or
+even ignored in traditional traffic control and optimization methods.
+   The emergence of new technologies and systems in transportation, especially the ‘‘vehicle to everything’’ (V2X) communications
+and automated vehicles (AVs), or collectively the so-called connected and automated vehicles (CAVs), have changed and will
+continue to change profoundly the dynamics and interactions among different scales in urban traffic, which warrants a revisit to this
+multi-scale modeling and control framework for UTC, especially when considering future urban traffic with CAVs. On the one hand,
+the data and information collected by vehicles and the infrastructure, as well as those transmitted among vehicles, between vehicles
+and the infrastructure, and other transportation users (bicyclists, pedestrians, etc.), can be copious and unprecedented when CAVs
+are widely deployed. This makes it possible to reveal not only the detailed dynamics of agents within the same scale (e.g., vehicle
+scale) but also the dynamics and interactions across different scales (e.g., vehicles and the signal control at an intersection). The
+automated driving capability of CAVs can then recognize and leverage such dynamics and interactions to control vehicles more
+intelligently to improve mobility and save energy. That is, with CAVs, agents at different scales can ‘‘see’’ (perceive) not only other
+agents in the same scale, but also agents at other scales, collectively forming a true integrative multi-scale system. On the other
+hand, there have been some moderate advancements in the theory and computational methods for analyzing and solving multi-scale
+systems, e.g., Chapman and Mesbahi (2016) has proposed some analysis and computation methods for multi-time-scale systems. A
+growing field has also received particular attention lately, which is to apply artificial intelligence (AI) or machine learning (ML)
+techniques to reveal, understand, and characterize the dynamics and interactions of (multi-scale) dynamical systems (Tu, 2013; Kutz
+et al., 2016a; Proctor et al., 2016; Su and Shlizerman, 2020). We see that there is great potential for applying AI methods to urban
+multi-scale transportation systems to understand, characterize, and approximate various dynamics and interactions in the system,
+which has emerged recently but has not been widely explored.
+  A handful of researchers have applied the concept of a multi-scale modeling framework for UTC with CAVs. For example, Xu
+et al. (2018) proposed a cooperative method of traffic signal optimization and speed control of CAVs at isolated intersections.
+They calculated the optimal signal phases and the arrival times of CAVs at a higher level to minimize the travel time of all
+vehicles, and optimized the engine power and brake force to minimize the fuel consumption at the lower level. Yang et al. (2021)
+extended the above idea to the corridor level with more practical considerations such as the platooning behavior and the mixed
+traffic flow with both CAVs and human-driven vehicles (HDVs). While focusing on practical multi-scale control frameworks that
+may be deployable in the near future, most current research works do not specifically focus on proposing a formal multi-scale
+framework for UTC, thus lacking methods or tools to analyze the resulting model and address critical issues such as the stability of
+the control model and computational methods. Also most existing ‘‘multi-scale’’ models in the literature are based on ‘‘hierarchical
+optimization’’ (Anandalingam and Friesz, 1992), quite different from the multi-scale modeling framework in this paper; see Section 2
+for more discussions.
+   In this paper, we propose a general modeling and control framework for the multi-scale UTC problem with CAVs and discuss its
+key features. We show how to adopt such a framework to model and solve the two-scale SVCC problem under the environment of
+100% CAVs and demonstrate the performance of the proposed framework using numerical experiments. In particular, we propose
+a model predictive control (MPC) scheme to decompose and approximate the two-scale SVCC problem into a slower-scale signal
+control problem and a faster-scale vehicle control problem. We further prove the stability of such an MPC scheme, based on the
+newly proposed concept of ‘‘consistency’’ of key traffic states (in particular, vehicle positions for SVCC) between the two scales.
+We then discuss and share specific thoughts on several major extensions of the two-scale SVCC model, such as the consideration of
+mixed traffic flow of CAVs and HDVs, the tri-scale/multi-scale control, the stability analysis of the general multi-scale framework,
+
+                                                                2
+
+=== PAGE 3 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+and the needs to develop more general multi-scale theories and apply AI methods to learn emerging dynamics/interactions among
+different scales.
+   The major contributions of this paper are:
+
+      • We propose a multi-scale modeling framework for UTC, and identify its key features and challenges.
+      • We apply the proposed framework to model the two-scale SVCC problem with CAVs, and propose an MPC scheme, the
+     consistency concept, and the stability proof of the MPC scheme.
+      • We discuss how to extend the two-scale SVCC model to the mixed traffic flow and tri/ multi-scale UTC problems, including
+     the stability analysis method that can apply to a general multi-scale control model.
+
+  We hope that this research can help demonstrate and call for more theoretical and computational investigations of the multi-scale
+framework for UTC with CAVs to ensure proper model analysis and computation (e.g., stability guarantee). We believe that this is
+an important effort that is complementary to the growing research of developing practical multi-scale control schemes for urban
+traffic with CAVs in the coming years.
+   This paper is organized as follows. In Section 2, we review the literature on the multi-scale control theory and method, and
+the previous efforts of applying the multi-scale concept to study UTC problems. We then summarize a general multi-scale modeling
+framework for UTC in Section 3. We apply this general multi-scale framework to the two-scale SVCC problem in Section 4, including
+an MPC scheme and the stability proof of the scheme. We show the results of numerical experiments of SVCC in Section 5. In
+Section 6, we discuss major extensions to the two-scale SVCC model, followed by concluding remarks in Section 7.
+
+
+2. Literature review
+
+
+2.1. Brief review of multi-scale modeling, control theories and methods
+
+
+  A system can be considered as a multi-scale system  if  it is architecturally multi-layered due to modularity and hierarchy,
+i.e., spatially multi-scale, temporally multi-scale, or both (Leskovec et al., 2010; Chapman and Mesbahi, 2016). It is common that the
+spatial and temporal multi-scale features co-exist in a multi-scale system. There are increasing applications of applying multi-scale
+modeling/control in various domains such as the power systems (Ouyang et al., 2019; Zafar et al., 2019; Qiao et al., 2019; Xu
+et al., 2017), biology systems (Dada and Mendes, 2011), chemical systems (Lee and Othmer, 2010), and meteorology (Grabowski
+and Smolarkiewicz, 2002; Castorina et al., 2018). For example, Xu et al. (2017) proposed a multi-scale coordinated voltage/var
+control method for high renewable-penetrated distribution systems. They modeled the voltage fluctuation counteraction problem
+as a two-scale (an hourly timescale and a 15-min timescale) stochastic programming problem, and converted it to an equivalent
+deterministic mixed-integer quadratic model. This paper focuses on the multi-scale modeling of UTC, which is reviewed in more
+detail in Section 2.2.
+   To the best of our knowledge, there is no systematic theory that can properly model, analyze, and efficiently solve the control
+problem of a general multi-scale system, although some efforts and advances have been made. There are two approaches behind
+current theoretical studies of the multi-scale system: model-based approach such as the singular perturbation theory (Fenichel, 1979;
+Smith, 1985) and data-driven approach such as DMD (Schmid, 2010; Schmid et al., 2011; Tu, 2013). For example, Chapman and
+Mesbahi (2016) proposed a singular perturbation theory based formulation to model the large-scale multi-time-scale system, and
+decomposed the system into multiple reduced systems (one for each scale) based on a separation principle. They also derived the
+bounds on the time scale parameters to guarantee the asymptotic stability of the dynamics. There is actually extensive literature on
+how to design the control scheme given a well-established singular perturbation system (Phillips and Kokotovic, 1981; Kokotović
+et  al., 1999; Ellis et  al., 2013; Chen et  al., 2011). One of the key assumptions of the perturbation theory is that the weak
+interactions between different scales can be considered perturbations. Mathematically, the origin of a specific scale should be
+asymptotically stable (in a Lyapunov sense) uniformly for all state values of other related scales. For the multi-scale UTC problem
+discussed in this paper, the dynamics of different scales are highly integrated in either temporal or spatial domains and the
+interactions among different scales may not be regarded as perturbations. For example, in the two-scale SVCC problem studied
+later in this paper, vehicles should strictly follow the traffic rules guided by traffic lights. Such strong interactions make it hard to
+mathematically separate the dynamics between the vehicle and signal scales through rigorous analytical derivation. Therefore, the
+singular perturbation method cannot be directly applied to the multi-scale UTC problem; later in Section 4.3 we have to resort to
+the MPC scheme to decompose the problem into two sub-problems.
+   The singular perturbation theory is a model-based approach. In recent years, data-driven, especially AI/ML methods, have been
+developed to model multi-scale systems. Kevrekidis et al. (2003) proposed an equation-free multi-scale computation method based on
+the coarse time-stepper tool (Theodoropoulos et al., 2000) when the dynamic equations conceptually exist but were not available
+in closed form. As an alternative, Kutz et al. (2016b) extended the DMD methods (Schmid, 2010) to model multi-scale systems.
+The key idea of DMD is to aggregate a range of continuous snapshots of a nonlinear dynamic system and produces a least-square
+regression to approximate the system dynamics (Tu, 2013). The DMD modes with temporal frequencies near the origin can be used
+as the background (i.e., slower-scale) portions and the DMD modes with temporal frequencies bounded away from the origin are
+the faster-scale portions. Numerical results showed that the multi-scale DMD could naturally decompose a nonlinear system into
+slower and faster sub-systems. We provide more discussions of applying DMD to study multi-scale UTC in Section 6.5.
+
+                                                                3
+
+=== PAGE 4 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+2.2. Multi-scale modeling of UTC
+
+
+   In the field of UTC, the multi-scale modeling/control technique has long been recognized as a viable modeling framework
+(albeit under slightly different names). For example, a PATH program was designed for controlling the platoons on interconnected
+highways (Kanafani and Parsons, 1989; Broucke and Varaiya, 1997). Five layers (i.e., network layer, link layer, coordination layer,
+regulation layer, and physical layer) were designed, working with each other, to control the activities of vehicle platoons to improve
+the overall performance. Many other hierarchical traffic control frameworks, such as the dolphin framework (Tsugawa et al., 2000)
+and the integrated hierarchical traffic (Baskar et al., 2007), used this PATH design as a guideline. Head et al. (1992) further proposed
+a hierarchical framework for real-time traffic control. They decomposed the signal control problem into three sub-problems based
+on different time and distance horizons: the route choice level, the traffic flow and queue dynamics level, and the individual drivers
+level. However, limited by the hardware and software at that time, they only provided a conceptual framework and did not show
+specific applications. They later enriched this framework by adding specific algorithms for each level (Mirchandani and Head, 2001;
+Mirchandani and Wang, 2005). They first estimated the traffic states (e.g., queue size and travel times) and predicted the link and
+platoon dynamics based on the estimated states and the real-time detector data. They then optimized the network flow to produce
+the target signal timings, based on which to optimize the intersection flow performance. While not foreseeing the advent of CAVs,
+the work in Head et al. (1992), Mirchandani and Head (2001) did motivate the multi-scale framework proposed in this paper.
+   Recently, with advancements in faster computers and new technologies in vehicles and transportation systems (such as CAVs and
+V2X), multi-scale traffic control has been regaining attention in the research community. Xu et al. (2018) proposed a cooperative
+method of traffic signal control and vehicle speed optimization under the CAVs environment. At the slower time scale, the controller
+evaluated different signal phase combinations to get an ‘‘optimal’’ phase and the expected arrival times of CAVs. At the faster time
+scale, using the arrival times as terminal constraints, the controller optimized the trajectories of CAVs to minimize fuel consumption.
+Numerical experiment results showed significant improvement of transportation efficiency and fuel economy compared with some
+baseline methods. While the work of Xu et al. (2018) focused on a single intersection and assumed 100% CAV penetration, Yang
+et al. (2021) extended the idea to include the corridor scale with more practical considerations, such as the platooning behavior
+and the mixed traffic flow. At the corridor scale, they formulated the signal coordination problem by linear programming and
+calculated the optimal offsets for each intersection. At the intersection scale, they calculated the expected arrival time of all CAVs
+by solving a mixed integer linear programming problem. At the vehicle scale, they designed a state transition diagram to decide the
+driving modes of each vehicle. Guo et al. (2019b) proposed an algorithm using dynamic programming with a shooting heuristic as
+a subroutine to simultaneously optimize CAV trajectories and traffic signal timing. The method could also deal with a mixed traffic
+flow of CAVs and HDVs. Numerical experiments showed that, compared with adaptive signal control, the proposed algorithm could
+reduce the average travel time by up to 35.72% and fuel consumption by up to 31.5%.
+   Another emerging field related to the multi-scale control framework  is the development of multi-resolution (multi-scale)
+simulation platforms. Although such simulation platforms do not necessarily focus on UTC solely, they provide tools to study
+the dynamics of large-scale transportation networks, making it possible to test control algorithms and gain insights of the traffic
+dynamics from different scales. For example, Mirchandani et al. (2018) proposed a multi-resolution traffic simulation platform that
+integrated an activity-based travel demand model to predict multi-dimensional travel behaviors and a simulation-based dynamic
+traffic assignment (DTA) tool to conduct large-scale traffic operations. Adnan et al. (2016) proposed the SimMobility platform that
+could simulate long-term choices such as land development and location choices, the mid-term daily activity and mobility patterns,
+and the short-term high-resolution travel behavior such as lane-changing, braking, and acceleration/deceleration of vehicles.
+  We note here that most existing ‘‘multi-scale’’ modeling methods in the literature applied the ‘‘hierarchical optimization’’
+framework (Anandalingam and Friesz, 1992). Under the hierarchical modeling framework, in each scale, a specific optimization
+problem is formulated with its own objective and constraints. This is often done by assuming each scale is controlled by a distinct
+agent and all agents are collectively playing certain games. It is a powerful modeling approach and has been applied to many
+fields (Anandalingam, 1988; Ishikawa et al., 2015); but the downside is that the framework is mathematically very challenging.
+Using the 2-scale framework (the simplest in the hierarchical framework) as an example, it is the well-known bilevel problem that is
+difficult to analyze and solve for large-size problems (Luo et al., 1996). In addition, the specific features of UTC (different time/space
+scales, inter/intra dynamics/interactions, stability, etc.) are often not explicitly considered or explored under such hierarchical
+framework. The multi-scale modeling/control framework proposed in this paper is an alternative way to formulate UTC. In this
+framework, we assume there is some overall, commonly-agreed objective that all scales seek to achieve, i.e., we aim to solve the
+different scales simultaneously (at least conceptually). For UTC, we argue that such a common overall objective may exist, e.g., to
+minimize total congestion and/or weighted total system travel time and total energy use (e.g., the objective of the SVCC problem
+presented in Section 4 in this paper). This is true at least for traffic control at different scales, while it is debatable for vehicle
+control (human-driven vehicles in particular) as one can argue that each vehicle may have its own objective to minimize its own
+travel time and/or energy use. In this sense, the single common objective applied in the multi-scale framework is an approximation;
+however, we believe it is a reasonable one especially since we focus on CAVs that are expected to be more cooperative and thus
+may follow this common objective (Guo et al., 2021). We also note that in case one has to consider a separate objective for each
+scale, a weighted sum of the objectives of all scales may be used as the common objective of the multi-scale problem. Certainly, if
+the objectives of different scales are really conflicting/competing with each other, a hierarchical framework may be a better choice.
+Despite this potential drawback (i.e., using one common objective to capture the objectives of all scales), the proposed multi-scale
+modeling framework allows one to study/explore different time/space scales, inter/intra dynamics and interactions, as well as its
+analysis and solution methods, such as the MPC scheme and the consistency and stability.
+
+                                                                4
+
+=== PAGE 5 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+3. A general multi-scale framework for urban traffic control
+
+   As illustrated in Fig. 1, let 0 ≤𝑘𝑚≤𝑁𝑚be the discrete time instant of scale (level) 𝑚with 𝑁𝑚the total number of time instants
+in scale 𝑚and 𝛥𝑇𝑚the duration of the discrete time step (thus 𝑁𝑚𝛥𝑇𝑚= 𝑇is the total duration of the study period). Denote the
+total number of scales as 𝑀and assume 𝛥𝑇1 < 𝛥𝑇2 < ⋯< 𝛥𝑇𝑀, i.e., scale 1 is the fastest scale and scale 𝑀is the slowest scale.
+Also denote 𝐱𝑚(𝑘𝑚) the state of scale 𝑚(e.g., speed and position at the vehicle control scale), 𝐮𝑚(𝑘𝑚) be the control variable of scale
+𝑚(e.g., acceleration at the vehicle control scale). Note that 𝐱𝑚and 𝐮𝑚may be vector variables in case multiple agents exist at the
+scale. For scale 𝑚, we call scale 𝑚+ 1 its upper scale (if 𝑚< 𝑀) and scale 𝑚−1 its lower scale (if 𝑚> 1). A general multi-scale
+control formulation for UTC can be expressed in discrete-time as 𝐀𝟎:
+
+             min        𝐽(𝐱1, 𝐱2, … , 𝐱𝑀, 𝐮1, 𝐮2, … , 𝐮𝑀, 𝑘1, 𝑘2, … , 𝑘𝑀)                                                            (1)
+        𝐮1(𝑘1),𝐮2(𝑘2),…,𝐮𝑀(𝑘𝑀)
+
+            subject to (for each scale 𝑚)
+
+              𝐱𝑚(𝑘𝑚+ 1) −𝐱𝑚(𝑘𝑚) = 𝛥𝑇𝑚𝐟𝑚(𝐱𝑚(𝑘𝑚), 𝐮𝑚(𝑘𝑚), 𝑘𝑚)                                                            (2a)
+                  𝐡𝑚(𝐱𝑚−1(𝑘𝑚), 𝐱𝑚(𝑘𝑚), 𝐱𝑚+1(𝑘𝑚), 𝐮𝑚(𝑘𝑚), 𝑘𝑚) ≤0                                                             (2b)
+
+               𝐞(𝐱𝑚(𝑘𝑚= 0), 𝑘𝑚= 0) = 0                                                                                    (2c)
+
+               𝐩(𝐱𝑚(𝑘𝑚= 𝑇𝑚), 𝑘𝑚= 𝑇𝑚) = 0,                                                                            (2d)
+                   𝐱low𝑚  ≤𝐱𝑚(𝑘𝑚) ≤𝐱up𝑚,   𝐮low𝑚  ≤𝐮𝑚(𝑘𝑚) ≤𝐮up𝑚.                                                                 (2e)
+
+   Eq. (1) shows the overall objective of the UTC problem commonly agreed by all scales, e.g., to improve the performance (such as
+minimizing congestion, fuel consumption, emissions or a combination of them) of the urban traffic system by optimizing the control
+variables of each scale. 𝐽here is a very general function of the state/control variables and its actual form should be specified for
+specific applications, e.g., Eq. (18) for the two-scale SVCC problem presented later. There are constraints and dynamics for each
+scale and across different scales. First, there are ‘‘intra-scale’’ dynamics for each individual scale, e.g., the vehicle dynamics based
+on Newton equations for vehicle-scale control, which can be formulated as an ordinary differential Eq. (2a). In addition, state and
+control variables at each scale may follow equality or inequality constraints, e.g., vehicles should follow the car-following rules
+to guarantee safety. Second and unique to this multi-scale modeling framework, there are ‘‘inter-scale’’ dynamics and interactions
+(and constraints) among scales. In particular, the state and control of scale 𝑚are also affected by its upper and/or lower scales.
+For example, a vehicle should follow the traffic signals from its upper level. This can be formulated by Eq. (2b). It is often the case
+that inter-scale dynamics/interactions are stronger between a scale and its immediate neighboring scales. To simplify the model
+and discussions, we only consider ‘‘inter-scale’’ dynamics between neighboring scales in this paper (as expressed in (2b) and shown
+in Fig. 2). If one has to consider interactions beyond neighboring scales (e.g., to model the interactions between scale 𝑚and scale
+(𝑚−2) or (𝑚+2)), A0 can be revised accordingly. Third, the initial conditions are given, which is shown in Eq. (2c). Fourth, Eq. (2d)
+is the terminal condition that may indicate that by the end of the time horizon, all vehicles are cleared from the intersection. Fifth,
+as shown in Eq. (2e), the state and control of each scale should be constrained by physical limits, e.g., the acceleration of a vehicle
+is constrained by the physical limits and the speed is constrained by the speed limit.
+   Model A0 is clearly multi-scale: it is explicitly so in the temporal domain as indicated by the time index 𝑘𝑚, and implicitly so
+in the spatial domain as each scale only concerns the control on a certain geographic area (a vehicle, an intersection, a corridor, a
+sub-network, or a network). An alternative way to the multi-scale formulation 𝐀𝟎is to formulate the entire problem using the fastest
+time scale (i.e., scale 𝑘1). This way details of the problem can be maintained but the size of the problem (especially the temporal
+dimension) can be excessively large, preventing any efficient analysis and computation methods to deal with the resulting model.
+   For the proposed multi-scale control framework 𝐀𝟎, a proper selection of the scales is important. Here we provide some initial
+thoughts on the scales of UTC, as shown in Fig. 2. The selection is based on the nature of UTC that often contains (from lower/faster
+to upper/slower scales) vehicle scale control, intersection scale control, corridor scale control, sub-network scale control, and
+network scale control. Fig. 2 also describes the control problem of each scale, with some details on possible considerations of
+state variables, control variables, intra-scale dynamics, and inter-scale dynamics. Simple bound constraints and initial conditions
+are ignored as these are relatively trivial to model. In addition, the selection of the temporal resolution in each scale is critical. In
+general, vehicle scale can be in sub-seconds (0.1 or 0.5 s), intersection control is in seconds (5 or 15 s), corridor scale (for offsets)
+may be in minutes, while sub-network or network control can be in even longer time horizons (5–10 min or longer). We note that
+while Fig. 2 provides some general guidance about selecting the scales, for a specific UTC problem, the actual selection of the scales
+might be problem-specific and also depends on model complexity, computational needs, among others. Lastly, we can also see from
+the figure that the goal of each scale is normally to minimize congestion (travel time or delay) and/or energy use, implying that a
+common overall objective for all scales is not unreasonable for UTC, as we discussed above.
+   There are several challenges to applying this general multi-scale control framework to UTC, which we discuss later in Section 6,
+with some thoughts on possible research directions for solutions. Hereafter in this paper, we will use the framework 𝐀𝟎to model a
+two-level traffic signal and vehicle coupled control (i.e., SVCC) problem. Although SVCC has been studied in the literature (e.g., Xu
+et al., 2018; Yang et al., 2021; Guo et al., 2019b), it was not formally recognized as a multi-scale UTC problem. We apply the general
+framework 𝐀𝟎to model the SVCC problem, design an MPC-based decomposition and solution method, and analyze the corresponding
+properties such as stability. We first make several assumptions in Section 4.1 to clearly define the problem and present an explicit
+
+                                                                5
+
+=== PAGE 6 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+
+
+
+
+                                                           Fig. 2. Multi-scale modeling/control for UTC.
+
+
+
+formulation of 𝐀𝟎in Section 4.2. Second, we present an MPC scheme to decompose 𝐀𝟎into a slower-scale signal control problem
+and a faster-scale vehicle control problem in Section 4.3. We show that such an MPC scheme can largely reduce the problem size and
+make SVCC solvable. We further prove the asymptotic stability of the proposed MPC scheme in Section 4.4 and conduct numerical
+experiments to demonstrate the performance of the SVCC model in Section 5. Future extensions of the SVCC model are presented
+in Section 6.
+
+
+4. Case study: Signal-Vehicle Coupled Control (SVCC)
+
+
+   The goal of SVCC is to simultaneously optimize the vehicle trajectories and the traffic signal phases/timings to improve both
+vehicle performance (e.g., reduce fuel consumption) and traffic performance (e.g., increase the throughput of the intersection). In
+real-world traffic systems, vehicles should be controlled with a faster time scale, while the control of signal timing phases can be
+much slower to avoid the conflict and confusion caused by frequent phase changes. The multi-scale framework in A0 then naturally
+applies. We redefine the notation in Section 3 a bit and let 𝑘𝑠and 𝑘𝑓be the time instants of slower (i.e., signal control) and faster
+(i.e., vehicle control) level problems, respectively. In addition, the time intervals of 𝑘𝑠and 𝑘𝑓follow the following relationship:
+
+     𝛥𝑇𝑠= 𝑛𝛥𝑇𝑓, 𝑁𝑓= 𝑛𝑁𝑠,  𝑛∈N.                                                                                         (3)
+
+
+4.1. Assumptions and notation
+
+
+   To simplify the problem 𝐀𝟎and clarify the scope of SVCC, we make the following assumptions. First, we consider the SVCC
+problem under the single intersection scenario. Second, the internal dynamics of a vehicle, e.g., engine, powertrain, and tire
+dynamics, are neglected. The vehicle states are represented by the speed and position, and the control input is the acceleration. Third,
+we assume that all vehicles are CAVs, i.e., we can get the full information and control every vehicle. Forth, only the longitudinal
+acceleration/deceleration of a vehicle is considered (i.e., the lateral lane-changing operations are neglected) since we only consider
+vehicles that are close to the intersection and thus are already on the desirable lanes. We will discuss how to relax some of these
+assumptions in Section 6.
+  We then introduce the notation used in this paper in Table 1 with most of the key parameters illustrated in Fig. 3. Note that
+𝑖= 1, 2, … , 𝑛𝑗, 𝑗= 1, 2, … , 𝐽, 𝑙= 1, 2, … , 𝐿, where 𝑛𝑗is the number of vehicles on lane 𝑗, 𝐽is the total number of lanes around an
+intersection, and 𝐿is the number of candidate phases of the traffic signal.
+
+
+4.2. Two-scale SVCC model
+
+
+  We model the two-scale SVCC problem by applying the multi-scale framework A0. We start with presenting the key components
+of the model.
+
+                                                                6
+
+=== PAGE 7 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+
+                 Table 1
+                    Notations.
+
+                  Symbol           Meaning                                                    Type               Unit
+
+                         𝑎𝑖,𝑗(𝑘𝑓)              Acceleration of vehicle 𝑖on lane 𝑗at time step 𝑘𝑓                   Continuous        m/s2
+                         𝑣𝑖,𝑗(𝑘𝑓)            Speed of vehicle 𝑖on lane 𝑗at time step 𝑘𝑓                        Continuous       m/s
+                          𝑠𝑖,𝑗(𝑘𝑓)               Position of vehicle 𝑖on lane 𝑗at time step 𝑘𝑓, measured            Continuous     m
+                                    from the entering position of the communication range (i.e.,
+                                         the left-most vertical dash line in Fig. 3 for the EB vehicle)
+                         𝑓𝑖,𝑗(𝑘𝑓)             Fuel rate of vehicle 𝑖on lane 𝑗at time step 𝑘𝑓                      Continuous        mg/s
+
+                           𝑔𝑖,𝑗(𝑘𝑠)            Whether the vehicle 𝑖on lane 𝑗has crossed the stop-line at          Binary            1/0
+                                       time step 𝑘𝑠(𝑔𝑖,𝑗= 0) or not (𝑔𝑖,𝑗= 1)
+                              ̃𝑔𝑖,𝑗(𝑘𝑠)            Whether the vehicle 𝑖on lane 𝑗has crossed the safety               Binary            1/0
+                                          distance at time step 𝑘𝑠(̃𝑔𝑖,𝑗= 1) or not (̃𝑔𝑖,𝑗= 0)
+                        𝑝𝑙(𝑘𝑠)             Whether the phase 𝑙at time step 𝑘𝑠is on (𝑝𝑙= 1) or off             Binary            1/0
+                                    (𝑝𝑙= 0)
+                        𝑟𝑗(𝑘𝑠)             Whether the lane 𝑗at time step 𝑘𝑠has the right-of-way              Binary            1/0
+                                    (𝑟𝑗= 1) or not (𝑟𝑗= 0)
+
+                       𝜏ℎ               Time headway                                                     Constant              s
+                      𝑑0                   Safety distance                                                     Constant      m
+                  𝐴𝐽×𝐿             The mapping function from signal phase to right-of-way              Constant
+                          𝑠𝑗,max, 𝑠𝑗,safe         Length and the safety distance of incoming lane 𝑗,                   Constant      m
+                    Δ𝑇𝑠, Δ𝑇𝑓          The step lengths of the slower-scale and faster-scale                  Constant              s
+                  𝑁𝑠, 𝑁𝑓           The number of slower-scale and faster-scale steps                    Constant
+
+
+
+
+
+                                                             Fig. 3.  Illustration of the SVCC problem.
+
+
+
+4.2.1. Traffic signal modeling
+                 [   Let 𝐩(𝑘𝑠) =  𝑝1(𝑘𝑠)   𝑝2(𝑘𝑠) ⋯   𝑝𝐿(𝑘𝑠)]𝑇be the signal phase, 𝑝𝑙(𝑘𝑠)(𝑙= 1, 2, … , 𝐿) is a binary variable indicating whether the
+phase 𝑙is on (𝑝𝑙(𝑘𝑠) = 1) or off (𝑝𝑙(𝑘𝑠) = 0). For a typical four-leg intersection, normally there are eight phases; see Fig. 6. Let 𝐴𝐽×𝐿                                                                                                             [be the matrix that maps a signal phase to the right-of-way of corresponding lanes. Let 𝐫(𝑘𝑠) =  𝑟1(𝑘𝑠)   𝑟2(𝑘𝑠) ⋯   𝑟𝐽(𝑘𝑠)]𝑇be the
+right-of-way vector where 𝑟𝑗(𝑘𝑠) is a binary variable indicating whether lane 𝑗at time 𝑘has the right-of-way (𝑟𝑗(𝑘𝑠) = 1) or not
+(𝑟𝑗(𝑘𝑠) = 0). We have the relationship:
+
+      𝐴𝐩(𝑘𝑠) = 𝐫(𝑘𝑠).                                                                                                             (4)
+
+   Considering that only one phase should be green at a time. We have the following constraint:
+
+  ∑𝐿
+            𝑝𝑙(𝑘𝑠) = 1.                                                                                                              (5)
+         𝑙=1
+
+                                                                7
+
+=== PAGE 8 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+4.2.2. Vehicle modeling
+   The dynamics of a vehicle (i.e., how its speed and position are updated) can be described by the following ordinary differential
+equations (in discrete format):
+
+       𝑣𝑖,𝑗(𝑘𝑓+ 1) = 𝑣𝑖,𝑗(𝑘𝑓) + 𝑎𝑖,𝑗(𝑘𝑓)𝛥𝑇𝑓                                                                                          (6)
+
+       𝑠𝑖,𝑗(𝑘𝑓+ 1) = 𝑠𝑖,𝑗(𝑘𝑓) + 𝑣𝑖,𝑗(𝑘𝑓)𝛥𝑇𝑓                                                                                          (7)
+
+   Under the multi-vehicle scenario, there should be safety distances between consecutive vehicles, i.e., the vehicles should follow
+the car-following constraint:
+
+        𝑠𝑖,𝑗(𝑘𝑓) −𝑠𝑖−1,𝑗(𝑘𝑓) ≥𝜏ℎ𝑣𝑖,𝑗(𝑘𝑓) + 𝑑0.                                                                                        (8)
+
+   The speed of a vehicle should be positive and follow the speed limit:
+
+        𝑣𝑖,𝑗(𝑘𝑓) ∈[0, 𝑣max].                                                                                                         (9)
+
+   The acceleration of a vehicle should not exceed the physical limits:
+
+        𝑎𝑖,𝑗(𝑘𝑓) ∈[𝑎min, 𝑎max].                                                                                              (10)
+
+   Note that we assume all vehicles are CAVs in this paper and thus use homogeneous parameters for 𝜏ℎ, 𝑑0, 𝑣𝑚𝑎𝑥, 𝑎𝑚𝑖𝑛, 𝑎𝑚𝑎𝑥in the
+above equations. When extending the model to a mixed flow of CAVs and HDVs, these parameters may vary depending on the
+specific situation (i.e., a CAV follows a CAV, a CAV follows an HDV, an HDV follows a CAV, or an HDV follows an HDV).
+   Next, we introduce another constraint on 𝑔𝑖,𝑗(𝑘𝑓) so that it can correctly reflect the position of each vehicle. If 𝑔𝑖,𝑗(𝑘𝑓) = 0, the
+vehicle has crossed the stop-line; if 𝑔𝑖,𝑗(𝑘𝑓) = 1, the vehicle is still on the incoming lane 𝑗. Given this, we have:
+       [1 −2𝑔𝑖,𝑗(𝑘𝑓)] [𝑠𝑖,𝑗(𝑘𝑓) −𝑠𝑗,max ] ≥0.                                                                                 (11)
+
+In order to eliminate the non-linearity, we rewrite Eq. (11) as:
+
+        𝑠𝑖,𝑗(𝑘𝑓) −𝑠𝑗,max ≤𝑀(1 −𝑔𝑖,𝑗(𝑘𝑓))                                                                                 (12a)
+        𝑠𝑖,𝑗(𝑘𝑓) −𝑠𝑗,max ≥−𝑀𝑔𝑖,𝑗(𝑘𝑓).                                                                                  (12b)
+
+where 𝑀is a sufficiently large constant value (i.e, ‘‘big 𝑀’’). Eq. (12) shows that when a vehicle has crossed the intersection,
+i.e., 𝑠𝑖,𝑗(𝑘𝑠)−𝑠𝑗,max > 0, 𝑔𝑖,𝑗(𝑘𝑠) = 0; otherwise, 𝑔𝑖,𝑗(𝑘𝑠) = 1. This is equivalent to (11). Here we only include the basic car following and
+vehicle safety constraints, without imposing additional vehicle-related dynamics and intersections (e.g., platooning). This will allow
+the control framework to explore the optimal control strategies in a large solution space, which may help produce well-established
+strategies or phenomena such as vehicle platooning; see Fig. 10 and related discussions in Section 5. We note that Eq. (11) (also (12))
+captures the interaction of vehicles and traffic intersection (geometry), and thus may also be considered as one type of inter-dynamics
+between traffic signals and vehicles, which are discussed next.
+
+
+4.2.3. Interactions between traffic signal and vehicles
+   Vehicles should follow traffic rules. If the signal phase is red, the vehicle should not pass the intersection. We model such
+constraint by:
+       [1 −𝑟𝑗(𝑘𝑠)] [𝑠𝑖,𝑗(𝑘𝑓) −𝑠𝑗,max ] [𝑠𝑖,𝑗(𝑘𝑓) −𝑠𝑗,max −𝑠𝑗,safe ] ≥0,  𝑘𝑠= ⌊ 𝑘𝑓                                                 (13)                                                           𝑛⌋.
+   The last two terms formulate a quadratic function with zeros at 𝑠𝑗,max and 𝑠𝑗,max + 𝑠𝑗,safe. This function takes negative values                                  )in the interval (𝑠𝑗,max, 𝑠𝑗,max + 𝑠𝑗,safe  and positive values elsewhere. If vehicle 𝑖at lane 𝑗has passed the intersection but has not
+passed the safety distance, i.e., 𝑠𝑖,𝑗(𝑘𝑓) ∈(𝑠𝑗,max, 𝑠𝑗,max + 𝑠𝑗,safe ), 𝑟𝑗(𝑘𝑠) must be 1, i.e., lane 𝑗should have the right-of-way, to ensure
+constraint Eq. (13). In addition, Eq. (13) can naturally introduce the yellow phase even we only explicitly formulate the (effective)
+green and red phases here: A lane’s phase cannot turn to red unless the last passed vehicle finished the safety distance.
+   In order to eliminate the non-linearity, we introduce another binary variable ̃𝑔𝑖,𝑗(𝑘𝑓). Similar to 𝑔𝑖,𝑗(𝑘𝑓), ̃𝑔𝑖,𝑗(𝑘𝑓) is a position
+indicator: ̃𝑔𝑖,𝑗(𝑘𝑓) = 1  if the vehicle has passed the safety distance,  i.e., 𝑠𝑖,𝑗(𝑘𝑓) ≥𝑠𝑗,max + 𝑠𝑗,safe; otherwise, ̃𝑔𝑖,𝑗(𝑘𝑓) = 0  if
+𝑠𝑖,𝑗(𝑘𝑓) < 𝑠𝑗,max + 𝑠𝑗,safe. Same as Eq. (12), ̃𝑔𝑖,𝑗(𝑘𝑓) can be calculated by:
+
+        𝑠𝑖,𝑗(𝑘𝑓) −𝑠𝑗,max −𝑠𝑗,safe ≤𝑀̃𝑔𝑖,𝑗(𝑘𝑓)                                                                               (14a)
+        𝑠𝑖,𝑗(𝑘𝑓) −𝑠𝑗,max −𝑠𝑗,safe ≥−𝑀(1 −̃𝑔𝑖,𝑗(𝑘𝑓)).                                                                       (14b)
+
+   Then, Eq. (13) can be reformulated as:
+                                        𝑘𝑓
+        𝑔𝑖,𝑗(𝑘𝑓) + ̃𝑔𝑖,𝑗(𝑘𝑓) + 𝑟𝑗(𝑘𝑠) ≥1  𝑘𝑠= ⌊ 𝑛⌋.                                                                           (15)
+            𝑘𝑓                                    𝑘𝑓
+   Here ⌊ 𝑛⌋denotes the integer part of 𝑛, which converts faster time step 𝑘𝑓to its corresponding slower time step. As shown
+in Eq. (3), 𝑛is the multiple between faster and slower time steps. Eq. (15) shows that if 𝑔𝑖,𝑗(𝑘𝑓) = 0 and ̃𝑔𝑖,𝑗(𝑘𝑓) = 0 at time 𝑘𝑓,
+
+                                                                8
+
+=== PAGE 9 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+which indicates that vehicle 𝑖on lane 𝑗is located at the safety area, in order to make the left side larger or equal to 1, 𝑟𝑗= 1. If
+                                                                           𝑘𝑓
+the vehicle locates at other positions, 𝑟𝑗could be 0 or 1. 𝑘𝑠= ⌊ 𝑛⌋shows that, at a specific faster-scale time 𝑘𝑓, the corresponding
+                          𝑘𝑓
+slower-scale time is ⌊ 𝑛⌋. Therefore, as shown in Eq. (15), a specific vehicle at the faster scale should follow the traffic rule at the
+                𝑘𝑓
+slower time ⌊ 𝑛⌋.
+   Noteworthy here is that due to the simplified assumptions, the intra- and inter-level dynamics (11) and (13), although nonlinear,
+are expressed in relatively simple forms. As shown above, they can be reformulated into their equivalent linear formulations by
+introducing ‘‘big 𝑀’’ and possibly extra binary variables. We can imagine that when more complex intra-/inter-dynamics are applied,
+such equivalent reformulations may not exist or be done easily, in which case the AI/ML methods as we discuss in Section 6.4 may
+be applied to approximate the complex dynamics.
+
+
+4.2.4. Objectives
+   The objectives consist of two parts: 1) the total vehicle time to pass the stop-line, and 2) the total fuel consumption. The former
+is for traffic performance, and the latter is for vehicle performance. For the first part, we have:
+    ∑𝐽 ∑𝑛𝑗 ∑𝑇𝑓
+         𝐽tt =            𝑔𝑖,𝑗(𝑘𝑓)𝛥𝑇𝑓.                                                                                        (16)
+             𝑗=1 𝑖=1 𝑘𝑓=0
+
+Note that 𝑔𝑖,𝑗(𝑘𝑓) = 1 if vehicle 𝑖on lane 𝑗has not crossed the intersection, and 𝑔𝑖,𝑗(𝑘𝑓) = 0 otherwise. 𝐽tt in Eq. (17) represents the
+accumulated vehicle time of all vehicles before they cross the intersection. After having crossed the intersection, the vehicles are
+assumed to accelerate to the speed limit and then cruise.
+   For fuel consumption, we have:
+    ∑𝐽 ∑𝑛𝑗 ∑𝑇𝑓
+        𝐽fc =            𝑓𝑖,𝑗(𝑘𝑓)𝛥𝑇𝑓.                                                                                        (17)
+             𝑗=1 𝑖=1 𝑘𝑓=0
+
+Therefore, the objective can be expressed by:
+
+    𝐽= 𝑤1𝐽tt + 𝑤2𝐽fc
+    ∑𝐽 ∑𝑛𝑗 ∑𝑇𝑓                                                                                                     (18)      =            (𝑤1𝑔𝑖,𝑗(𝑘𝑓) + 𝑤2𝑓𝑖,𝑗(𝑘𝑓)) 𝛥𝑇𝑓.
+            𝑗=1 𝑖=1 𝑘𝑓=0
+
+where 𝑤1 and 𝑤2 are weights to scale different objectives.
+
+4.2.5. A two-scale, mixed integer non-linear programming (MINLP) formulation
+   The problem can be formulated as A1:
+
+         min   𝐽
+          𝑝𝑙(𝑘𝑠),𝑎𝑖,𝑗(𝑘𝑓)
+
+subject to
+
+        traffic signal related constraints ∶Eqs. (4), (5)
+
+       vehicle dynamics and related constraints ∶Eqs. (6)–(10)
+
+       vehicle position indicators ∶Eqs. (12), (14)
+
+       signal-vehicle coupled constraints/interactions ∶Eq. (15).
+
+  A1 is a two-scale formulation with 𝑘𝑠the slower-scale for signal control and 𝑘𝑓the faster-scale for vehicle control. A1 follows, but
+with specific considerations for the objective and constraints of, the general formulation in A0. The only exception is the terminal
+constraint (2d), which is not explicitly considered in A1. Instead, we simply require the study period 𝑇𝑠be large enough to ensure
+all vehicles are cleared from the intersection. How large this 𝑇𝑠should be will become more clear after we introduce Lemma 1 in
+Section 4.4.
+   Compared with the problem of modeling the whole problem at the same time scale 𝑘𝑓, the size of A1 is reduced, i.e., the signal-
+related decision and state variables 𝑝𝑙(𝑘𝑠), 𝑟𝑗(𝑘𝑠) are much smaller. However, such a multi-scale formulation brings new challenges
+due to the involvement of the two time scales (𝑘𝑠and 𝑘𝑓), which may not be solved directly. We next propose an MPC scheme
+that decomposes A1 to two sub-problems, i.e., one slower problem for signal control and one faster problem for vehicle control. In
+Section 4.4, we further prove the stability of such an MPC scheme.
+
+
+4.3. An MPC scheme for the SVCC model
+
+   The MPC scheme is shown in Fig. 4, which is implemented in a rolling horizon manner. At a specific slower time step 𝑘𝑠, we
+formulate and solve the slower-scale problem for signal control (see Section 4.3.1) for forward 𝑇𝑠steps (𝑇𝑠= 6 is used in the
+numerical section in this paper). After solving the problem for 𝑇𝑠intervals, only the signal phase plan of the first slower interval
+[𝑘𝑠, 𝑘𝑠+ 1] is implemented and used. A new slower-scale problem will be formulated and solved at the next slower step 𝑘𝑠+ 1 as
+
+                                                                9
+
+=== PAGE 10 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+
+
+
+
+                                                     Fig. 4. The decomposition and approximation framework.
+
+
+
+well, and again, the first signal phase plan is used for the next interval. This process repeats itself until the end of all (slower) time
+intervals. Notice that we approximate the dynamics of vehicles at the slower-scale problem to reduce the computation effort, thus
+errors would be introduced due to the simplification. The MPC (and rolling-horizon implementation) can help correct and mitigate
+such errors.
+   For the faster-scale problem, as shown in Fig. 4, we utilize the first ℎ(ℎis normally small, e.g., 2 or 3) predicted vehicle trajectory
+points generated by the slower-scale problem to construct the faster-scale problem (see Section 4.3.2). That is, we formulate the
+faster-scale vehicle control problem for the ℎslower steps, i.e., for the duration of 𝛥𝑇𝑠∗ℎ(or 𝛥𝑇𝑠∕𝛥𝑇𝑓∗ℎ= 𝑛∗ℎfaster-scale
+time steps). In particular, we ensure the faster-scale problem to produce positions of each vehicle at the corresponding slower time
+intervals be exactly the same as those generated by the slower-scale problem; see (25d) in A3. This is the so-called ‘‘consistency’’ of
+states between the two scales. These slower-scale time points (ℎin total) are called ‘‘critical time points’’ for which state consistency
+is required between the slower-scale and faster-scale. After solving the faster-scale problem, same as the slower-scale problem,
+we only implement the solutions of the faster problem for the next slower-scale time duration [𝑘𝑠, 𝑘𝑠+ 1] (i,e., 𝑛intervals of 𝑘𝑓).
+Under this MPC scheme, we essentially decompose A1 to two sub-problems that can be solved much more quickly. Furthermore,
+the stability of the MPC scheme can also be established based on the design of consistency of states as shown in Section 4.4.
+   Such an MPC scheme is not new for solving traffic control or modeling problems, e.g., it has been widely used for solving DTA
+problems (Peeta and Mahmassani, 1995; Peeta and Ziliaskopoulos, 2001; Zhou and Mahmassani, 2007; Mahmassani, 2001; Ye et al.,
+2019; Guo et al., 2021). What is new here is that we propose to ensure the ‘‘consistency’’ of key traffic states between the two scales.
+For the signal control (slower) and vehicle (faster) scales studied in this paper, the selected state is vehicle positions at critical time
+points. That is, the slower-scale problem generates the position points for all vehicles at each critical time point, which need to be
+satisfied when solving the faster-scale problem. As we show later in the proof of Theorem 1 in Section 4.4, ensuring consistency of
+the key traffic states (vehicle positions here) is essential for proving stability of the MPC scheme.
+   To construct the MPC scheme and the two sub-problems, the key challenge is how to properly ‘‘separate’’ (decompose) the
+objective and constraints of the single multi-scale formulation A1 into the two sub-problems with two time scales. For the objective
+function, similar to Xu et al. (2018), the slower problem focuses on designing signal plans to improve the traffic efficiency (i.e., 𝐽𝑡𝑡in
+(18)), while fuel consumption is modeled at the vehicle-scale (i.e., 𝐽𝑓𝑐in (18)). For constraints, naturally, signal-related constraints
+in A1 should be included in the slower-scale control problem, and vehicle dynamics and related constraints should be included in the
+faster-scale vehicle control, while special attention should be paid to the coupled signal-vehicle control constraints (15). In addition,
+approximation is necessary during the decomposition due to the change of time scale or for simplification purposes. For example,
+since 𝛥𝑇𝑠is relatively large (e.g., 5 s), a vehicle can accelerate or decelerate to almost any desired speed during the interval, no
+matter what the initial speed is. Therefore, for the slower-scale signal control problem, Eq. (6) can be assumed to always satisfy and
+thus ignored.
+  We note here that the above MPC scheme is a heuristic approach to solve A1. If a general theory for analyzing and solving a
+multi-scale model exists, one may use it to solve A1 directly. Unfortunately, to the best of the authors’ knowledge, such a theory does
+not exist yet. Therefore we propose to develop the MPC scheme and two sub-problems (A2 and A3) to solve A1. In theory, solving
+the two sub-problems iteratively can lead to the solution of A1 exactly if certain convergence conditions for the MPC scheme can
+be established. However, we cannot establish such convergence conditions for the MPC scheme since A1 is too complex (nonlinear
+and multi-scale). Therefore, the MPC scheme can only help obtain an approximate solution for A1. As we will show later, the MPC
+scheme is relatively easy to implement and compute as it is on a shorter horizon and iteratively implemented, which can be extended
+to UTC on a network of intersections (Guo and Ban, 2023). The MPC scheme is also shown to be consistent and stable, which is
+advantageous computationally. Next, we present in detail how the two sub-problems are constructed.
+
+                                                                10
+
+=== PAGE 11 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+4.3.1. The slower-scale problem for signal control
+   As discussed above, the objective of the slower-scale problem 𝐀𝟏at time step 𝑘𝑠is to improve efficiency, which can be expressed
+as:
+    ∑𝐽 ∑𝑛𝑗 𝑇𝑠+𝑘𝑠−1∑
+    𝐽=                  𝑔𝑖,𝑗(̂𝑘𝑠)𝛥𝑇𝑠.                                                                                       (19)
+            𝑗=1 𝑖=1  ̂𝑘𝑠=𝑘𝑠
+
+   The above objective is consistent with the total travel time part of the objective of A1 in (16). This is because the latter
+    ∑𝑇𝑓                         ∑𝑇𝑠(i.e.,        𝑘𝑓=0 𝑔𝑖,𝑗(𝑘𝑓)𝛥𝑇𝑓) is equivalent to    ̂𝑘𝑠=0 𝑔𝑖,𝑗(̂𝑘𝑠)𝛥𝑇𝑠(assuming 𝑇𝑓= 𝑇𝑠𝛥𝑇𝑠𝛥𝑇𝑓) as both describe the time vehicle 𝑖of lane 𝑗
+spent to pass the intersection, expressed in the faster time scale and slower time scale, respectively. Eq. (19) is just the total travel
+time expressed for a shorter time horizon (from 𝑘𝑠to 𝑇𝑠+ 𝑘𝑠−1) as used in the MPC scheme. Also intuitively, instead of vehicle
+acceleration 𝑎𝑖,𝑗(̂𝑘𝑠), vehicle speed 𝑣𝑖,𝑗(̂𝑘𝑠) can be used as the new decision variable for the signal-control problem. To reduce the
+complexity while describing reasonable dynamics, we further assume that the acceleration/deceleration is constant during the whole
+slower-scale interval. For example, if a vehicle tries to accelerate from 0 m∕s to 10 m∕s (say in 5 s), it is assumed that the vehicle
+adopts 2 m∕s2 as the acceleration. In this way, Eqs. (6) and (7) can be reduced to:
+
+                                        𝑣𝑖,𝑗(̂𝑘𝑠) + 𝑣𝑖,𝑗(̂𝑘𝑠−1)
+         𝑠𝑖,𝑗(̂𝑘𝑠) −𝑠𝑖,𝑗(̂𝑘𝑠−1) =                     𝛥𝑇𝑠.                                                                       (20)
+                                  2
+
+   The traffic rule constraint in 𝐀𝟏, i.e., Eq. (15), does not apply exactly. In 𝐀𝟏, the time scale is small such that, for a vehicle that
+passed the intersection, there must be at least one trajectory point located at [𝑠𝑗,max, 𝑠𝑗,max + 𝑠𝑗,safe ]. However, this is not the case
+when the time scale becomes large. Therefore, we modify this constraint as:
+
+       𝑔𝑖,𝑗(̂𝑘𝑠−1) −𝑔𝑖,𝑗(̂𝑘𝑠) −𝑟𝑗(̂𝑘𝑠) ≤0.                                                                                    (21)
+
+Eq. (21) shows that, if 𝑔𝑖,𝑗(̂𝑘𝑠−1) −𝑔𝑖,𝑗(̂𝑘𝑠) > 0, i.e., the vehicle crossed the intersection at time step ̂𝑘𝑠, 𝑟𝑗(̂𝑘𝑠) = 1. Further, (12) and
+signal/vehicle related constraints, i.e., (4), (5), (9), can directly apply. The slower-scale problem can then be formulated as follows
+(denoted as A2):
+      ∑𝐽 ∑𝑛𝑗 𝑇𝑠+𝑘𝑠−1∑
+         min                     𝑔𝑖,𝑗(̂𝑘𝑠)𝛥𝑇𝑠                                                                                  (22)
+            𝑝𝑙(̂𝑘𝑠),𝑣𝑖,𝑗(̂𝑘𝑠) 𝑗=1 𝑖=1  ̂𝑘𝑠=𝑘𝑠
+
+subject to, for ̂𝑘𝑠∈[𝑘𝑠, 𝑘𝑠+ 𝑇𝑠−1],
+                                        𝑣𝑖,𝑗(̂𝑘𝑠) + 𝑣𝑖,𝑗(̂𝑘𝑠−1)
+         𝑠𝑖,𝑗(̂𝑘𝑠) −𝑠𝑖,𝑗(̂𝑘𝑠−1) =                   𝛥𝑇𝑠                                                                     (23a)
+                                  2
+         𝑠𝑖,𝑗(̂𝑘𝑠) −𝑠𝑖−1,𝑗(̂𝑘𝑠) ≥𝜏ℎ𝑣𝑖,𝑗(̂𝑘𝑠) + 𝑑0                                                                              (23b)
+       −𝑀𝑔𝑖,𝑗(̂𝑘𝑠) ≤𝑠𝑖,𝑗(̂𝑘𝑠) −𝑠𝑗,max ≤𝑀(1 −𝑔𝑖,𝑗(̂𝑘𝑠))                                                                      (23c)
+       𝑔𝑖,𝑗(̂𝑘𝑠−1) −𝑔𝑖,𝑗(̂𝑘𝑠) −𝑟𝑗(̂𝑘𝑠) ≤0                                                                                (23d)
+     𝐴[𝑝1(̂𝑘𝑠)   𝑝2(̂𝑘𝑠) ⋯   𝑝𝐿(̂𝑘𝑠)]𝑇= [𝑟1(̂𝑘𝑠)    𝑟2(̂𝑘𝑠) ⋯   𝑟𝐽(̂𝑘𝑠)]𝑇                                                   (23e)
+  ∑𝐿
+             𝑝𝑙(̂𝑘𝑠) = 1                                                                                                            (23f)
+         𝑙=1
+         𝑔𝑖,𝑗(̂𝑘𝑠), 𝑝𝑙(̂𝑘𝑠), 𝑟𝑗(̂𝑘𝑠) ∈{0, 1}, 𝑣𝑖,𝑗(̂𝑘𝑠) ∈[𝑣min, 𝑣max]                                                                 (23g)
+        𝑠𝑖,𝑗(𝑘𝑠) = 𝑠𝑗𝑖,𝑘𝑠, 𝑣𝑖,𝑗(𝑘𝑠) = 𝑣𝑗𝑖,𝑘𝑠.                                                                                   (23h)
+   In A2, signal phase 𝑝and vehicle position 𝑠are the state variables, while 𝑝and vehicle speed 𝑣are the control variables. 𝑠𝑗𝑖,𝑘𝑠and
+𝑣𝑗𝑖,𝑘𝑠are the initial position and speed of vehicle 𝑖at lane 𝑗at time point 𝑘𝑠(i.e., obtained by solving A2 at time 𝑘𝑠−1). Compared
+with problem 𝐀𝟏, the size and complexity of problem 𝐀𝟐are largely reduced due to its much reduced time dimension (only 𝑇𝑠time
+steps). The output of 𝐀𝟐is the signal phase plan and the position of every vehicle at the slower-scale (i.e., larger) time interval. The
+signal phase plan can be used to control the signal, while the position of each vehicle is used as guidance to design more detailed
+trajectories for individual vehicles in the faster scale problem; see below.
+
+
+4.3.2. The faster-scale problem for vehicle control
+   The faster-scale problem is constructed for time 𝑘𝑓= 𝑘𝑠∗𝛥𝑇𝑠𝛥𝑇𝑓= 𝑛∗𝑘𝑠. Let 𝐬𝑖,𝑗,𝑘𝑝be the 𝑘𝑝(𝑘𝑝= 1, 2, … , ℎ) reference position
+point (in the slower-time scale) for vehicle 𝑖at a specific lane 𝑗, which is given by solving the slower-scale problem as discussed
+above. And let 𝐭𝑖,𝑗,𝑘𝑝be the corresponding time points. The faster problem is to determine the trajectory for each vehicle to follow
+the position guidance from the slower-scale problem and satisfy the traffic rules. Since we only consider longitudinal vehicle control,
+a specific vehicle can interact with the front and/or following vehicles in the same lane. Therefore, we formulate the faster-scale
+problem for all vehicles on each lane separately. For lane 𝑗, the faster-scale problem is formulated as a nonlinear program (denoted
+
+                                                                11
+
+=== PAGE 12 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+as A3):
+    ∑𝑛𝑗 𝑛ℎ+𝑘𝑓−1∑
+       min              𝑓𝑖,𝑗(̂𝑘𝑓)𝛥𝑇𝑓                                                                                        (24)
+            𝑎𝑖,𝑗(̂𝑘𝑓) 𝑖=1  ̂𝑘𝑓=𝑘𝑓
+
+subject to, for ̂𝑘𝑓∈[𝑘𝑓, 𝑘𝑓+ 𝑛ℎ],
+
+         𝑣𝑖,𝑗(̂𝑘𝑓) −𝑣𝑖,𝑗(̂𝑘𝑓−1) = 𝑎𝑖,𝑗(̂𝑘𝑓−1)𝛥𝑇𝑓                                                                             (25a)
+         𝑠𝑖,𝑗(̂𝑘𝑓) −𝑠𝑖,𝑗(̂𝑘𝑓−1) = 𝑣𝑖,𝑗(̂𝑘𝑓−1)𝛥𝑇𝑓                                                                           (25b)
+         𝑠𝑖,𝑗(̂𝑘𝑓) −𝑠𝑖−1,𝑗(̂𝑘𝑓) ≥𝜏ℎ𝑣𝑖,𝑗(̂𝑘𝑓) + 𝑑0                                                                                 (25c)
+
+          𝑠𝑖,𝑗(𝐭𝑖,𝑗,𝑘𝑝) −𝐬𝑖,𝑗,𝑘𝑝= 0, 𝑘𝑝= 1, 2, … , ℎ                                                                            (25d)
+         𝑎𝑖,𝑗(̂𝑘𝑓) ∈[𝑎min, 𝑎max],   𝑣𝑖,𝑗(̂𝑘𝑓) ∈[𝑣min, 𝑣max]                                                                      (25e)
+        𝑠𝑖,𝑗(𝑘𝑓) = 𝑠𝑖,𝑘𝑓,   𝑣𝑖,𝑗(𝑘𝑓) = 𝑣𝑖,𝑘𝑓.                                                                                         (25f)
+
+In A3, vehicle position and speed, 𝑠, 𝑣are the state variables, while vehicle acceleration 𝑎is the control variable. The constraints
+(25a)–(25c) show that vehicles should follow the accurate vehicle dynamics and car-following safety constraints as in A1. Constraint
+Eq. (25d) indicates that the vehicle positions generated by A3 should be the same as the guidance trajectory points generated by
+the slower-scale problem A2 at the critical time points. This is the exact mathematical expression of keeping the consistency of the
+states between the two scales. The objective function of A3 is to minimize the fuel consumption of all vehicles. The traffic efficiency
+(or mobility) objective is already guaranteed by (25d), i.e., the vehicle needs to be at a certain position at a certain time (predicted
+by the slower-scale problem).
+   Note that A3 is a non-linear programming (NLP) problem with linear constraints and should obtain an optimal solution as long
+as its feasible set is not empty. The feasibility of A3 is mostly guaranteed. The vehicle positions generated by A2 are feasible since
+the optimal control variables 𝑣𝑖,𝑗(𝑘𝑠) are feasible and the positions are calculated by Eq. (23a). For A3, we can construct a feasible
+solution using constant acceleration 𝑎𝑖,𝑗between two consecutive slower points, i.e., 𝑎𝑖,𝑗(𝑘𝑓) = (𝑣𝑖,𝑗(𝑘𝑠+ 1) −𝑣𝑖,𝑗(𝑘𝑠))∕𝛥𝑇𝑠for all
+𝑘𝑓∈[𝑘𝑠, 𝑘𝑠+ 1]. However, there might be extreme situations such as vehicle accidents which make 𝐬𝑖,𝑗,ℎnot reachable (i.e., (25d)
+does not hold exactly). In this case, A3 will be infeasible. If this occurs, the stability proof of the MPC scheme cannot be established;
+see the subsection below.
+  We conclude this subsection by showing the dimensions of problems A1, A2, and A3. Here dimension means the number of
+binary variables, as this is the most critical to determining the computational burden to solve the three problems. The original
+problem A1 is a mixed 0–1 integer nonlinear programming problem. For A1 at a specific slower time step, let 𝑛veh be the number of
+vehicles within the communication range of the studied intersection, 𝑛𝑠var be the number of binary variables in A1, and recall that
+𝑇𝑠is the number of prediction steps, 𝛥𝑇𝑠is the slower-scale step duration, and 𝛥𝑇𝑓is the faster-scale step duration, the dimension of
+A1 is roughly 𝑛veh𝑛𝑠var𝑇𝑠𝛥𝑇𝑠𝛥𝑇𝑓. It requires exponential time to solve mixed integer programming problems in the worst case. Solving
+A1 could be quite time-consuming. After applying the MPC scheme, A2 becomes a mixed 0–1 integer linear programming problem
+with a dimension of 𝑛veh𝑛𝑓var𝑇𝑠where 𝑛𝑓var is the number of binary variables in A2, and A3 is an NLP (with no binary variables)
+which can be solved in polynomial time. Compared with A1, the overall time complexity of A2 and A3 decreases dramatically.
+In this paper, as will be discussed in the numerical section, we set 𝑇𝑠= 6, 𝛥𝑇𝑠= 5𝑠, and 𝛥𝑇𝑓= 0.2𝑠, and 𝑛𝑠var = 4 and 𝑛𝑓var = 3,
+unless noted otherwise. The dimensions of A1 and A2 are 600𝑛veh and 18𝑛veh, respectively. Considering the worst-case exponential
+time complexity of the mixed integer programming, the running time of A2 can be largely reduced due to the dramatically reduced
+number of binary variables when compared with A1.
+
+4.4. Stability analysis of the MPC scheme
+
+  We analyze and prove the stability of the MPC scheme in this section. We first introduce additional notation used in the analysis.
+Let a real-valued scalar function 𝜑∶R+ →R+belongs to class (𝜑∈) if it is continuous, strictly increasing and 𝜑(0) = 0. Let 𝑥(𝑘𝑠)
+be the state of A2. Note that for signal control, the state variable is also the control variable, and thus does not have stability issues.
+In this section, 𝑥(𝑘𝑠) consists only of the vehicle states, i.e., 𝑔𝑖,𝑗(𝑘𝑠) (which is also the mapping of 𝑠𝑖,𝑗(𝑘𝑠) by Eq. (12)). Let X denote
+the state space. Let X𝑓(𝑇𝑠) ∈X be the set of feasible states for problem 𝐀𝟐. Let X𝑇𝑠∈X denote the desired target set that contains the
+origin. Let be a neighborhood of the origin ∈X𝑓. Let ̃𝑥(𝑘𝑠, 𝑡𝑠) denote the state vector of the newly arrived vehicles during the
+time step [𝑘𝑠, 𝑘𝑠+𝑡𝑠], and let ̃𝑛(𝑘𝑠, 𝑡𝑠) denote the total number of ̃𝑥(𝑘𝑠, 𝑡𝑠). Assume 𝑝∗(𝑘𝑠) = [𝑝∗(𝑘𝑠|𝑘𝑠), 𝑝∗(𝑘𝑠+1|𝑘𝑠) … 𝑝∗(𝑘𝑠+𝑇𝑠−1|𝑘𝑠)]
+and 𝑣∗(𝑘𝑠) = [𝑣∗(𝑘𝑠|𝑘𝑠), 𝑣∗(𝑘𝑠+ 1|𝑘𝑠) … 𝑣∗(𝑘𝑠+ 𝑇𝑠−1|𝑘𝑠)] be the optimal control sequences for the signal and all vehicles at time step
+𝑘𝑠, let 𝑠∗(𝑘𝑠) = [𝑠∗(𝑘𝑠|𝑘𝑠), 𝑠∗(𝑘𝑠+ 1|𝑘𝑠) … 𝑠∗(𝑘𝑠+ 𝑇𝑠−1|𝑘𝑠)] be the positions generated by the optimal control variables of A2, and let
+𝑔∗(𝑘𝑠) = [𝑔∗(𝑘𝑠|𝑘𝑠), 𝑔∗(𝑘𝑠+1|𝑘𝑠) … 𝑔∗(𝑘𝑠+𝑇𝑠−1|𝑘𝑠)] be the corresponding vehicle position indicators. Note that all the above optimal
+control and state variables are for A2 at time 𝑘𝑠. Denote 𝑝MPC(𝑘𝑠) = 𝑝∗(𝑘𝑠|𝑘𝑠) and 𝑣MPC(𝑘𝑠) = 𝑣∗(𝑘𝑠|𝑘𝑠). Let 𝐽(𝑥(𝑘𝑠), 𝑝(𝑘𝑠), 𝑣(𝑘𝑠)) be
+the objective function of A2 and also define 𝑙(𝑥(̂𝑘𝑠|𝑘𝑠), 𝑝(̂𝑘𝑠|𝑘𝑠), 𝑣(̂𝑘𝑠|𝑘𝑠)):
+          ∑𝐽 ∑𝑛𝑗 𝑇𝑠+𝑘𝑠−1∑
+       𝐽(𝑥(𝑘𝑠), 𝑝(𝑘𝑠), 𝑣(𝑘𝑠)) =                  𝑔𝑖,𝑗(̂𝑘𝑠)𝛥𝑇𝑠,                                                                      (26)
+                               𝑗=1 𝑖=1  ̂𝑘𝑠=𝑘𝑠
+             ∑𝐽 ∑𝑛𝑗
+        𝑙(𝑥(̂𝑘𝑠|𝑘𝑠), 𝑝(̂𝑘𝑠|𝑘𝑠), 𝑣(̂𝑘𝑠|𝑘𝑠)) =         𝑔𝑖,𝑗(̂𝑘𝑠|𝑘𝑠)𝛥𝑇𝑠.                                                                   (27)
+                                        𝑗=1 𝑖=1
+
+                                                                12
+
+=== PAGE 13 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+Here ̂𝑘𝑠indicates the step within the prediction horizon. Note that 𝑙(𝑥(̂𝑘𝑠|𝑘𝑠), 𝑝(̂𝑘𝑠|𝑘𝑠), 𝑣(̂𝑘𝑠|𝑘𝑠)) is bounded and monotonically
+nonincreasing with ̂𝑘𝑠. We have
+                              𝑇𝑠+𝑘𝑠−1∑
+       𝐽(𝑥(𝑘𝑠), 𝑝(𝑘𝑠), 𝑣(𝑘𝑠)) =          𝑙(𝑥(̂𝑘𝑠|𝑘𝑠), 𝑝(̂𝑘𝑠|𝑘𝑠), 𝑣(̂𝑘𝑠|𝑘𝑠)).                                                             (28)
+                                         ̂𝑘𝑠=𝑘𝑠
+
+Denote the MPC value function at time step 𝑘𝑠as the minimum objective value:
+
+      𝑉MPC(𝑥(𝑘𝑠)) =    inf   𝐽(𝑥(𝑘𝑠), 𝑝(𝑘𝑠), 𝑣(𝑘𝑠)) = 𝐽(𝑥(𝑘𝑠), 𝑝∗(𝑘𝑠), 𝑣∗(𝑘𝑠)).                                                   (29)
+                              𝑝(𝑘𝑠),𝑣(𝑘𝑠)
+
+Denote the augmented MPC value function at time step 𝑘𝑠as
+
+       ̃𝑉MPC(𝑥(𝑘𝑠), ̃𝑥(𝑘𝑠, 𝑁)) = 𝑉MPC(𝑥(𝑘𝑠)) + ̃𝑛(𝑘𝑠, 𝑁)𝑇𝑠𝛥𝑇𝑠.                                                                 (30)
+
+which is the sum of the MPC value for vehicles at time step 𝑘𝑠and the objective value of the vehicles that will arrive in the next
+𝑁steps, i.e., during [𝑘𝑠, 𝑘𝑠+ 𝑁], assuming that all newly arrived vehicles do not cross the intersection during the whole prediction
+horizon 𝑇𝑠. 𝑁is assumed to be a large integer compared with 𝑇𝑠. Note the augmented MPC value function (30) takes into account
+the vehicles that will arrive in the future and considers the ‘‘worst’’ case scenario, i.e., one of the newly arrived vehicles will pass
+the intersection by the end of the prediction horizon. It turns out that such an MPC value function is a proper Lyapunov function
+to establish the asymptotic stability of the MPC scheme for the two-scale SVCC problem; see the proof of Theorem 1.
+  We first show a Lemma in order to further prove the stability of the problem A2.
+
+Lemma 1.  For A2 constructed at time 𝑘𝑠, the prediction horizon 𝑇𝑠can be specified such that all vehicles at time step 𝑘𝑠can pass the
+intersection at the end of the prediction horizon, i.e., 𝑔𝑖,𝑗(𝑇𝑠+ 𝑘𝑠−1) = 0.
+
+
+Proof. Consider an optimal sequence of the controls:
+       𝑝∗(𝑘𝑠) = [𝑝∗(𝑘𝑠|𝑘𝑠), 𝑝∗(𝑘𝑠+ 1|𝑘𝑠) … 𝑝∗(𝑘𝑠+ 𝑇𝑠−1|𝑘𝑠)]
+                                                                                                                         (31)
+       𝑣∗(𝑘𝑠) = [𝑣∗(𝑘𝑠|𝑘𝑠), 𝑣∗(𝑘𝑠+ 1|𝑘𝑠), … 𝑣∗(𝑘𝑠+ 𝑇𝑠−1|𝑘𝑠)].
+
+obtained by solving A2. This optimal control sequence should clear all the vehicles ‘‘as soon as possible’’. This can be proved by
+contradiction. Assume there exists a time step ̂𝑘𝑠such that a vehicle (𝑖, 𝑗) can pass the intersection, i.e., 𝑔𝑖,𝑗(̂𝑘𝑠) = 0, with all the
+constraints, satisfied. This actually constitutes a feasible control sequence, denoted as 𝑣(̂𝑘𝑠|𝑘𝑠). Assume that the optimal control
+variable 𝑣∗(̂𝑘𝑠|𝑘𝑠) prohibits the vehicle to cross the intersection, i.e., 𝑔∗𝑖,𝑗(̂𝑘𝑠) = 1 (and all other variables stay the same). We can
+easily see that 𝑣∗(̂𝑘𝑠|𝑘𝑠) leads to a larger objective function (i.e., due to Eq. (22)). That indicates the control sequence 𝑣∗(𝑘𝑠) is
+not optimal, which conflicts with the assumption that 𝑣∗(̂𝑘𝑠|𝑘𝑠) is optimal. Since the number of vehicles around the intersection at
+time 𝑘𝑠is finite, all vehicles can be cleared in a finite time. In fact, the roads around an intersection have physical lengths and we
+consider the vehicles on a range close to the intersection. Such a time should have an upper bound, which is denoted as ̂𝑇. Let
+𝑇𝑠= 2̂𝑇, we have 𝑔𝑖,𝑗(𝑇𝑠−1) = 0. □
+
+   Since the MPC scheme only solves A2 finite times and the study horizon of each A2 can be determined by the above Lemma,
+this implies that the study horizon of A1 can also be implicitly determined by the MPC scheme such that all vehicles can be cleared
+from the intersection by the end of the time period. We then state the following theorem for the stability of the slower-scale MPC
+problem A2.
+
+
+Theorem 1.  Assume A3 is feasible, then:
+
+    (i)  If A2 is feasible at time 𝑘𝑠for state 𝑥(𝑘𝑠), A2 is feasible at time 𝑘𝑠+ 1 for state 𝑥(𝑘𝑠+ 1) after applying the first elements of the
+       optimal control sequences, i.e., 𝑝MPC(𝑥(𝑘𝑠)) and 𝑣MPC(𝑥(𝑘𝑠)) to the system.
+   (ii) The origin of the MPC system is asymptotically stable in the Lyapunov sense.
+
+   Detailed proofs are presented in Appendix. It should be noted that the key to the feasibility proof in (i) above is the consistency
+of the vehicle positions between the two scales (i.e., (25d) as discussed in Section 4.3). This consistency guarantees that the optimal
+control sequence at one time step could be shifted to form a feasible solution for the next time step. Furthermore, this feasibility and
+the augmented Lyapunov function (30) are fundamental to show the stability of the MPC scheme in (ii). The augmented Lyapunov
+function in particular considers the worst-case scenario regarding newly arrived vehicles, which we suspect may provide useful
+insights when we construct the Lyapunov function for tri-scale or multi-scale UTC. We leave this for future research.
+
+
+5. Numerical experiments of the case study
+
+
+   In this section, we first illustrate the settings of the numerical experiment including the simulation platform, the intersection
+geometry and volume scenarios, and the fuel consumption model. Then, we conduct a sensitivity analysis of key MPC parameters
+to test the performance of the scheme. We next show the overall performance (average fuel consumption, delay, and queue length)
+and detailed trajectory analysis of the proposed multi-scale model and a benchmark method.
+
+                                                                13
+
+=== PAGE 14 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+
+
+
+
+                                               Fig. 5. The intersection at Fairview Avenue and Denny Way, Seattle.
+
+
+
+
+
+                                                                Fig. 6. The candidate signal phases.
+
+
+
+5.1. Experiment settings
+
+
+  We set up the simulation model based on a real-world intersection at Fairview Avenue and Denny Way (one of the major
+signalized intersections in downtown Seattle, USA) and use it to test the proposed multi-scale control model. The intersection is
+shown in Fig. 5. We made two modifications in building the simulation model. First, as this paper focuses on SVCC, the pedestrians
+are neglected (we will discuss how to consider pedestrians in Section 7). Second, for the original intersection, the lengths of the
+four legs vary from 50 m to 250 m. To simplify the geometry to better test CAVs, we set the length of each leg the same (300 m is
+used here) and the CAV communication range as 200 m. After the revision, the intersection becomes a typical four-leg intersection
+with four approaches (each with three incoming lanes including a dedicated left-turn lane) and twelve movements. There are eight
+candidate phases for the studied intersection, which is shown in Fig. 6 (see also Roess et al., 2004). As an illustration, NsSs represents
+the ‘‘Northbound & Southbound Straight’’ phase.
+   Inspired by Vellamattathil Baby et al. (2020), we use the same third-degree polynomial function of velocity and acceleration as
+the fuel consumption model, which is fitted based on the experimental data for Ford Focus (Anon, 2021):
+        𝑓𝑖,𝑗(𝑘𝑓) = 0.2736 + 0.05993𝑣𝑖,𝑗(𝑘𝑓) + 0.3547𝑎𝑖,𝑗(𝑘𝑓) −0.005804𝑣2𝑖,𝑗(𝑘𝑓)
+         + 0.01787𝑣𝑖,𝑗(𝑘𝑓)𝑎𝑖,𝑗(𝑘𝑓) + 0.06633𝑎2𝑖,𝑗(𝑘𝑓) + 0.0001888𝑣3𝑖,𝑗(𝑘𝑓)                                                   (32)
+         + 0.001959𝑣2𝑖,𝑗(𝑘𝑓)𝑎𝑖,𝑗(𝑘𝑓) + 0.02447𝑣𝑖,𝑗(𝑘𝑓)𝑎2𝑖,𝑗(𝑘𝑓) −0.04892𝑎3𝑖,𝑗(𝑘𝑓).
+
+  We compare the proposed multi-scale method with the traditional actuated signal control method. Actuated signal control relies
+on loop detectors to obtain information of surrounding vehicles, and extend the green time if there are incoming vehicles under
+the current phase until the green time reaches the maximum green time or an arrival gap is detected. It can adjust the green time
+for each phase based on real-time traffic conditions using simple logic, making it the most popular method in real-world advanced
+traffic signal control. Hereafter in this paper, the actuated signal control and the proposed method are denoted as Actuated and
+Multiscale, respectively. Note that this paper is mainly to propose the multi-scale control framework, its application to SVCC, and
+the MPC scheme. Thus we only compare it with actuated signal control to illustrate that the proposed framework can produce
+reasonable performance. As detailed in Section 6, the current model needs to be extended in future research to consider more
+realistic scenarios.
+   For each leg around the intersection, the real volumes are around 250 veh/h for normal hours and 400 veh/h for peak hours. We
+consider these values as the medium volume scenario and vary the values to create the low and high volume scenarios (which are
+shown in Table 2). In addition, we create asymmetric volume scenarios by increasing the eastbound and northbound volumes and
+reducing the westbound and southbound volumes to test the performance under unbalanced volumes. The simulation period is set
+
+                                                                14
+
+=== PAGE 15 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+
+Table 2
+Volume settings.
+
+                        Symmetric                                                   Asymmetric
+
+                     Low              Medium             High             Low              Medium             High
+
+                      Min     Max      Min     Max      Min      max      Min     Max      Min     Max      Min     Max
+
+ WE straight            100      200      250      400      400      600      250      400      400      600      550      800
+ WE left/right turns      33       67       83       133      133      200      83       133      133      200      183      267
+ SN straight             100      200      250      400      400      600      250      400      400      600      550      800
+ SN left/right turns       33       67       83       133      133      200      83       133      133      200      183      267
+ EW straight            100      200      250      400      400      600      125      200      200      300      275      400
+ EW left/right turns      33       67       83       133      133      200      41       67       67       100      91       133
+ NS straight             100      200      250      400      400      600      125      200      200      300      275      400
+ NS left/right turns       33       67       83       133      133      200      41       67       67       100      91       133
+
+
+
+
+to 30 min. In order to capture dynamic volumes, the volumes increase from minimum to maximum linearly through the simulation
+period.
+  We integrate Python, General Algebraic Modeling System (GAMS), and Simulation of Urban Mobility (SUMO) as the simulation
+platform. SUMO is used to build the simulation environment and visualize the traffic states, GAMS is used to solve the slower-scale
+problem 𝐀𝟐and faster-scale problem 𝐀𝟑, and Python is used to bridge the SUMO and GAMS. The Solving Constraint Integer Programs
+(SCIP) is used to solve the slower-scale problem in GAMS, and the Interior Point OPTimizer (IPOPT) is used to solve the faster-scale
+problem.
+
+
+5.2. Sensitivity analysis of the MPC
+
+
+    First, it should be noted that the original multi-scale problem A1 for the single intersection SVCC cannot be solved in acceptable
+time (on a computer with Intel(R) Core(TM) i9-9900K CPU and 32 GB RAM) due to a large number of binary variables. This is
+also the reason why we propose the MPC-based scheme in this paper. There are essentially two key parameters that influence the
+control performance of the MPC scheme: the prediction horizon of the slower-scale problem (𝑇𝑠) and the number of slower steps
+used by the faster-scale problem (ℎ). Based on our observation, parameter ℎhas a minor effect on the control performance, as long
+as ℎ>= 2. This is because the positions have been determined by the slower-scale problem at those critical time points, leaving
+less freedom for the faster-scale problem to increase the performance by using a long optimization horizon. The performance gain
+when ℎincreases from 1 to 2 is achieved by the fact that the faster-scale problem can design better trajectories (especially the speed
+profiles) if more than one critical point is given. In this paper, we will use ℎ= 3.
+   For 𝑇𝑠, it is intuitive that the longer the prediction horizon is, the better the control performance may be. However, a longer
+prediction horizon also increases the size of A2 and leads to longer computation time. Thus, a balance is needed between the
+performance and the computation cost when choosing a proper 𝑇𝑠. We next show the control performance of the proposed algorithm
+under different prediction horizons 𝑇𝑠in Fig. 7. This is tested under the symmetric volume setting, and different line types represent
+different volume levels, i.e., low, middle, and high. The performance is evaluated by the average fuel consumption, average waiting
+time, average queue length under the symmetric volumes, and the run time of the overall algorithm. We collect the fuel consumption
+calculated by the SUMO internal fuel consumption model (the external model shows similar results thus we only present the fuel
+calculated by the SUMO model here for brevity). The waiting time of a vehicle is calculated by the total time when the speed is less
+than 0.1 m∕s during the trip. The queue length of a lane at a specific time instant is calculated as the position of the last vehicle
+with a speed less than 0.1 m∕s. For the run time, we use the run time of 𝑇𝑠= 4 as the base for each volume level, and use the
+relative increment of the run time under each prediction horizon to evaluate the run time performance.
+   As shown in Fig. 7, in general, for all three volume levels, as the prediction horizon 𝑇𝑠increases, the overall control performance
+improves regarding fuel consumption, waiting time, and queue length. However, the run time also increases with 𝑇𝑠. In particular,
+the control performance improves dramatically when 𝑇𝑠increases from 4 to 6, then improves relatively slowly with possible
+fluctuations (e.g., for queue lengths). For each volume level, the run time does not change too much as 𝑇𝑠increases from 4 to
+5, then increases a bit from 5 to 6, and increases nearly linearly after that. Therefore, 𝑇𝑠= 6 can be regarded as an elbow point of
+the algorithm, which can best balance the control performance and the computation time. We further test the asymmetric volume
+settings and show the results in Fig. 8. Similar trends can be observed, with more fluctuations of the performances as 𝑇𝑠increases.
+Based on the numerical results, we set 𝑇𝑠= 6 in the numerical experiments in this paper.
+
+
+5.3. Overall performance analysis
+
+
+   Table 3 shows the performance of the two control methods. We use the same performance measures as shown above, plus
+the average time loss (i.e. delays). The time loss of a vehicle is calculated as the time lost due to traveling at a speed below the
+maximum speed. In addition, apart from the fuel consumption calculated by the SUMO internal fuel model, we also calculate the
+fuel consumption by the external model Eq. (32). We note the external model as Avg. fuel I and the SUMO internal fuel model as
+Avg. fuel II. It turns out that, the two fuel consumption calculation methods, despite the discrepancy in absolute values, produce
+similar values and trends. All changes in the Multiscale methods are calculated compared with the Actuated method.
+
+                                                                15
+
+=== PAGE 16 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+
+
+
+
+                                       Fig. 7. Control performance under different prediction horizons, symmetric volumes.
+
+
+
+
+
+                                      Fig. 8. Control performance under different prediction horizons, asymmetric volumes.
+
+
+Table 3
+Experiment results.
+
+                                                  Symmetric volumes                                Asymmetric volumes
+ Volume type          Metrics
+                                                      Actuated           Multiscale                         Actuated           Multiscale
+                                                    Value           Change                                            Value         Change
+
+                      Avg. fuel I (mg/m)             0.11              0.08           −27.27%          0.11              0.08         −27.27%
+                      Avg. fuel II (mg/m)             0.11              0.09           −18.18%          0.12              0.09         −25.00%
+ low                  Avg. waiting time (s)           12.02             6.15           −48.84%         13.48             6.65         −50.67%
+                      Avg. time loss (s)              23.58            11.85          −49.75%         26.02            12.84        −50.65%
+                      Avg. queue length [m]          6.47              5.24           −19.01%          8.21              5.87         −28.50%
+                      Avg. fuel I (mg/m)             0.11              0.08           −27.27%          0.11              0.08         −27.27%
+                      Avg. fuel II (mg/m)             0.12              0.09           −25.00%          0.13              0.10         −22.71%
+ medium              Avg. waiting time (s)           16.31             7.89           −51.62%         17.44             8.50         −51.26%
+                      Avg. time loss (s)              29.57            15.02          −49.21%         31.54             15.9         −49.59%
+                      Avg. queue length [m]         10.19             6.63           −34.94%         12.30             7.83         −36.34%
+                      Avg. fuel I (mg/m)             0.13              0.09           −35.22%          0.13              0.09         −30.77%
+                      Avg. fuel II (mg/m)             0.18              0.10           −45.31%          0.17              0.10         −40.89%
+ high                 Avg. waiting time (s)           41.31            10.89          −73.64%         33.96            11.06        −67.43%
+                      Avg. time loss (s)              28.18            19.22          −31.80%         50.96            19.62        −61.50%
+                      Avg. queue length [m]          28.19             9.81           −65.20%         26.56            10.43        −60.73%
+
+
+
+
+   For the low volume scenario, compared with the Actuated method, the Multiscale method can improve the performance
+considering the fuel consumption, waiting time, time loss, and queue length. For the medium volume scenario, the level of
+performance improvement of the Multiscale method is similar to that of the low volume scenario, but with a small increment
+for all metrics. For the high-volume scenario, the performance improvement becomes even higher. For example, the fuel-saving
+performance improves by 35.22% and 45.31%, respectively, by the two fuel consumption calculation methods. The same pattern
+can also be observed in the table for waiting time, time loss, and queue length. Another interesting observation is that although we
+
+                                                                16
+
+=== PAGE 17 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+
+
+
+
+                                           Fig. 9. Trajectories of all WE straight vehicles for different control methods.
+
+
+
+
+
+                                    Fig. 10. Trajectories of WE straight vehicles during first 500 s for the Multiscale method.
+
+
+
+use the external fuel consumption model (32) in the multi-scale framework due to its calculation efficiency, the generated control
+strategies perform fairly well when evaluated by either the external fuel consumption model or the internal SUMO fuel consumption
+model.
+   Similar trends can also be found under the asymmetric volume scenarios from Table 3; we omit the detailed discussions for
+brevity. In summary, compared with the Actuated method, the Multiscale method can reduce fuel consumption, waiting time, time
+loss, and queue length under all volume scenarios tested in the table, and the reductions increase as the volume increases.
+
+
+5.4. Vehicle trajectory analysis
+
+
+   In order to better understand the performance of different control methods, we first show the aggregated trajectories of all WE
+straight vehicles under the high symmetric volume in Fig. 9. For each vehicle, the time when it enters the simulation is set as zero.
+We plot every vehicle’s trajectory in the same figure and refer it as the ’’aggregated trajectories’’, which can help clearly show the
+overall performance of all vehicles. The figure shows that the Multiscale method can largely reduce the delay and the maximum
+queue length of WE straight vehicles. In fact, we can observe similar trends for the vehicles of other movements, which are omitted
+here for brevity. Compared with the Actuated method, the Multiscale method can better balance the signal phases and timings for
+different movements, thus reducing the travel times and queue lengths.
+   Another observation is that, although we did not explicitly include any vehicle platoon model in the Multiscale method (in either
+A1 or A2), there are platoon patterns shown in the results. To see this, we plot every single trajectory of the WE straight vehicles
+during the first 500 s under the Multiscale control in Fig. 10. We can see that, from time to time, vehicles did arrive in platoons,
+e.g., around 𝑡= 150, 200, 250, 300, etc. The Multiscale method designs signal timing in such a way that vehicles in the same platoon
+
+                                                                17
+
+=== PAGE 18 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+
+
+
+
+                                                Fig. 11. Trajectories of two vehicles for different control methods.
+
+
+
+
+
+                        Fig. 12. Heatmap of the vehicle speed before stopping of all WE straight vehicles for different control methods.
+
+
+
+often pass the intersection (and wait in the same queue if needed) during the same green time. This implies that the method can
+somehow capture the arrival patterns of the vehicles, and design signal timing to maintain the arrival platoons when vehicles passing
+the intersection.
+  We then show how the Multiscale method reduces the fuel consumption of individual vehicles. Observing that most fuel-
+savings are achieved during the deceleration process before the stop line, we show in Fig. 11 the speed and instantaneous fuel
+rate (calculated by the default SUMO fuel consumption model) of two selected vehicles controlled by the Actuated and Multiscale
+methods respectively. The negative values of the horizontal axis indicate the time before the vehicle completely stops. It can be
+shown from the speed profile that, under the Multiscale method, the vehicle decelerates much earlier than the vehicle under the
+Actuated method (which is the default car-following model in SUMO). During the deceleration period, fuel consumption is nearly
+zero. Under the Actuated method, the vehicle maintains a relatively high speed with fluctuation and decelerates more abruptly
+compared with the vehicle under the Multiscale method, which leads to more fuel consumption. We also note that the so-called
+active acceleration, i.e., vehicles accelerate to pass the intersection right before the red phase to avoid stopping, is not observed.
+Such active acceleration strategy could be very helpful when only vehicles are controlled. However, Multiscale optimizes both
+signals and surrounding vehicles. Vehicles usually do not need to ‘‘actively’’ accelerate to pass through the intersection. If passing
+the intersection is the optimal strategy, the solution generated by the model could let those vehicles pass by adjusting the green
+times. Also, we assume vehicles strictly follow the speed limit (i.e., the bound constraint for speeds), and thus active accelerations
+are normally not observed for the proposed Multiscale control method.
+   There are only two vehicles illustrated in Fig. 11. To have a better understanding of the general behavior, we collect the
+trajectories of all WE straight vehicles with stops before the stop-line and plot the heatmap of the vehicle speeds in Fig. 12. The
+precision of the time (i.e., horizontal axis) is 0.5 s and the precision of the speed is 1 m∕s. The color of a cell in Fig. 12, say the 𝑖th
+time window (column) and the 𝑗th speed (row), represents the ‘‘density’’ of trajectories of that cell, i.e., the number of trajectories
+in the cell divided by the total number of trajectories at the 𝑖th time window (across all speed windows). The sum of cell values of
+
+                                                                18
+
+=== PAGE 19 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+
+
+
+
+                Fig. 13. Heatmap of the instant fuel consumption rate before stopping of all WE straight vehicles for different control methods.
+
+
+
+each time window is thus 1. A high value of a cell (with a certain speed) indicates that, at a specific time window, there are more
+trajectories with the speed at the corresponding speed window.
+   Note that the slope in the heatmap (from top-left to bottom-right) indicates vehicle deceleration. The two slopes in each heatmap
+in Fig. 12 outline the speed distribution (i.e., the non-zero cells) produced by the specific control method. There are several
+observations from Fig. 12. First, we can see that the upper right slopes of the speed distributions produced by the Actuated and
+Multiscale methods are similar, indicating that the most radical deceleration processes generated by the two methods are similar.
+Second, under the Actuated method, the speed distribution is quite concentrated, indicating overall high deceleration rates, which
+is similar to the one in Fig. 11. For Multiscale control, however, the speed distribution is much wider and there are more speeds
+located on the left side (i.e., lower speed) compared with the Actuated method, indicating that there are more cases where vehicles
+decelerate earlier with smaller deceleration rates to help save fuel. To have a more intuitive understanding, we plot a similar heatmap
+for the instantaneous fuel consumption rate in Fig. 13. It is shown that the fuel consumption rate under the Actuated method varies a
+lot before the stop, while the fuel consumption rate under the Multiscale method concentrates on smaller values, which is consistent
+with the findings from Figs. 11 and 12.
+
+
+6. Discussions on future extensions
+
+
+  We only apply the proposed multi-scale control framework in this paper to two-scale SVCC for a single intersection with 100%
+CAV penetration. Future research should extend the current SVCC model to several important directions, including mixed CAV and
+HDV flow, tri-scale/multi-scale control problems, a more general stability analysis method, and methods to address other challenges
+of multi-scale modeling.
+
+
+6.1. Extension to mixed HDV and CAV flow
+
+
+  We consider full CAV penetration in the above modeling and analysis of the SVCC problem. In fact, if all vehicles are CAVs,
+a traffic signal may not be needed regarding intersection management since CAVs can be organized and controlled to pass the
+intersection without a traffic signal (Zhang and Cassandras, 2019; Mirheli et al., 2019). Theoretically, such signal-free intersection
+management can at least achieve the performance of signalized intersections. One of the advantages of considering traffic signals
+is the potential to extend the method to scenarios with limited CAV penetration (i.e., the mixed traffic flow), under which traffic
+signal is normally needed to guarantee safety since we only have very limited control over the behavior of HDVs.
+   There are basically two approaches to extend the proposed multi-scale framework to the mixed traffic flow. First, we may
+temporarily ignore HDVs and only include CAVs in the multi-scale problem. After solving the slower and faster-scale problems, we
+apply a safety check before implementing the vehicle control solution of CAVs based on the states of surrounding HDVs. However,
+since HDVs cannot be fully taken into consideration, the solution obtained this way will not be optimal and the performance may
+be severely degraded. For example, if the penetration rates of different incoming approaches of the intersection differ a lot, with
+only CAVs’ information, the signal phases generated by the multi-scale problem will not well balance the traffic flow from different
+approaches. As the CAV penetration decreases, the solution may be even infeasible.
+   Second, we can leverage the HDVs information to get a better solution, as discussed and applied in Yang et al. (2021). If the
+information of HDVs can be fully collected (through V2X technologies or advanced detectors), the initial conditions of both CAVs
+and HDVs are known. In this case, the multi-scale framework proposed here can directly apply. If the HDVs information can only be
+partially collected, we can estimate the HDVs initial conditions by various methods from simple linear interpolation to deep neural
+
+                                                                19
+
+=== PAGE 20 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+networks (Wan et al., 2020; Mao et al., 2020). Having the initial conditions for both HDVs and CAVs, we have two choices to model
+the HDVs behavior in the multi-scale problem. The first choice is to model the HDVs using analytical driver models like the Gipps
+model (Gipps, 1981) and the Intelligent Driver model (Treiber et al., 2000), and solve the corresponding multi-scale problem. When
+doing so, we need to pay particular attention and properly model (e.g., selecting proper model parameters) the different scenarios
+(e.g., a CAV/HDV follows an HDV/CAV); see the discussions in Section 4.2.2. Although the analytical models cannot capture the
+exact behavior of HDVs, under the MPC framework, this method may generate acceptable results as model errors can be corrected
+by MPC. The key disadvantage of this method is that the analytical models increase the complexity of the multi-scale models, which
+might make it time-consuming to solve. The second choice is to treat HDVs as CAVs, solve the multi-scale problem, and just select
+the CAVs to apply the corresponding vehicle control solutions. This method assumes HDVs are also controllable when solving the
+optimal control problem, which can reduce the complexity of the model but lacks the capabilities to capture the real HDVs behavior.
+   Future research should explore these different ways of modeling mixed traffic flow in the multi-scale framework, balancing the
+need to capture realistic HDV behavior (and interaction with CAVs) and the tractability of the resulting model. One important
+aspect is the stability analysis of the MPC scheme: introducing HDVs and their approximated behavior will bring perturbations or
+errors to the state estimation of the vehicles at, e.g., the signal control scale (i.e., slower scale). Mathematically, this means that the
+consistency of key states (e.g., Eq. (25d)) may not hold exactly. As a result, the stability analysis methods should also be extended
+to allow perturbations when considering the state consistency; see more discussions on this in Section 6.3.
+
+
+6.2. Extension to tri-scale and multi-scale control
+
+
+   Another important extension we should consider is to add more scales (e.g., the corridor scale or even the sub-network scale and
+network scale) since the current model only consists of a single intersection and surrounding vehicles. If the distances between
+consecutive intersections are long enough, the current single-intersection SVCC can be applied to each intersection separately.
+This way, all intersections are operated distributively without any coordination. This is because the impact of upstream flows has
+already been considered in the multi-scale problem through the flow that approaches each intersection. If the distances are short,
+however, the exit flows of upstream intersections under the current slower-scale time step may enter the communication zones of
+the downstream intersections during the prediction horizon. If each intersection operates independently, those flow ‘‘overlaps’’ will
+not be considered, leading to degraded control performance. In this case, signal coordination along the corridor or on the network
+needs to be considered.
+   There are two approaches to achieve corridor coordination. The first method (the explicit one) is to set offsets for the signal
+of each intersection which can form ‘‘green waves’’ to benefit the corridor traffic flow. However, this method requires a common
+cycle length and relatively fixed phase timings, which is not the case here. We may still adopt this explicit offset idea: instead of
+setting fixed cycle lengths, phase timings, and offsets, we can first calculate the offsets based on historical data, and include the
+fixed offsets in the objective/constraints in every single intersection’s SVCC problem by considering the signal phases/timings of the
+upstream intersection. The key drawback of this method is that the offsets cannot be adjusted based on real-time traffic conditions.
+Besides, it might increase the complexity of the model. The second method (the implicit one) is to share information of every single
+intersection’s SVCC problem, making it a distributed control scheme. For a specific intersection, the solution of the slower-scale
+signal control problem gives the critical points for all vehicles at the faster level to keep the consistency, which can be used by the
+downstream intersection. In this way, a single intersection is able to know the information of incoming traffic flows, before they
+arrive at the communication range. Coordination is expected to form implicitly this way. Similar ideas have been shown to work in
+the literature (e.g., Al Islam and Hajbabaie, 2017; Al Islam et al., 2020).
+   Future research should explore different methods to consider coordination (explicitly or implicitly) and extend the proposed
+multi-scale framework to add the corridor and sub-network scales. Ultimately, one also needs to integrate the network control
+scale by integrating, e.g., perimeter control among different regions (Guo and Ban, 2020; Keyvan-Ekbatani et al., 2015; Ramezani
+et al., 2015). This requires proper modeling of the behaviors/interactions of traffic flow between regions and methods to integrate
+the macroscopic behavior of traffic flow (e.g., MFD) and microscopic behavior of traffic flow (e.g., car following) (Sirmatel et al.,
+2021). Extending the framework to tri-scale/multi-scale problems also requires further extensions to the stability analysis method;
+see below.
+
+
+6.3. Extension of the stability analysis method
+
+
+   In this paper, we proved the stability of the MPC scheme under the two-scale SVCC scenario with a single intersection and full
+CAV penetration. When it comes to mixed traffic flow and tri-scale/multi-scale control, the current stability proof may not directly
+apply due to the uncontrollable behavior of HDVs and the increased complexity of controlling multiple intersections. To this end,
+there are several approaches that may be used to extend the current stability analysis method. For the mixed traffic flow case, the key
+challenge is that the state consistency between slower- and faster-scale (e.g., (25d)) may not hold exactly because the HDVs cannot
+be controlled and thus their positions at the faster scale may not be accurately predicted. One way to address such an issue is to treat
+the effects of HDVs as perturbations or uncertainties, making it a stochastic MPC scheme (Mesbah, 2016). The stability analysis can
+thus benefit from the analysis methods that appear in the stochastic MPC literature (e.g., Lorenzen et al., 2016; Couchman et al.,
+2006; Paulson et al., 2015). For the case of tri-scale/multi-scale control, we suspect that the state-consistency-based stability analysis
+method presented earlier may be applied to a scale and its immediate faster scale (e.g., network scale and sub-network scale, as
+shown in Fig. 1). Ensuring the stability of every two neighboring scales may help establish (or show empirically) that the overall
+
+                                                                20
+
+=== PAGE 21 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+multi-scale control scheme is stable. Nevertheless, there are two key challenges that need to be investigated: 1) finding proper key
+states to keep the consistency between a scale and its immediate faster scale, and 2) properly designing a Lyapunov function for the
+stability analysis; see the discussions after the proof of Theorem 1 in Section 4.4. These challenges should be formally investigated
+in future research.
+
+
+6.4.  Modeling and approximation of complex traffic dynamics and interactions
+
+
+   There are also several challenges that are related to the general multi-scale modeling framework A0, which we will briefly
+discuss in this and the next subsections. Many of the intra- and inter-scale traffic dynamics/interactions, as shown in Fig. 2, have
+been well-studied and understood in the literature (e.g., FD/MFD, car-following, platooning, etc.). In most cases, the resulting models
+can be explicitly described (e.g., for the SVCC problem in the current paper), which however can be complex and highly nonlinear
+(e.g., some of the vehicle dynamics and car-following models Li et al., 2017; Kesting et al., 2010). There are also intra- and inter-
+scale dynamics/interactions that we do not understand very well, e.g., traffic interactions among the neighboring regions under
+MFD (Guo and Ban, 2020; Ni and Cassidy, 2019), or the interactions among HDVs and CAVs in complex urban environments.
+Nevertheless, it can be expected that some of these dynamics/interactions can be complex or may not even be described by explicit
+functional forms. It is thus imperative to derive schemes to model and, if needed, properly approximate the complex intra-/inter-scale
+dynamics/interactions for developing a tractable multi-scale framework for UTC.
+    First, for newly emerged intra-/inter-dynamics/interactions, it is also crucial to collect data, develop modeling methods, and
+understand these dynamics. For this, AI/ML methods hold great potential. In particular, the paradigm of ‘‘physics-guided AI’’ (Wang
+and Yu, 2021), i.e., integrating physical principles (models) into AI/ML models, may be used to reveal the underlying structure
+and understand the intrinsic dynamics/interactions in the multi-scale UTC problem. Some investigations on this have started in
+transportation (Yuan et al., 2020, 2021; Mo et al., 2021), and in particular in the DTA field for approximating the complex dynamic
+network loading process of DTA (Wang et al., 2018; Bahuleyan and Vanajakshi, 2017). We believe that integrating AI/ML methods
+to study and understand complex intra-/inter-dynamics of the multi-scale control framework, guided by solid mathematical/physical
+principles, is an interesting and fruitful research direction for modeling and analyzing the multi-scale framework A0.
+   Second, a complex function may be approximated via defining a function estimator. Denote 𝑓(𝑥) a general function, then 𝐹(𝑥) is
+its estimator with constant 𝜇at ̄𝑥(𝑥is in the neighborhood of ̄𝑥) if 𝑓(̄𝑥) = 𝐹(̄𝑥), and the following holds (see Chapter 1 in Dontchev
+and Rochafellar, 2014):
+
+       |𝐹(𝑥) −𝑓(𝑥)| ≤𝜇|𝑥−̄𝑥| + 𝑜|𝑥−̄𝑥|.                                                                                  (33)
+
+   Here 𝑜|𝑥−̄𝑥| indicates higher order of |𝑥−̄𝑥|. For a differential function 𝑓(𝑦), 𝐹(𝑦) can be its first-order Tylor series approxima-
+tion. An estimator function can also be constructed for non-smooth functions, e.g., those that may come from the objective function,
+intra-/inter-scale dynamics, or other constraints of model A0. Such estimator function can play a central role in approximating,
+analyzing, and solving the multi-scale framework A0. This is because, with a properly constructed estimator function, the solution
+of the optimization problem (a variational inequality in a more general form) with its original objective function or constraints
+replaced by the estimator functions (i.e., the approximated optimization problem) is ‘‘close’’ to the original solution (Robinson,
+1980). Therefore, the estimator function as shown in (33) can provide a useful guide when developing approximating schemes of
+the multi-scale model in A0. Future research should conduct systematic investigations on developing AI-based frameworks to learn
+new dynamics and proper estimator functions for complex objectives/constraints of the multi-scale modeling framework.
+
+
+6.5.  Multi-scale control theories and models
+
+
+   Last but not least, as aforementioned, general theories, models, and methods to deal with a general multi-scale (both temporally
+and spatially) problem are still lacking currently, despite some recent advances (Ouyang et al., 2019; Zafar et al., 2019; Qiao et al.,
+2019; Xu et al., 2017; Dada and Mendes, 2011; Lee and Othmer, 2010). It is still very challenging to directly analyze and solve
+A0. For example, as discussed in Section 2.1, the singular perturbation methods cannot be applicable to multi-scale UTC due to the
+highly integrated dynamics across scales. Often, one has to resort to certain decomposition schemes to reformulate A0 to multiple
+single-scale problems (one or multiple sub-problems for each scale), as we have done in this paper for SVCC (A1). Thus, there is a
+critical need now to develop more advanced multi-scale models, including analysis theories (e.g., stability analysis) and computation
+methods, to analyze and solve A0 (or A1) directly.
+  On the other hand, pure learning-based methods, such as AI/ML methods, may hold great potential. For example, the DMD
+methods (Tu, 2013; Proctor et al., 2016) may be applied to simplify and approximate a multi-scale UTC into fewer scales and simpler
+(and approximated) dynamics. Together with the estimator functions and physics-guided AI/ML methods to model/approximate
+traffic dynamics/interactions as discussed above, the learning-based methods may lead to a multi-scale UTC control framework
+that can best balance the realm of the problem (i.e., dynamics/interactions learned from real data) and the ease of model analysis
+and computation (with fewer scales and simplified dynamics/interactions). While a former exploration of AI/ML-based multi-scale
+theories/methods is out of the scope of this paper, it is an interesting and emerging topic that is worth investigating in future
+research.
+
+                                                                21
+
+=== PAGE 22 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+7. Conclusion
+
+   In this paper, we developed a general multi-scale control framework for UTC problems and discussed its key features and
+challenges. We applied the framework to the two-scale SVCC problem as a case study. In order to analyze and efficiently solve
+the SVCC formulation, we proposed an MPC scheme to decompose and approximate the two-scale problem into two sub-problems,
+including a faster-scale vehicle control problem and a slower-scale signal control problem. We also proposed the concept of state
+consistency between the two scales, and based on which, to analyze the stability of the corresponding MPC scheme. We then
+presented some numerical experiments to show the results of the SVCC case study, including the performance of the MPC scheme
+and comparisons with the traditional actuated signal control method. We finally discussed thoughts on how to extend the SVCC
+and the stability analysis method to mixed HDV and CAV traffic flow and tri-scale/ multi-scale UTC problems, and how to address
+several challenges of the general multi-scale modeling problem.
+   The work in this paper is only the first step towards developing the comprehensive theory and analysis and solution methods for a
+general multi-scale control framework for UTC. We certainly hope it can motivate more research in this challenging and interesting
+field. For future research, we will first work on the extensions (mixed flow, multi-scale, stability analysis, and challenges to the
+general multi-scale framework) as detailed in Section 6. Second, we will improve the current model by incorporating more practical
+considerations, e.g., to consider the pedestrians/bicyclists into the current framework, and to consider different vehicle types such
+as electrical vehicles, hybrid vehicles, heavy-duty vehicles, etc. For the pedestrians/bicyclists, we can add exclusive pedestrian time
+using a rule-based strategy, or integrate the pedestrian priority into the current model by designing proper objective functions and
+constraints such as minimum pedestrian time. For different vehicle types, there are existing studies on the energy consumption
+models of electrical vehicles (Wang et al., 2015; Fiori et al., 2016), hybrid vehicles (Fiori et al., 2018; Pitanuwat et al., 2019,
+2020), and heavy-duty vehicles (Wang and Rakha, 2017). We can directly integrate the existing energy consumption models into
+the multi-scale framework if the models are analytically suitable to be integrated into a nonlinear programming problem, or can be
+approximated using simplified functions (e.g., the estimator functions in Section 6.4) and integrated into the framework. Third, we
+will also explore AI/ML methods to learn/approximate traffic dynamics/interactions and the idea of estimator function. This helps
+balance the realm of modeling CAV/HDV behaviors/interactions (e.g., Yang et al., 2021) and the rigor of the control framework.
+Collectively, we hope to develop a multi-scale control framework that can capture proper realistic behaviors which are also tractable
+for model analysis and computation. Fourth, the proposed model has been tested in simulation in this paper. Applying the proposed
+framework to real-world SVCC problems and subsequently multi-scale urban control problems is an important and interesting next
+step, which the authors plan to pursue in future research.
+
+CRediT authorship contribution statement
+
+   Qiangqiang Guo: Study conception and design, Data collection, Modeling development, Model implementation, Analysis and
+interpretation of results, Draft manuscript preparation. Xuegang (Jeff) Ban: Study conception and design, Modeling development,
+Analysis and interpretation of results, Draft manuscript preparation.
+
+Acknowledgments
+
+   The authors thank the Associate Editor and the two anonymous reviewers for helpful and constructive comments that helped
+significantly improve the original manuscript. This research is partially supported by the National Science Foundation (NSF)
+grant CMMI-1825053 and a grant from the Connected Cities with Smart Transportation (C2Smart) Tier 1 UTC funded by the US
+Department of Transportation (USDOT). Any opinions, findings, and conclusions or recommendations expressed in this paper are
+those of the authors and do not necessarily reflect the views of NSF, USDOT, or C2Smart. All authors reviewed the results and
+approved the final version of the manuscript.
+
+Appendix. Proof of Theorem 1
+
+
+
+Proof.
+
+    (i) Since A3 is feasible based on the assumption, A3 obtains an optimal solution as it is a linear program. The state consistency
+       constraint (25d) can be satisfied after solving A3 and 𝑠∗(𝑘𝑠+ 1|𝑘𝑠) can be reached after applying the solutions of A3 for the
+      time period [𝑘𝑠, 𝑘𝑠+ 1]. This enables us to construct a shifted sequence of controls based on the optimal control sequence at
+      time step 𝑘𝑠(i.e., Eq. (31)) as the feasible solution for next time step 𝑘𝑠+ 1):
+           𝑝(𝑘𝑠+ 1) = [𝑝∗(𝑘𝑠+ 1|𝑘𝑠), 𝑝∗(𝑘𝑠+ 2|𝑘𝑠), … , 𝑝∗(𝑘𝑠+ ̂𝑇|𝑘𝑠), 𝑝(𝑘𝑠+ ̂𝑇+ 1), … , 𝑝(𝑘𝑠+ 𝑇𝑠)]
+                                                                                                                         (34)
+           𝑣(𝑘𝑠+ 1) = [𝑣∗(𝑘𝑠+ 1|𝑘𝑠), 𝑣∗(𝑘𝑠+ 2|𝑘𝑠), … , 𝑣∗(𝑘𝑠+ ̂𝑇|𝑘𝑠), 𝑣(𝑘𝑠+ ̂𝑇+ 1), … , 𝑣(𝑘𝑠+ 𝑇𝑠)].
+     where ̂𝑇is the same as the one in Lemma 1. To prove the feasibility, noticing that 𝑠∗(𝑘𝑠+ 1|𝑘𝑠) is the initial condition for
+      the problem at step 𝑘𝑠+ 1, if we firstly apply the 1 to ̂𝑇optimal control sequence of the problem at step 𝑘𝑠, all vehicles at
+      time 𝑘𝑠should have passed the intersection at ̂𝑇. If there are vehicles that have not passed the intersection at time ̂𝑇, those
+       vehicles must be the newly arrived vehicles during step [𝑘𝑠, 𝑘𝑠+ 1]. The number of newly arrived vehicles ̃𝑛(𝑘𝑠+ 1) is finite
+     and usually small. Same to the arguments in Lemma 1, those newly arrived vehicles can be cleared using another ̂𝑇time
+       steps. Therefore, we have 𝑥(𝑘𝑠+ 𝑇𝑠|𝑘𝑠+ 1) ∈{0} = X𝑇𝑠, i.e., all vehicles at time step 𝑘𝑠+ 1 (both existing and newly arrived)
+      can pass the intersection at the end of the prediction horizon. This implies that problem A2 is feasible for state 𝑥(𝑘𝑠+ 1).
+
+                                                                22
+
+=== PAGE 23 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+   (ii) Eq. (27) shows that for A2 constructed at 𝑘𝑠, 𝑙(𝑥(𝑘𝑠|𝑘𝑠), 𝑝(𝑘𝑠|𝑘𝑠), 𝑣(𝑘𝑠|𝑘𝑠)) ≥𝛥𝑇𝑠. Otherwise, if 𝑙(𝑥(𝑘𝑠|𝑘𝑠), 𝑝(𝑘𝑠|𝑘𝑠), 𝑣(𝑘𝑠|𝑘𝑠)) = 0,
+        all vehicles have passed the intersection at the current step 𝑘𝑠and there is no need for the signal and vehicle control.
+      Considering that 𝑥(𝑘𝑠) is bounded, we can find a function 𝛼1 ∈such that 𝑙(𝑥(𝑘𝑠|𝑘𝑠), 𝑝(𝑘𝑠|𝑘𝑠), 𝑣(𝑘𝑠|𝑘𝑠)) ≥𝛼1(‖𝑥(𝑘𝑠)‖) for
+        all 𝑥∈X𝑓(𝑇𝑠). For example, 𝛼1 could be a linear function of the 𝐿1 norm of 𝑥(𝑘𝑠) with a slop less than 𝛥𝑇𝑠. Thus, we have
+
+              ̃𝑉MPC(𝑥(𝑘𝑠), ̃𝑥(𝑘𝑠, 𝑁)) ≥𝑉MPC(𝑥(𝑘𝑠)) ≥𝑙(𝑥(𝑘𝑠), 𝑝MPC(𝑥(𝑘𝑠)), 𝑣MPC(𝑥(𝑘𝑠))) ≥𝛼1(‖𝑥(𝑘𝑠)‖).                             (35)
+      For a neighborhood region of the origin ∈X𝑓(𝑇𝑠), since 𝑙(𝑥(̂𝑘𝑠|𝑘𝑠), 𝑝(̂𝑘𝑠|𝑘𝑠), 𝑣(̂𝑘𝑠|𝑘𝑠)) is bounded and nonincreasing as ̂𝑘𝑠
+       increases from 𝑘𝑠to 𝑇𝑠+ 𝑘𝑠−1, we can find a function ̃𝛼2 ∈such that 𝑙(𝑥∗(̂𝑘𝑠|𝑘𝑠), 𝑝∗(̂𝑘𝑠|𝑘𝑠), 𝑣∗(̂𝑘𝑠|𝑘𝑠)) ≤̃𝛼2(‖𝑥∗(𝑘𝑠|𝑘𝑠)‖)
+       for any optimal 𝑝∗(𝑘𝑠), 𝑣∗(𝑘𝑠), initial state 𝑥∗(𝑘𝑠|𝑘𝑠) ∈, and ̂𝑘𝑠= 𝑘𝑠, 𝑘𝑠+ 1, … , 𝑇𝑠+ ̂𝑘𝑠−1. For example, let ̂𝐿be the upper
+     bound of 𝑙which represents the production of the total physical vehicle capacity of the roads around the intersection and the
+      slower time interval, 𝛼2 could be a linear function of the 𝐿1 norm of 𝑥(0|𝑘𝑠)with a slop larger than ̂𝐿𝛥𝑇𝑠. In addition, ̃𝛼2(.)
+      can be extended to satisfy ̃𝑛(𝑘𝑠, 𝑁)𝛥𝑇𝑠≤̃𝛼2(‖̃𝑥(𝑘𝑠, 𝑁)‖) by increasing the slope based on the upper bound of the number of
+       arrived vehicles during [𝑘𝑠, 𝑘𝑠+ 𝑁], which should be a finite value. Thus, we have
+              ̃𝑉MPC(𝑥(𝑘𝑠), ̃𝑥(𝑘𝑠, 𝑁)) = 𝑉MPC(𝑥(𝑘𝑠)) + ̃𝑛(𝑘𝑠, 𝑁)𝑇𝑠𝛥𝑇𝑠
+                                      𝑇𝑠+𝑘𝑠−1∑
+                       =          𝑙(𝑥(̂𝑘𝑠|𝑘𝑠), 𝑝(̂𝑘𝑠|𝑘𝑠), 𝑣(̂𝑘𝑠|𝑘𝑠)) + ̃𝑛(𝑘𝑠, 𝑁)𝛥𝑇𝑠                                         (36)
+                                                    ̂𝑘𝑠=𝑘𝑠
+                                  ≤2𝑇𝑠̃𝛼2(‖𝑥(𝑘𝑠), ̃𝑥(𝑘𝑠, 𝑁)‖).
+       Therefore, we have ̃𝑉MPC(𝑥(𝑘𝑠)) ≤𝛼2(‖𝑥(𝑘𝑠)‖) with 𝛼2(.) = 2𝑇𝑠̃𝛼2(.). By optimality, we have
+            ̃𝑉MPC(𝑥(𝑘𝑠+ 1), ̃𝑥(𝑘𝑠+ 1, 𝑁)) −̃𝑉MPC(𝑥(𝑘𝑠), ̃𝑥(𝑘𝑠, 𝑁))
+         = 𝐽(𝑥(𝑘𝑠+ 1), 𝑝∗(𝑘𝑠+ 1), 𝑣∗(𝑘𝑠+ 1)) −𝐽(𝑥(𝑘𝑠), 𝑝∗(𝑘𝑠), 𝑣∗(𝑘𝑠))
+           + (̃𝑛(𝑘𝑠+ 1, 𝑁) −̃𝑛(𝑘𝑠, 𝑁)) 𝑇𝑠𝛥𝑇𝑠                                                                           (37)
+           ≤𝐽(𝑥(𝑘𝑠+ 1), 𝑝(𝑘𝑠+ 1), 𝑣(𝑘𝑠+ 1)) −𝐽(𝑥(𝑘𝑠), 𝑝∗(𝑘𝑠), 𝑣∗(𝑘𝑠))
+           + (̃𝑛(𝑘𝑠+ 1, 𝑁) −̃𝑛(𝑘𝑠, 𝑁)) 𝑇𝑠𝛥𝑇𝑠.
+
+      As discussed earlier (the paragraph after Eq. (30)), 𝑁is a large integer, we have ̃𝑛(𝑘𝑠+ 1, 𝑁) −̃𝑛(𝑘𝑠, 𝑁) →−̃𝑛(𝑘𝑠, 1). Thus, we
+      have
+            ̃𝑉MPC(𝑥(𝑘𝑠+ 1), ̃𝑥(𝑘𝑠+ 1, 𝑁)) −̃𝑉MPC(𝑥(𝑘𝑠), ̃𝑥(𝑘𝑠, 𝑁))
+                                                                                                                         (38)
+           ≤𝐽(𝑥(𝑘𝑠+ 1), 𝑝(𝑘𝑠+ 1), 𝑣(𝑘𝑠+ 1)) −𝐽(𝑥(𝑘𝑠), 𝑝∗(𝑘𝑠), 𝑣∗(𝑘𝑠)) −̃𝑛(𝑘𝑠, 1)𝑇𝑠𝛥𝑇𝑠.
+
+      Notice that the control sequences for 𝑘𝑠+1 is constructed in Eq. (34) by shifting the control sequences at 𝑘𝑠and all the vehicles
+       at step 𝑘𝑠have crossed the intersection, the states and objective values for the vehicles that are already included at 𝑘𝑠do
+      not change along the prediction horizon. Recall that ̃𝑥(𝑘𝑠, 1) denotes the state vector of the newly arrived vehicles during the
+      time step [𝑘𝑠, 𝑘𝑠+ 1]. The control sequences at time step 𝑘𝑠+ 1, i.e., 𝑝(𝑘𝑠+ 1) and 𝑣(𝑘𝑠+ 1), are constructed by Eq. (34), where
+       vehicles at time step 𝑘𝑠should be all cleared at ̂𝑇. We have
+           𝐽(𝑥(𝑘𝑠+ 1), 𝑝(𝑘𝑠+ 1), 𝑣(𝑘𝑠+ 1)) −𝐽(𝑥(𝑘𝑠), 𝑝∗(𝑘𝑠), 𝑣∗(𝑘𝑠))
+                  𝑇𝑠+𝑘𝑠∑                                            𝑇𝑠+𝑘𝑠−1∑
+         =        𝑙(𝑥(̂𝑘𝑠|𝑘𝑠+ 1), 𝑝(̂𝑘𝑠|𝑘𝑠+ 1), 𝑣(̂𝑘𝑠|𝑘𝑠+ 1)) −         𝑙(𝑥(̂𝑘𝑠|𝑘𝑠), 𝑝∗(̂𝑘𝑠|𝑘𝑠), 𝑣∗(̂𝑘𝑠|𝑘𝑠))
+                    ̂𝑘𝑠=𝑘𝑠+1                                                          ̂𝑘𝑠=𝑘𝑠
+                ⎛  ̂𝑇+𝑘𝑠∑                                     𝑇𝑠+𝑘𝑠∑                                        ⎞
+         = ⎜        𝑙(𝑥(̂𝑘𝑠|𝑘𝑠), 𝑝∗(̂𝑘𝑠|𝑘𝑠), 𝑣∗(̂𝑘𝑠|𝑘𝑠)) +        𝑙(̃𝑥(̂𝑘𝑠|𝑘𝑠+ 1), 𝑝(̂𝑘𝑠|𝑘𝑠+ 1), 𝑣(̂𝑘𝑠|𝑘𝑠+ 1)) ⎟
+                                                                                                                         (39)                                ⎜⎝ ̂𝑘𝑠=𝑘𝑠+1                                       ̂𝑘𝑠=𝑘𝑠+1                                                                            ⎟⎠
+                  ⎛                                                 ̂𝑇+𝑘𝑠∑                               ⎞
+           − ⎜𝑙(𝑥(𝑘𝑠|𝑘𝑠), 𝑝MPC(𝑘𝑠|𝑘𝑠), 𝑣MPC(𝑘𝑠|𝑘𝑠)) +         𝑙(𝑥(̂𝑘𝑠|𝑘𝑠), 𝑝∗(̂𝑘𝑠|𝑘𝑠), 𝑣∗(̂𝑘𝑠|𝑘𝑠))⎟
+                                    ⎜⎝                                             ̂𝑘𝑠=𝑘𝑠+1                                                          ⎟⎠
+                                                            𝑇𝑠+𝑘𝑠∑
+         = −𝑙(𝑥(𝑘𝑠|𝑘𝑠), 𝑝MPC(𝑘𝑠|𝑘𝑠), 𝑣MPC(𝑘𝑠|𝑘𝑠)) +        𝑙(̃𝑥(̂𝑘𝑠|𝑘𝑠+ 1), 𝑝(̂𝑘𝑠|𝑘𝑠+ 1), 𝑣(̂𝑘𝑠|𝑘𝑠+ 1)).
+                                                                   ̂𝑘𝑠=𝑘𝑠+1
+
+     where 𝑙(̃𝑥(̂𝑘𝑠|𝑘𝑠+ 1), 𝑝(̂𝑘𝑠|𝑘𝑠+ 1), 𝑣(̂𝑘𝑠|𝑘𝑠+ 1))  is the objective value for the newly arrived vehicles during [𝑘𝑠, 𝑘𝑠+ 1]
+       at time step  ̂𝑘𝑠. Recall that ̃𝑛(𝑘𝑠, 1) denotes the total number of vehicles arrived at that duration, the upper bound of
+        𝑙(̃𝑥(̂𝑘𝑠|𝑘𝑠+ 1), 𝑝(̂𝑘𝑠|𝑘𝑠+ 1), 𝑣(̂𝑘𝑠|𝑘𝑠+ 1)) at any time step ̂𝑘𝑠is ̃𝑛(𝑘𝑠, 1)𝛥𝑇𝑠, i.e., all newly arrived vehicles have not cross the
+       intersection at ̂𝑘𝑠. Thus, we have
+                𝑇𝑠+𝑘𝑠∑
+                        𝑙(̃𝑥(̂𝑘𝑠|𝑘𝑠+ 1), 𝑝(̂𝑘𝑠|𝑘𝑠+ 1), 𝑣(̂𝑘𝑠|𝑘𝑠+ 1)) ≤̃𝑛(𝑘𝑠, 1)𝑇𝑠𝛥𝑇𝑠.                                                  (40)
+                 ̂𝑘𝑠=𝑘𝑠+1
+
+                                                                23
+
+=== PAGE 24 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+     Combine Eqs. (38) (39) (40), we have
+            ̃𝑉MPC(𝑥(𝑘𝑠+ 1), ̃𝑥(𝑘𝑠+ 1, 𝑁)) −̃𝑉MPC(𝑥(𝑘𝑠), ̃𝑥(𝑘𝑠, 𝑁))
+           ≤𝐽(𝑥(𝑘𝑠+ 1), 𝑝(𝑘𝑠+ 1), 𝑣(𝑘𝑠+ 1)) −𝐽(𝑥(𝑘𝑠), 𝑝∗(𝑘𝑠), 𝑣∗(𝑘𝑠)) −̃𝑛(𝑘𝑠, 1)𝑇𝑠𝛥𝑇𝑠
+                                                            𝑇𝑠+𝑘𝑠∑
+         = −𝑙(𝑥(𝑘𝑠|𝑘𝑠), 𝑝MPC(𝑘𝑠|𝑘𝑠), 𝑣MPC(𝑘𝑠|𝑘𝑠)) +        𝑙(̃𝑥(̂𝑘𝑠|𝑘𝑠+ 1), 𝑝(̂𝑘𝑠|𝑘𝑠+ 1), 𝑣(̂𝑘𝑠|𝑘𝑠+ 1))
+                                                                   ̂𝑘𝑠=𝑘𝑠+1                                                               (41)
+                 −̃𝑛(𝑘𝑠, 1)𝑇𝑠𝛥𝑇𝑠
+              ≤−𝑙(𝑥(𝑘𝑠|𝑘𝑠), 𝑝MPC(𝑘𝑠|𝑘𝑠), 𝑣MPC(𝑘𝑠|𝑘𝑠)) + ̃𝑛(𝑘𝑠, 1)𝑇𝑠𝛥𝑇𝑠−̃𝑛(𝑘𝑠, 1)𝑇𝑠𝛥𝑇𝑠
+         = −𝑙(𝑥(𝑘𝑠|𝑘𝑠), 𝑝MPC(𝑘𝑠|𝑘𝑠), 𝑣MPC(𝑘𝑠|𝑘𝑠))
+         < 0.
+
+       Therefore, ̃𝑉MPC is a Lyapunov function for problem 𝐀𝟐. Based on the Lyapunov stability theorem, Theorem 1 holds. □
+
+
+References
+
+
+Adnan, M., Pereira, F.C., Azevedo, C.M.L., Basak, K., Lovric, M., Raveau, S., Zhu, Y., Ferreira, J., Zegras, C., Ben-Akiva, M., 2016. Simmobility: A multi-scale
+    integrated agent-based simulation platform. In: 95th Annual Meeting of the Transportation Research Board Forthcoming in Transportation Research Record.
+Al Islam, S.B., Hajbabaie, A., 2017. Distributed coordinated signal timing optimization in connected transportation networks. Transp. Res. C 80, 272–285.
+Al Islam, S.B., Hajbabaie, A., Aziz, H.A., 2020. A real-time network-level traffic signal control methodology with partial connected vehicle information. Transp.
+    Res. C 121, 102830.
+Anandalingam, G., 1988. A mathematical programming model of decentralized multi-level systems. J. Oper. Res. Soc. 39 (11), 1021–1033.
+Anandalingam, G., Friesz, T., 1992. Hierarchical optimization: An introduction. Ann. Oper. Res. 34, 1–11.
+Anon, 2021. Energy systems D3 2017 ford F150. https://www.anl.gov/es/energy-systems-d3-2017-ford-f150. (Accessed 03 December 2021).
+Bahuleyan, H., Vanajakshi, L.D., 2017. Arterial path-level travel-time estimation using machine-learning techniques. J. Comput. Civ. Eng. 31 (3), 04016070.
+Baskar, L.D., De Schutter, B., Hellendoorn, H., 2007. Hierarchical traffic control and management with intelligent vehicles. In: 2007 IEEE Intelligent Vehicles
+   Symposium. IEEE, pp. 834–839.
+Broucke, M., Varaiya, P., 1997. The automated highway system: A transportation technology for the 21st century. Control Eng. Pract. 5 (11), 1583–1590.
+Castorina, G., Caccamo, M.T., Magazù, S., Restuccia, L., 2018. Multiscale mathematical and physical model for the study of nucleation processes in meteorology.
+     Atti Accad. Peloritana Pericolanti Cl. Sci. Fis. Mat. Natur. 96 (S3), 6.
+Chapman, A., Mesbahi, M., 2016. Multiple time-scales in network-of-networks. In: 2016 American Control Conference. ACC, IEEE, pp. 5563–5568.
+Chen, X., Heidarinejad, M., Liu, J., de la Peña, D.M., Christofides, P.D., 2011. Model predictive control of nonlinear singularly perturbed systems: Application
+    to a large-scale process network. J. Process Control 21 (9), 1296–1305.
+Couchman, P.D., Cannon, M., Kouvaritakis, B., 2006. Stochastic MPC with inequality stability constraints. Automatica 42 (12), 2169–2174.
+Dada, J.O., Mendes, P., 2011. Multi-scale modelling and simulation in systems biology. Integr. Biol. 3 (2), 86–96.
+Dontchev, A.L., Rochafellar, R.T., 2014. Implicit Functions and Solution Mappings. Springer.
+Ellis, M., Heidarinejad, M., Christofides, P.D., 2013. Economic model predictive control of nonlinear singularly perturbed systems. J. Process Control 23 (5),
+    743–754.
+Fenichel, N., 1979. Geometric singular perturbation theory for ordinary differential equations. J. Differential Equations 31 (1), 53–98.
+Fiori, C., Ahn, K., Rakha, H.A., 2016. Power-based electric vehicle energy consumption model: Model development and validation. Appl. Energy 168, 257–268.
+Fiori, C., Ahn, K., Rakha, H.A., 2018. Microscopic series plug-in hybrid electric vehicle energy consumption model: Model development and validation. Transp.
+    Res. D 63, 175–185.
+Ge, H., Song, Y., Wu, C., Ren,  J., Tan, G., 2019. Cooperative deep Q-learning with Q-value transfer for multi-intersection signal control. IEEE Access 7,
+    40797–40809.
+Gipps, P.G., 1981. A behavioural car-following model for computer simulation. Transp. Res. B 15 (2), 105–111.
+Grabowski, W.W., Smolarkiewicz, P.K., 2002. A multiscale anelastic model for meteorological research. Mon. Weather Rev. 130 (4), 939–956.
+Guo, Q., Ban, X.J., 2020. Macroscopic fundamental diagram based perimeter control considering dynamic user equilibrium. Transp. Res. B 136, 87–109.
+Guo, Q., Ban, X., 2023. Network multi-scale urban traffic control with mixed traffic flow. https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4413739. (Accessed
+   20 April 2023).
+Guo, Q., Ban, X.J., Aziz, H.A., 2021. Mixed traffic flow of human driven vehicles and automated vehicles on dynamic transportation networks. Transp. Res. C
+    128, 103159.
+Guo, Q., Li, L., Ban, X.J., 2019a. Urban traffic signal control with connected and automated vehicles: A survey. Transp. Res. C 101, 313–334.
+Guo, Y., Ma, J., Xiong, C., Li, X., Zhou, F., Hao, W., 2019b. Joint optimization of vehicle trajectories and intersection controllers with connected automated
+    vehicles: Combined dynamic programming and shooting heuristic approach. Transp. Res. C 98, 54–72.
+Head, K.L., Mirchandani, P.B., Sheppard, D., 1992. Hierarchical Framework for Real-Time Traffic Control, No. 1360.
+Ishikawa, S., Horio, K., Kubota, R., 2015. Effective hierarchical optimization using integration of solution spaces and its application to multiple vehicle routing
+    problem. In: International Symposium on Intelligent Signal Processing and Communication Systems. ISPACS.
+Kanafani, A., Parsons, R.E., 1989. Program on advanced technology for the highway: Vehicle/highway research and development. In: Conference Record of
+    Papers Presented At the First Vehicle Navigation and Information Systems Conference. VNIS’89, IEEE, pp. 270–272.
+Kesting, A., Treiber, M., Helbing, D., 2010. Enhanced intelligent driver model to access the impact of driving strategies on traffic capacity. Phil. Trans. R. Soc.
+   A 368 (1928), 4585–4605.
+Kevrekidis, I.G., Gear, C.W., Hyman, J.M., Kevrekidid, P.G., Runborg, O., Theodoropoulos, C., et al., 2003. Equation-free, coarse-grained multiscale computation:
+    Enabling mocroscopic simulators to perform system-level analysis. Commun. Math. Sci. 1 (4), 715–762.
+Keyvan-Ekbatani, M., Yildirimoglu, M., Geroliminis, N., Papageorgiou, M., 2015. Multiple concentric gating traffic control in large-scale urban networks. IEEE
+    Trans. Intell. Transp. Syst. 16 (4), 2141–2154.
+Kokotović, P., Khalil, H.K., O’reilly, J., 1999. Singular Perturbation Methods in Control: Analysis and Design. SIAM.
+Kutz, J.N., Brunton, S.L., Brunton, B.W., Proctor, J.L., 2016a. Dynamic Mode Decomposition: Data-Driven Modeling of Complex Systems. SIAM.
+Kutz, J.N., Fu, X., Brunton, S.L., 2016b. Multiresolution dynamic mode decomposition. SIAM J. Appl. Dyn. Syst. 15 (2), 713–735.
+Lee, C.H., Othmer, H.G., 2010. A multi-time-scale analysis of chemical reaction networks: I. deterministic systems. J. Math. Biol. 60 (3), 387–450.
+Leskovec, J., Chakrabarti, D., Kleinberg, J., Faloutsos, C., Ghahramani, Z., 2010. Kronecker graphs: an approach to modeling networks. J. Mach. Learn. Res. 11
+     (2).
+
+                                                                24
+
+=== PAGE 25 ===
+Q. Guo and X. Ban                                                                                                 Transportation Research Part B 175 (2023) 102787
+
+
+Li, S.E., Guo, Q., Xu, S., Duan, J., Li, S., Li, C., Su, K., 2017. Performance enhanced predictive control for adaptive cruise control system considering road
+    elevation information. IEEE Trans. Intell. Veh. 2 (3), 150–160.
+Lorenzen, M., Dabbene, F., Tempo, R., Allgöwer, F., 2016. Constraint-tightening and stability in stochastic model predictive control. IEEE Trans. Automat. Control
+   62 (7), 3165–3177.
+Luo, Z., Pang, J., Ralph, D., 1996. Mathematical Programs with Equilibrium Constraints. Cambridge University Press.
+Mahmassani, H.S., 2001. Dynamic network traffic assignment and simulation methodology for advanced system management applications. Netw. Spat. Econ. 1
+     (3), 267–292.
+Mao, P.-P., Ji, X., Qu, X., Yi, Z., Ran, B., 2020. Deep learning based vehicle position estimation for human drive vehicle at connected freeway. In: 2020 IEEE
+    23rd International Conference on Intelligent Transportation Systems. ITSC, IEEE, pp. 1–6.
+Mesbah, A., 2016. Stochastic model predictive control: An overview and perspectives for future research. IEEE Control Syst. Mag. 36 (6), 30–44.
+Mirchandani, P., Head, L., 2001. A real-time traffic signal control system: architecture, algorithms, and analysis. Transp. Res. C 9 (6), 415–432.
+Mirchandani, P., Wang, F.-Y., 2005. RHODES to intelligent transportation systems. IEEE Intell. Syst. 20 (1), 10–15.
+Mirchandani,  P., Zhou, X., Liu,  J., 2018. Developing a Multi-resolution Traffic Simulation Platform for Integrated Active Traffic Operations Evaluation in
+    Metropolitan Areas. Technical Report.
+Mirheli, A., Tajalli, M., Hajibabai, L., Hajbabaie, A., 2019. A consensus-based distributed trajectory control in a signal-free intersection. Transp. Res. C 100,
+    161–176.
+Mo, Z., Shi, R., Di, X., 2021. A physics-informed deep learning paradigm for car-following models. Transp. Res. C 130, 103240.
+Ni, W., Cassidy, M., 2019. City-wide traffic control: modeling impacts of cordon queues. Transp. Res. Procedia 38, 284–298.
+Ouyang, J., Li, M., Zhang, Z., Tang, T., 2019. Multi-timescale active and reactive power-coordinated control of large-scale wind integrated power system for
+    severe wind speed fluctuation. IEEE Access 7, 51201–51210.
+Paulson, J.A., Streif, S., Mesbah, A., 2015. Stability for receding-horizon stochastic model predictive control. In: 2015 American Control Conference. ACC, IEEE,
+    pp. 937–943.
+Peeta, S., Mahmassani, H.S., 1995. Multiple user classes real-time traffic assignment for online operations: a rolling horizon solution framework. Transp. Res. C
+   3 (2), 83–98.
+Peeta, S., Ziliaskopoulos, A.K., 2001. Foundations of dynamic traffic assignment: The past, the present and the future. Netw. Spat. Econ. 1 (3), 233–265.
+Phillips, R., Kokotovic, P., 1981. A singular perturbation approach to modeling and control of Markov chains. IEEE Trans. Automat. Control 26 (5), 1087–1094.
+Pitanuwat, S., Aoki, H., IIzuka, S., Morikawa, T., 2019. Development of hybrid vehicle energy consumption model for transportation applications—Part II: Traction
+    force-speed based energy consumption modeling. World Electr. Veh. J. 10 (2), 22.
+Pitanuwat,  S., Aoki, H., Iizuka,  S., Morikawa,  T., 2020. Development of hybrid-vehicle energy-consumption model for transportation applications—Part  I:
+    Driving-power equation development and coefficient calibration. Energies 13 (2), 476.
+Proctor, J.L., Brunton, S.L., Kutz, J.N., 2016. Dynamic mode decomposition with control. SIAM J. Appl. Dyn. Syst. 15 (1), 142–161.
+Qiao, F., Ma, J., Li, Y., 2019. Bi-level multi time-scale voltage/var optimization and control in a hybrid distribution network. In: 8th Renewable Power Generation
+    Conference. RPG 2019, IET, pp. 1–7.
+Ramezani, M., Haddad, J., Geroliminis, N., 2015. Dynamics of heterogeneity in urban networks: aggregated traffic modeling and hierarchical control. Transp.
+    Res. B 74, 1–19.
+Robinson, S.M., 1980. Strongly regular generalized equations. Math. Oper. Res. 5 (1), 43–62.
+Roess, R.P., Prassas, E.S., McShane, W.R., 2004. Traffic Engineering. Pearson/Prentice Hall.
+Schmid, P.J., 2010. Dynamic mode decomposition of numerical and experimental data. J. Fluid Mech. 656, 5–28.
+Schmid, P.J., Li, L., Juniper, M.P., Pust, O., 2011. Applications of the dynamic mode decomposition. Theor. Comput. Fluid Dyn. 25 (1), 249–259.
+Sirmatel,  I.I., Tsitsokas, D., Kouvelas, A., Geroliminis, N., 2021. Modeling, estimation, and control in large-scale urban road networks with remaining travel
+    distance dynamics. Transp. Res. C 128, 103157.
+Smith, D.R., 1985. Singular-Perturbation Theory: An Introduction with Applications. Cambridge University Press.
+Su, K., Shlizerman, E., 2020. Clustering and recognition of spatiotemporal features through interpretable embedding of sequence to sequence recurrent neural
+    networks. Front. Artif. Intell. 70.
+Theodoropoulos, C., Qian, Y.-H., Kevrekidis, I.G., 2000. ‘‘Coarse’’ stability and bifurcation analysis using time-steppers: A reaction-diffusion example. Proc. Natl.
+    Acad. Sci. 97 (18), 9840–9843.
+Treiber, M., Hennecke, A., Helbing, D., 2000. Congested traffic states in empirical observations and microscopic simulations. Phys. Rev. E 62 (2), 1805.
+Tsugawa, S., Kato, S., Matsui, T., Naganawa, H., Fujii, H., 2000. An architecture for cooperative driving of automated vehicles. In: ITSC2000. 2000 IEEE Intelligent
+    Transportation Systems. Proceedings (Cat. No. 00TH8493). IEEE, pp. 422–427.
+Tu, J.H., 2013. Dynamic Mode Decomposition: Theory and Applications (Ph.D. thesis). Princeton University.
+Vellamattathil Baby, T., Karimi Shahri, P., Ghasemi, A.H., HomChaudhuri, B., 2020. Suggestion-based fuel efficient control of connected and automated vehicles.
+     In: Dynamic Systems and Control Conference, Vol. 84270. American Society of Mechanical Engineers, V001T22A001.
+Wan, L., Sun, Y., Sun, L., Ning, Z., Rodrigues, J.J., 2020. Deep learning based autonomous vehicle super resolution DOA estimation for safety driving. IEEE
+    Trans. Intell. Transp. Syst. 22 (7), 4301–4315.
+Wang, J., Besselink,  I., Nijmeijer, H., 2015. Electric vehicle energy consumption modelling and prediction based on road information. World Electr. Veh. J. 7
+     (3), 447–458.
+Wang, Z., Fu, K., Ye, J., 2018. Learning to estimate the travel time. In: Proceedings of the 24th ACM SIGKDD International Conference on Knowledge Discovery
+   & Data Mining. pp. 858–866.
+Wang, J., Rakha, H.A., 2017. Fuel consumption model for heavy duty diesel trucks: Model development and testing. Transp. Res. D 55, 127–141.
+Wang, R., Yu, R., 2021. Physics-guided deep learning for dynamical systems: A survey. arXiv preprint arXiv:2107.01272.
+Xu, B., Ban, X.J., Bian, Y., Li, W., Wang, J., Li, S.E., Li, K., 2018. Cooperative method of traffic signal optimization and speed control of connected vehicles at
+    isolated intersections. IEEE Trans. Intell. Transp. Syst. 20 (4), 1390–1403.
+Xu, Y., Dong, Z.Y., Zhang, R., Hill, D.J., 2017. Multi-timescale coordinated voltage/var control of high renewable-penetrated distribution systems. IEEE Trans.
+   Power Syst. 32 (6), 4398–4408.
+Yang, Z., Feng, Y., Liu, H.X., 2021. A cooperative driving framework for urban arterials in mixed traffic conditions. Transp. Res. C 124, 102918.
+Ye, B.-L., Wu, W., Ruan, K., Li, L., Chen, T., Gao, H., Chen, Y., 2019. A survey of model predictive control methods for traffic signal control. IEEE/CAA J.
+   Autom. Sin. 6 (3), 623–640.
+Yuan, Y., Wang, Q., Yang, X.T., 2020. Modeling stochastic microscopic  traffic behaviors: a physics regularized gaussian process approach. arXiv preprint
+    arXiv:2007.10109.
+Yuan, Y., Wang, Q., Yang, X.T., 2021. Traffic flow modeling with gradual physics regularized learning. IEEE Trans. Intell. Transp. Syst.
+Zafar, R., Ravishankar, J., Fletcher, J.E., Pota, H.R., 2019. Multi-timescale voltage stability-constrained Volt/VAR optimization with battery storage system in
+    distribution grids. IEEE Trans. Sustain. Energy 11 (2), 868–878.
+Zhang, Y., Cassandras, C.G., 2019. Decentralized optimal control of connected automated vehicles at signal-free intersections including comfort-constrained turns
+   and safety guarantees. Automatica 109, 108563.
+Zhou, X., Mahmassani, H.S., 2007. A structural state space model for real-time traffic origin–destination demand estimation and prediction in a day-to-day
+    learning framework. Transp. Res. B 41 (8), 823–840.
+
+
+                                                                25

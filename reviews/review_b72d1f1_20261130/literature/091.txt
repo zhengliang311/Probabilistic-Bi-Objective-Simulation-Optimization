@@ -1,0 +1,744 @@
+
+=== PAGE 1 ===
+See discussions, stats, and author profiles for this publication at: https://www.researchgate.net/publication/337074978
+
+DISROPT: a Python Framework for Distributed Optimization
+
+
+Preprint · November 2019
+
+
+
+
+CITATIONS                                                                                 READS
+0                                                                  107
+
+
+5 authors, including:
+
+         Francesco Farina                                                                   Andrea Camisa
+         GlaxoSmithKline                                                                               University of Bologna
+         22 PUBLICATIONS 61 CITATIONS                                                              8 PUBLICATIONS 6 CITATIONS
+
+            SEE PROFILE                                                                                     SEE PROFILE
+
+
+        Andrea Testa                                                                           Ivano Notarnicola
+          University of Bologna                                                                          University of Bologna
+         9 PUBLICATIONS 38 CITATIONS                                                               32 PUBLICATIONS 104 CITATIONS
+
+            SEE PROFILE                                                                                     SEE PROFILE
+
+
+
+Some of the authors of this publication are also working on these related projects:
+
+
+        OPT4SMART View project
+
+
+
+
+
+ All content following this page was uploaded by Francesco Farina on 10 November 2019.
+
+ The user has requested enhancement of the downloaded file.
+
+=== PAGE 2 ===
+                   DISROPT: a Python Framework
+                               for Distributed Optimization∗
+
+                               Francesco Farina, Andrea Camisa, Andrea Testa,
+                                 Ivano Notarnicola, Giuseppe Notarstefano
+
+                                 Department of Electrical, Electronic and Information Engineering,2019
+                               Alma Mater Studiorum Universit`a di Bologna, Bologna, Italy
+                       {franc.farina, a.camisa, a.testa, ivano.notarnicola, giuseppe.notarstefano}@unibo.it
+Nov
+6
+                                                      Abstract
+                                In this paper we introduce disropt, a Python package for distributed optimization
+                             over networks. We focus on cooperative set-ups in which an optimization problem must
+                          be solved by peer-to-peer processors (without central coordinators) that have access
+                            only to partial knowledge of the entire problem. To reﬂect this, agents in disropt
+                              are modeled as entities that are initialized with their local knowledge of the problem.
+                          Agents then run local routines and communicate with each other to solve the global
+                             optimization problem. A simple syntax has been designed to allow for an easy modeling[math.OC]
+                                 of the problems. The package comes with many distributed optimization algorithms
+                             that are already embedded. Moreover, the package provides full-ﬂedged functionalities
+                                 for communication and local computation, which can be used to design and implement
+                       new algorithms. disropt is available at github.com/disropt/disropt under the GPL
+                                  license, with a complete documentation and many examples.
+
+            1  Introduction
+
+                     In recent years, distributed learning and control over networks have gained a growing atten-
+                        tion. Most problems arising in these contexts can be formulated as distributed optimization
+                     problems, whose solution calls for the design of tailored strategies. The main idea of dis-
+                      tributed optimization is to solve an optimization problem over a network of computing units,
+                       also called agents. Each agent can perform local computation and can exchange information
+                     only with its neighbors in the network. Typically, the problem to be solved is assumed toarXiv:1911.02410v1              have a given structure, while the communication network can be unstructured. Each agent
+                  knows only a portion of the global optimization problem, so that ﬁnding a solution to the
+                    network-wide problem requires cooperation with the other agents. A distributed algorithm
+                       consists of an iterative procedure in which each agent alternates communication and com-
+                     putation phases with the aim of eventually ﬁnding a solution to the problem. The recent
+
+                          ∗This result is part of a project that has received funding from the European Research Council (ERC)
+                       under the European Union’s Horizon 2020 research and innovation programme (grant agreement No 638992
+                                  - OPT4SMART).
+
+
+                                                           1
+
+=== PAGE 3 ===
+monograph [1] provides a comprehensive overview of the most common approaches for dis-
+tributed optimization, together with the theoretical analysis of the main schemes in their
+basic version.
+   In this paper we present disropt, a Python package designed to run distributed op-
+timization algorithms over peer-to-peer networks of processors.  In the last years, several
+toolboxes have been developed in order to solve optimization problems using centralized al-
+gorithms. Examples of toolboxes written in C are osqp [2], and GLPK [3]. As for packages
+developed in C++, nonlinear optimization problems can be solved by using opt++ [4]. In the
+context of optimization applied to control, we mention acado [5] and ipopt [6]. More recent
+interpreted languages, such as Matlab and Python, do not have the performance of low-level
+compiled languages such as C and C++, however they are more expressive and often easier
+to use. Well-known Matlab packages for optimization are yalmip [7] and cvx [8]. Notable
+Python packages for convex optimization are cvxpy [9] and cvxopt [10]. Based on cvxpy,
+the toolbox snapvx [11] allows for the solution of large-scale convex problems deﬁned over
+graphs by exploiting their structure. An extension of [9] to optimize convex objectives over
+nonconvex domains using heuristics is ncvx [12]. Other well-known packages based on the
+recent programming language Julia are optim, convex.jl and jump [13, 14, 15]. A Julia
+package for stochastic optimization is [16], which implements a parallel solver.
+   None of the above references provides direct capabilities to solve optimization problems
+over networks using distributed algorithms. The aim of disropt is to bridge this gap. The
+package is designed as follows. When a distributed algorithm is executed, many (possibly
+spatially distributed) processes are created. Each process corresponds to an agent in the
+network, has its own memory space with its private data, runs its own set of instructions
+and cooperates with the other agents through a message-passing paradigm.  Consistently
+with the distributed model, there is no central coordinator. The package provides a compre-
+hensive framework for all the typical tasks that must be performed by distributed optimiza-
+tion algorithms. In particular, the package allows for both synchronous and asynchronous
+communication over custom networks of peer-to-peer agents. Moreover, it provides an easy-
+to-use interface to represent, for each agent, the local knowledge of the global optimization
+problem to be solved and to run distributed optimization algorithms via a streamlined in-
+terface.  Local optimization problems can be also solved (if needed). The tools provided
+by disropt let the user to easily design new distributed optimization algorithms by using
+an intuitive syntax and to solve several problems arising both in distributed control and
+machine learning frameworks.
+   The paper is organized as follows.  In Section 2, the distributed optimization frame-
+work is introduced. The architecture of disropt is presented in Section 3 and a numerical
+computation on three example scenarios is provided in Section 4.
+
+2  Distributed Optimization Set-ups
+
+In this section, we introduce the optimization set-ups considered in disropt. Formally, an
+optimization problem is a mathematical problem which consists in ﬁnding a minimum of a
+function while satisfying a given set of constraints. In symbols,
+
+                                minimize   f(x)
+                                       x
+                                   subject to  x ∈X,
+
+
+                                       2
+
+=== PAGE 4 ===
+where x ∈Rd is called optimization variable, f : Rd →R is called cost function and X ⊆Rd
+describes the problem constraints. The optimization problem is assumed to be feasible, to
+have ﬁnite optimal cost and to admit at least an optimal solution, which is usually denoted as
+x⋆. The optimal solution is a vector satisfying all the constraints and attaining the optimal
+cost.
+   Distributed optimization problems arising in applications usually enjoy a proper struc-
+ture in their mathematical formulation. In disropt, three diﬀerent optimization set-ups are
+considered and are detailed next.
+
+2.1  Cost-coupled Set-up
+
+In the cost-coupled optimization set-up, the cost function is expressed as the sum of local
+contributions fi and all of them depend on a common optimization variable x. Formally,
+the set-up is
+                                  N
+                               minimize X fi(x)
+                                      x                                                 (1)                                                 i=1
+                                  subject to  x ∈X,
+
+where x ∈Rd and X ⊆Rd. The global constraint set X is known to all the agents, while
+fi : Rd →R is assumed to be known by agent i only, for all i ∈{1, . . . , N}.
+   In some applications, the constraint set X can be expressed as the intersection of local
+constraint sets, i.e.,
+                               N
+                     X = \ Xi,
+                                             i=1
+where each Xi ⊆Rd is assumed to be known by agent i only, for all i ∈{1, . . . , N}.
+   The goal for distributed algorithms for the cost-coupled set-up is that all the agent
+estimates of the optimal solution of the problem are eventually consensual to x⋆.
+
+2.2  Common-cost Set-up
+
+In the common-cost optimization set-up, there is a unique cost function f that depends on
+a common optimization variable x, and the optimization variable must further satisfy local
+constraints. Formally, the set-up is
+
+                               minimize   f(x)
+                                     x
+                                    N                                    (2)
+                                 subject to  x ∈ \ Xi
+                                                    i=1
+
+where x ∈Rd and each Xi ⊆Rd. The cost function f is assumed to be known by all the
+agents, while each set Xi is known by agent i only, for all i ∈{1, . . . , N}.
+   The goal for distributed algorithms for the common-cost set-up is that all the agent
+estimates of the optimal solution of the problem are eventually consensual to x⋆.
+
+
+
+
+
+                                       3
+
+=== PAGE 5 ===
+2.3  Constraint-coupled Set-up
+
+In the constraint-coupled optimization set-up, the cost function is expressed as the sum of
+local contributions fi that depend on a local optimization variable xi. The variables must
+satisfy local constraints and global coupling constraints among all of them. Formally, the
+set-up is
+                            N
+                        minimize X fi(xi)
+                                    x1,...,xN
+                                         i=1
+                          subject to   xi ∈Xi,   i ∈{1, . . . , N}                        (3)
+
+                            N
+            X gi(xi) ≤0
+                                         i=1
+where each xi ∈Rdi, Xi ⊆Rdi, fi  : Rdi →R and gi  : Rdi →RS, for all i ∈{1, . . . , N}.
+Here the symbol ≤is also used to denote component-wise inequality for vectors. Therefore,
+the optimization variable consists of the stack of all the variables xi, namely the vector
+(x1, . . . , xN). The quantities with the subscript i are assumed to be known by agent i only,
+for all i ∈{1, . . . , N}.  The function gi, with values in RS,  is used to express the i-th
+contribution to S coupling constraints among all the variables.
+   The goal for distributed algorithms for the constraint-coupled set-up is that each agent
+asymptotically computes its portion x⋆i ∈Xi of an optimal solution (x⋆1, . . . , x⋆N) of the
+optimization problem, thereby satisfying also the coupling constraints PNi=1 gi(x⋆i ) ≤0.
+
+3  Software Architecture and Basic Syntax
+
+In this section, we present the architecture of the package, which replicates the typical
+structure of a distributed algorithm, see Figure 1. The main entities of a distributed scenario
+are the agents (with their local information), the communication network, and the local
+routines of the distributed algorithm.
+   In disropt, these components are represented with an object-oriented framework. In
+the remainder of this section, we provide a brief description of the main classes and of the
+semantics of disropt.
+
+
+                                     Agent                    Local data
+
+
+                                 Communication
+                                       network         Cost function      Constraints                                                                                                                  algorithm
+                                                                                                                                            Distributed
+
+
+Figure 1:  Distributed scenario architecture. Agents are equipped with their local informa-
+tion and interact with each other through the communication network to run the distributed
+algorithm.
+
+
+
+                                       4
+
+=== PAGE 6 ===
+3.1  Agent
+
+An instance of the Agent class represents a single computing unit in the network. This class
+is equipped with the list of the neighboring agents.  It is also embedded with an instance
+of the class Problem (detailed next), which describes the local knowledge of the global
+optimization problem.
+   Suppose that we want to instantiate the agent with index 1 of the network in Figure 2.
+The in-neighbors of agent 1 are agents 2 and 3 while the unique out-neighbor is agent 3.
+
+
+                                        2
+
+
+
+
+                                              3
+
+                                       1
+
+
+
+                      Figure 2: Example of a network of 6 agents.
+
+The follow Python code can be used to accomplish the task:
+
+    from disropt.agents import Agent
+
+    in_nbrs = [2, 3]
+    out_nbrs = [3]
+    agent = Agent(in_nbrs, out_nbrs)
+
+
+3.2  Communication Network
+
+The Communicator  class handles communication among the network agents.   It allows
+agents to send and receive data from neighbors in a synchronous/asynchronous, time-
+invariant/time-varying fashion.  In the current release, communication over the Message
+Passing Interface (MPI) is supported, however custom communication protocols can be im-
+plemented as well.
+   As an example, to perform synchronous communication to exchange a two-dimensional
+vector with neighbors, the syntax is
+
+    from disropt.communicators import MPICommunicator
+
+    vect = numpy.random.rand(2, 1)
+    comm = MPICommunicator()
+    exch_data = comm.neighbors_exchange(vect, in_nbrs, out_nbrs, dict_neigh=False)
+
+The ﬂag dict_neigh set to False means that the same object is sent to all the neighbors,
+while exch_data is a dictionary containing all the vectors received from the neighbors with
+their corresponding indices.
+  An instance of this class is embedded in the Agent class which also manages the list of
+in- and out-neighbors. Therefore, the previous code can also be restated as follows:
+
+    vect = numpy.random.rand(2, 1)
+    exch_data = agent.neighbors_exchange(vect)
+
+
+                                       5
+
+=== PAGE 7 ===
+             Table 1: Overview of implemented algorithms. ∗=next release.
+
+
+  Algorithm                  Communication  Time-varying  Block-wise  Constraints  Non-smooth  Asynchronous
+  Cost-coupled
+  Distributed subgradient                 Directed        ✓        ✓          Global      ✓        ✓
+  Gradient tracking                       Directed        ✓          ✓∗         No
+  Distributed dual decomposition        Undirected                                        Local       ✓           ✓∗
+  Distributed ADMM                   Undirected                                        Local       ✓
+ ASYMM                             Undirected                ✓           Local                ✓
+ Common cost
+  Constraints consensus                   Directed        ✓                          Local                     ✓∗
+  Distributed set membership             Directed        ✓                          Local                ✓
+  Constraint-coupled
+  Distributed Dual Subgradient            Directed                                         Local       ✓
+  Distributed Primal Decomposition      Undirected                                        Local       ✓
+
+
+   Note that the provided communication features are typically required only during the
+algorithm implementation.
+
+3.3  Distributed Algorithm
+
+The class Algorithm aims to characterize the behavior and the local steps of distributed
+algorithms. This class reads the local problem data, handles the data received by neighbors
+and updates the local solution estimate. Specializations of this class correspond to diﬀerent
+distributed algorithms. We implemented several algorithms corresponding to the diﬀerent
+distributed optimization set-ups of Section 2. An exhaustive list of the currently imple-
+mented algorithms is provided in Table 1. References to the implemented algorithms can be
+found in [1].
+   For example, in order to run the distributed subgradient method for 100 iterations, the
+Python code is:
+
+    from disropt.algorithms import SubgradientMethod
+
+    x0 = numpy.random.randn(2, 1)
+    algorithm = SubgradientMethod(agent=agent, initial_condition=x0)
+    algorithm.run(iterations=100)
+
+Notice that we are assuming that the agent is already equipped with the local problem
+information, which can be done as described in the next subsection.
+   Then, it is possible to run the distributed algorithm over a network of N agents by
+executing:
+
+    mpirun -np N python <source_file.py>
+
+
+3.4  Local Agent Data
+
+The class Problem  is used to model the locally available data of the global optimization
+problem. It is embedded with an objective function (an instance of the class Function) and
+a list of constraints (a list of objects of the class Constraint). The class should be initialized
+according to the speciﬁc distributed optimization set-up and must be provided to the class
+Agent.
+
+
+
+                                       6
+
+=== PAGE 8 ===
+   For instance, suppose that, in a cost-coupled set-up, the agent knows the following
+function and constraint,
+
+                     fi(x) = ∥x∥2,     Xi = {x ∈R2 | −1 ≤x ≤1}.
+
+   The corresponding Python code is:
+
+    from disropt.functions import SquaredNorm, Variable
+    from disropt.problems import Problem
+
+    x = Variable(2)
+    objective_function = SquaredNorm(x)
+    constraints = [x >= -1, x <= 1]
+    problem = Problem(objective_function, constraints)
+    agent.set_problem(problem)
+
+   Since many distributed algorithms require the solution of small optimization problems,
+this class is also able to solve the problem described by the cost function and the constraints
+through the method solve(), which currently relies upon cvxopt, glpk, ospq and cvxpy.
+
+4  Example Usage
+
+In this section we present two illustrative examples on how disropt can be used to solve a
+cost-coupled (see Sec. 2.1) and a constraint-coupled optimization problem (see Sec. 2.3), re-
+spectively. In particular, we consider a distributed classiﬁcation problem where the training
+points are spread among the agents and a distributed microgrid control problem.
+
+4.1  Distributed Classiﬁcation via Logistic Loss
+
+The classiﬁcation problem consists in dividing a set of points, representing data in a feature
+space, into two clusters, by means of a separating hyperplane. The purpose of the agents
+is to cooperatively estimate the parameters of the hyperplane. In Figure 3, a bidimensional
+example is reported. The classiﬁcation task corresponds to computing the parameters of
+the line (in red) separating triangles from circles.
+
+
+
+
+
+              Figure 3: Illustration of a distributed classiﬁcation problem.
+
+
+
+                                       7
+
+=== PAGE 9 ===
+4.1.1  Problem formulation
+
+Let us consider N agents contributing to the d-dimensional classiﬁcation problem as follows.
+Each agent i is equipped with mi points pi,1, . . . , pi,mi ∈Rd. The points are associated to
+binary labels, that is, each point pi,j is labeled with ℓi,j ∈{−1, 1}, for all j ∈{1, . . . , mi}
+and i ∈{1, . . . , N}. The problem consists of building a linear classiﬁcation model from the
+training samples by maximizing the a-posteriori probability of each class. In particular, we
+look for a separating hyperplane of the form {z ∈Rd | w⊤z + b = 0}, whose parameters w
+and b can be determined by solving the following optimization problem
+
+                     N  mi
+                                       C
+               minimize X X log  1 + e−(w⊤pi,j+b)ℓi,j +   ∥w∥2,
+                       w,b                                     2
+                              i=1 j=1
+
+where C > 0 is the regularization parameter. As we already mentioned, this is a cost-coupled
+problem of the type (1), where each local cost function fi is appropriately deﬁned. The goal
+is to make agents agree on a common solution (w⋆, b⋆), so that all of them can compute the
+separating hyperplane as {z ∈Rd | (w⋆)⊤z + b⋆= 0}.
+
+
+4.1.2  Simulation results
+
+We consider a bidimensional sample space (d = 2).  Each agent i generates a total of
+mi points of both labels, with mi a random number between 4 and 10.  For each label,
+the samples are drawn according to a multivariate Gaussian distribution, with covariance
+matrix equal to the identity and mean equal to (0, 0) for the label 1 and (3, 2) for the label
+−1. The regularization parameter is C = 10.
+  We run a comparative study of the distributed subgradient algorithm and the gradient
+tracking algorithm, with N = 20 agents and 20 000 iterations.
+   As for the step size, we use the following rules: constant step-size αt = 0.001 for gradient
+tracking and diminishing step-size αt = (1/t)0.6 or distributed subgradient.
+   The simulation results are reported in Figures 4 and 5.  It can be seen that, for both
+the distributed algorithms, the solution and cost error go to zero (although with diﬀerent
+rates).
+
+
+                                                     Distributed subgradient
+                             /f⋆    101                   Gradient tracking
+                  −f⋆
+                  i)
+                                             fi(xt  10−3
+           PN    i=1
+
+                        10−7
+                              0        5000      10000     15000     20000
+                                                        iteration t
+
+Figure 4: Distributed classiﬁcation: normalized cost error between the locally computed
+solution estimates and the optimal cost.
+
+
+
+                                       8
+
+=== PAGE 10 ===
+                            101                    Distributed subgradient
+                                                 Gradient tracking
+                 −x⋆
+                  xti  10−1
+
+
+
+
+                i                                 max
+
+                        10−3
+                              0        5000      10000     15000     20000
+                                                       iteration t
+
+Figure 5: Distributed classiﬁcation: maximum error between the local solution estimates
+and the optimal solution.
+
+
+4.2  Distributed Classiﬁcation via Support Vector Machines
+
+In this example, we consider again the distributed classiﬁcation problem and we apply a
+diﬀerent strategy to solve it.
+
+
+4.2.1  Problem formulation
+
+If the data are known to be divided into two clusters that can be exactly separated by a
+hyperplane, the previous distributed classiﬁcation problem can be recast as a hard-margin
+SVM problem, i.e.,
+                                 1
+                      minimize                               w,b      2∥w∥2                                             (4)
+                        subject to   ℓi,j(w⊤pi,j + b) ≥1,  ∀j, ∀i.
+
+This is a common-cost problem of the type (2), in which the constraint set of agent i is given
+by
+                Xi = {(w, b) | ℓi,j(w⊤pi,j + b) ≥1, j = 1, . . . , mi}.
+
+
+4.2.2  Simulation results
+
+The problem data are generated as described in the previous example (see Section 4.1). We
+apply the Constraints Consensus algorithm, with N = 20 agents for 10 iterations. Figure 6
+depicts the evolution of the cost error computed at the local solution estimate of each agent.
+As expected from the theoretical results, all the agents converge to a cost-optimal solution
+in a ﬁnite number of iterations. Moreover, let us deﬁne the maximum constraint violation
+of the solution computed by agent i at iteration t,
+
+                            φti = 1 −max ℓk,j (wti)⊤pk,j + bti  .
+                                                  k,j
+
+In Figure 7, it is shown that φti goes to 0 for all agents, meaning that the solution retrieved
+by the agents concurrently satisﬁes all the constraints of problem (4) in a ﬁnite number of
+iterations.
+
+
+
+                                       9
+
+=== PAGE 11 ===
+                            80
+                  −f⋆  60
+                  i∥2
+                  ∥wt  40
+                1 2
+                            20
+
+                             0
+                              0       2       4       6       8       10
+                                                        iteration t
+
+Figure 6: Distributed classiﬁcation via SVM: cost error between the locally computed solu-
+tion estimates and the optimal cost.
+
+
+
+
+
+                            4
+                    i)
+                    bt
+                                       φ(wti,  2
+
+
+
+                            0
+                             0       2       4       6       8       10
+                                                      iteration t
+
+Figure 7: Distributed classiﬁcation via SVM: maximum constraints violation of the locally
+computed solution estimates.
+
+
+
+
+
+                                       10
+
+=== PAGE 12 ===
+4.3  Microgrid Control
+
+In a microgrid control problem, a network of dynamical systems cooperate in order to com-
+pute an optimal “power proﬁle” while satisfying both local constraints (e.g., local dynamics
+or bounds on the state variables) and global constraints (e.g., compliance with a common
+resource budget). We assume that agents are interested in optimizing their proﬁles over a
+given discrete-time horizon {0, 1, . . . , S}, for some S ∈N.
+
+
+4.3.1  Problem formulation
+Formally, we consider N dynamical units in which each agent i has state xi(k) ∈R and
+input ui(k) ∈R for all k ∈{0, 1, . . . , S}. For all i ∈{1, . . . , N}, the states and the inputs
+must satisfy a linear dynamics
+
+                   xi(k + 1) = Aixi(k) + Biui(k),    k ∈{0, 1, . . . , S}
+for given xi(0) ∈R and given matrices Ai and Bi of suitable dimensions. The constraint-
+coupled optimization problem can be cast as follows
+
+                              S  N
+                 minimize X X ℓi(xi(k), ui(k))
+                          x,u
+                             k=1 i=1
+                   subject to   xi(k + 1) = Aixi(k) + Biui(k),  ∀k, ∀i
+
+                       N
+          X (Cixi(k) + Diui(k)) ≤hk,  ∀k.
+                                 i=1
+where hk are entries of a given vector h ∈RS, Ci and Di are matrices of suitable dimensions,
+and x and u are the collections of all the states and inputs of the agents. The last line can
+interpreted as a constraint on the output map of the local systems.
+   More details can be found in [1].
+
+
+4.3.2  Simulation results
+
+We run a comparative study of distributed dual subgradient and distributed primal decom-
+position with N = 20 agents, S = 8 coupling constraints and 20, 000 iterations. For both
+algorithms, we use a diminishing step-size rule αt = (1/t)0.6.
+   The simulation results are reported in Figures 8 and 9.  For both the distributed al-
+gorithms, the cost error goes to zero with sublinear rate.  In this example, for the dual
+subgradient algorithm, the local solution estimates are within the coupling constraints af-
+ter less than 5, 000 iterations, while for the distributed primal decomposition the solution
+estimates are always feasible.
+
+5  Conclusions
+
+In this paper, we introduced disropt, a Python package for distributed optimization over
+peer-to-peer networks. The package allows users to deﬁne and solve optimization problems
+through distributed optimization algorithms. We presented the software architecture of the
+package together with simulation results over example application scenarios.
+
+
+                                       11
+
+=== PAGE 13 ===
+                                                     Distr. dual subgradient
+                              /f⋆                        Distr. primal decomposition
+                  −f⋆ 101
+                   i)
+                                              fi(xt
+                            100
+           PN    i=1
+
+
+                              0        5000      10000     15000     20000
+                                                        iteration t
+
+Figure 8: Microgrid control: normalized cost error between the locally computed solution
+estimates and the optimal cost.
+
+
+
+
+
+                             0
+
+
+                  i)
+                                                       gis(xt   −5
+           PN    i=1
+                s −10                                   max                                                     Distr. dual subgradient
+                                                     Distr. primal decomposition
+                      −15
+                              0        5000      10000     15000     20000
+                                                        iteration t
+
+Figure 9: Microgrid control: coupling constraint value for the computed solution estimates.
+Solutions are feasible if the line is below zero.
+
+
+
+
+
+                                       12
+
+=== PAGE 14 ===
+References
+
+ [1] G. Notarstefano, I. Notarnicola, and A. Camisa, “Distributed optimization for smart
+     cyber-physical networks,” Foundations and Trends R⃝in Systems and Control (to
+     appear), 2019. [Online]. Available: https://arxiv.org/pdf/1906.10760
+
+ [2] B. Stellato, G. Banjac, P. Goulart, A. Bemporad, and S. Boyd, “OSQP: An opera-
+     tor splitting solver for quadratic programs,” in UKACC International Conference on
+    Control (CONTROL).  IEEE, 2018, pp. 339–339.
+
+ [3] A. Makhorin, “GLPK (GNU linear programming kit),” 2008. [Online]. Available:
+    http://www.gnu.org/s/glpk/glpk.html
+
+ [4] J. C. Meza, “OPT++: An object-oriented class library for nonlinear optimization,”
+    Sandia National Labs., Livermore, CA (United States), Tech. Rep., 1994.
+
+ [5] B. Houska, H. Ferreau, and M. Diehl, “ACADO Toolkit – An Open Source Framework
+     for Automatic Control and Dynamic Optimization,” Optimal Control Applications and
+    Methods, vol. 32, no. 3, pp. 298–312, 2011.
+
+ [6] L. T. Biegler and V. M. Zavala, “Large-scale nonlinear programming using IPOPT:
+   An integrating framework for enterprise-wide dynamic optimization,” Computers &
+    Chemical Engineering, vol. 33, no. 3, pp. 575–582, 2009.
+
+ [7] J. L¨ofberg, “YALMIp: A toolbox for modeling and optimization in MATLAB,” in
+     Proceedings of the CACSD Conference, vol. 3.  Taipei, Taiwan, 2004.
+
+ [8] M. Grant and S. Boyd, “CVX: Matlab software for disciplined convex programming,
+     version 2.1,” http://cvxr.com/cvx, Mar. 2014.
+
+ [9] S. Diamond and S. Boyd, “CVXPY: A Python-embedded modeling language for convex
+     optimization,” Journal of Machine Learning Research, vol. 17, no. 83, pp. 1–5, 2016.
+
+[10] M. Andersen, J. Dahl, and L. Vandenberghe, “CVXOPT: Python software for convex
+     optimization, version 1.2,” 2015. [Online]. Available: https://cvxopt.org
+
+[11] D. Hallac, C. Wong, S. Diamond, A. Sharang, R. Sosic, S. Boyd, and J. Leskovec,
+    “SnapVX: A network-based convex optimization solver,” The Journal of Machine
+    Learning Research, vol. 18, no. 1, pp. 110–114, 2017.
+
+[12] S. Diamond, R. Takapoui, and S. Boyd, “A general system for heuristic minimization
+     of convex functions over non-convex sets,” Optimization Methods and Software, vol. 33,
+     no. 1, pp. 165–193, 2018.
+
+[13] P. K. Mogensen and A. N. Riseth, “Optim: A mathematical optimization package for
+     Julia,” Journal of Open Source Software, vol. 3, no. 24, 2018.
+
+[14] M. Udell, K. Mohan, D. Zeng, J. Hong, S. Diamond, and S. Boyd, “Convex optimization
+     in Julia,” in Proceedings of the 1st First Workshop for High Performance Technical
+    Computing in Dynamic Languages.  IEEE Press, 2014, pp. 18–28.
+
+
+
+                                       13
+
+=== PAGE 15 ===
+               [15]  I. Dunning, J. Huchette, and M. Lubin, “JuMP: A modeling language for mathematical
+                 optimization,” SIAM Review, vol. 59, no. 2, pp. 295–320, 2017.
+
+               [16] J. Huchette, M. Lubin, and C. Petra, “Parallel algebraic modeling for stochastic op-
+                  timization,” in Proceedings of the 1st First Workshop for High Performance Technical
+               Computing in Dynamic Languages.  IEEE Press, 2014, pp. 29–35.
+
+
+
+
+
+                                                  14
+
+
+
+
+
+ViewView publicationpublication statsstats

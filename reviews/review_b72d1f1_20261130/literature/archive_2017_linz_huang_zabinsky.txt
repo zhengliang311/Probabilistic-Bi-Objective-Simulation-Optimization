@@ -1,0 +1,614 @@
+
+=== PAGE 1 ===
+    Proceedings of the 2017 Winter Simulation Conference
+   W. K. V. Chan, A. D’Ambrogio, G. Zacharewicz, N. Mustafee, G. Wainer, and E. Page, eds.
+
+
+
+    MULTI-FIDELITY SIMULATION OPTIMIZATION WITH LEVEL SET APPROXIMATION
+                   USING PROBABILISTIC BRANCH AND BOUND
+
+
+                  David D. Linz                                Hao Huang
+
+               University of Washington                           Yuan Zu University
+              Department of Industrial                      Department of Industrial Engineering
+             and Systems Engineering                              and Management
+              Seattle, WA 98195-2650, USA                       Taoyuan City 320, TAIWAN
+
+
+
+                                          Zelda B. Zabinsky
+
+                                           University of Washington
+                           Department of Industrial and Systems Engineering
+                                             Seattle, WA 98195-2650, USA
+
+
+  ABSTRACT
+
+    Simulated systems are often described with a variety of models of different complexity. Making use of these
+    models, algorithms can use low complexity, “low-ﬁdelity” models or meta-models to guide sampling for
+    purposes of optimization, improving the probability of generating good solutions with a small number of
+    observations. We propose an optimization algorithm that guides the search for solutions on a high-ﬁdelity
+   model through the approximation of a level set from a low-ﬁdelity model. Using the Probabilistic Branch
+   and Bound algorithm to approximate a level set for the low-ﬁdelity model, we are able to efﬁciently locate
+    solutions inside of a target quantile and therefore reduce the number of high-ﬁdelity evaluations needed
+    in searches. The paper provides an algorithm and analysis showing the increased probability of sampling
+    high-quality solutions within a low-ﬁdelity level set. We include numerical examples that demonstrate the
+    effectiveness of the multi-ﬁdelity level set approximation method to locate solutions.
+
+   1  INTRODUCTION
+
+    Simulation models have been shown to be widely applicable in a number of ﬁelds that involve complex and
+   random systems; subsequently optimizing simulation models can be a computationally expensive problem.
+   However, in many contexts simulated systems have a range of different models with varying complexities,
+    or have simpler meta-models that track the behavior of the system (Barton and Meckesheimer 2006). As
+    such, experts looking to optimize a system can make use of lower-complexity models to guide their analysis
+    of high-complexity systems.
+       Under a multi-ﬁdelity approach to simulation optimization, a high-ﬁdelity model provides an accurate
+    response at a high computational cost, whereas a low-ﬁdelity model, or a meta-model, has a marginally
+    less reliable response at a lower computational cost. Since both models represent the same system, high
+   and low-ﬁdelity outputs are presumed to have a strong similarity. Using this relationship, multi-ﬁdelity
+    optimization employs the low-ﬁdelity simulation (or a meta-model) to guide the optimization of a high-
+    ﬁdelity model, reducing the computational time required to generate good or optimal solutions to the
+   problem (Xu et al. 2014).
+
+
+
+
+978-1-5386-3428-8/17/$31.00 ©2017 IEEE         2057
+
+=== PAGE 2 ===
+                                        Linz, Huang, and Zabinsky
+
+   The multi-ﬁdelity approach has become popular in a number of applications (Molina-Crist´obal et al.
+2010, Huang et al. 2015, Chiu et al. 2016, Qiu et al. 2016). Similarly, multi-ﬁdelity approaches have
+taken a variety of forms. One approach emphasizes efﬁcient sampling of the high-ﬁdelity models using an
+ordinal transformation based on a low-ﬁdelity model (Xu et al. 2014, Li et al. 2015, Li et al. 2016, Xu
+et al. 2016). Alternative methods have used multi-ﬁdelity models as a basis for constructing meta-models
+for optimizing expensive high-ﬁdelity functions (Forrester et al.  2007).  However, to date, simulation
+optimization methods have yet to explore the use of multi-ﬁdelity models for partitioning algorithms to
+focus searching a high-ﬁdelity function’s domain for optimization.
+   Our paper extends the multi-ﬁdelity approach using the Probabilistic Branch and Bound (PBnB) (Huang
+and Zabinsky 2013) algorithm to create a level set approximation of a low-ﬁdelity function to focus the
+sampling of a high-ﬁdelity function. Speciﬁcally, the algorithm creates a level set approximation for some
+best δ ∈(0,1) percent of solutions on the low-ﬁdelity model in a common domain. Given a large amount
+of similarity between the behavior of low-ﬁdelity and high-ﬁdelity models, the developed level set for
+the low-ﬁdelity model will likely contain many good points when evaluated with the high-ﬁdelity model.
+Therefore, the low-ﬁdelity model can be used to signiﬁcantly improve high-ﬁdelity searches for optimal
+or near-optimal solutions.
+    Results are outlined as follows.  Section 2 describes the problem statement along with the basic
+assumptions concerning the relationship between low and high-ﬁdelity models. We subsequently outline
+the algorithm in Section 3 with theorems describing the increased probability of sampling points in the
+target set presented in Section 4. We present numerical results on selected test functions in Section 5. A
+general discussion of results including possible next steps is included in Section 6.
+
+2  OVERLAPPING LEVEL SETS OF MULTI-FIDELITY OPTIMIZATION PROBLEMS
+
+We consider a high-ﬁdelity black box function fH with an accompanying minimization problem
+
+                                          minx fH(x)                                              (1)
+
+                                                                    s.t. x ∈S
+where S ⊂Rn and S is deﬁned by box-constraints. We are interested in sampling solutions in some “target”
+set that is comprised of points that fall into some low, δtarget quantile of fH ( 0 ≤δtarget ≤1), namely
+x ∈LH(δtarget,S) where LH(δtarget,S) = {x : fH(x) ≤yH(δtarget,S)} and yH(δtarget,S) is the δtarget-quantile
+of the domain S, or explicitly:
+
+                        yH(δtarget,S) = argminy∈{ fH(x):x∈S}{P(fH(X) ≤y) ≥δtarget}
+where X is uniformly distributed on S. In addition to the high-ﬁdelity function fH, we also have a low-ﬁdelity
+                                                                                                           ν(LH(δ,S))
+function such that fL, deﬁned on the same domain. We note that for quantile level, δ, δ =    ν(S)     .
+    In order for the low-ﬁdelity model to give some indication of where the target set resides in S, we assume
+that there is some δshared level set, such that δshared ≥δtarget, where both functions overlap. Speciﬁcally,
+let LL(δshared,S) be the level set for the low-ﬁdelity model and deﬁne the overlap as:
+
+
+                              ν (LH(δshared,S)TLL(δshared,S))
+                                  γ =                                                                    (2)
+                                    ν (LH(δshared,S))
+where ν is a volume measure. We assume that the overlap ratio γ is of some sufﬁcient size 0 < γ ≤1.
+
+Assumption 1. We assume a minimum value of the overlap ratio:
+
+                                        γ ≥1+δtarget −δtarget .                                        (3)
+                                                                  δshared
+
+
+                                        2058
+
+=== PAGE 3 ===
+                                        Linz, Huang, and Zabinsky
+
+Alternatively, the assumption could be restated in terms of our desired δtarget. For a given overlap γ at
+some δshared, the assumption will indicate a minimum value for the δtarget quantile:
+                                                    δtarget ≥(1−γ)·δshared .
+                                              (1−δshared)
+
+   Assumption 1 indicates that the high-ﬁdelity function behavior has a signiﬁcant amount of overlap at
+a given δshared quantile. We deﬁne concentration on some given set σ as being the ratio of volume from
+                                              ν(LH(δtarget,S)Tσ)
+the set LH(δtarget,S) in the set σ, or       ν(σ)         . Domains with high concentration of points will be
+more efﬁciently searched by random search algorithms. Based on the assumption, we show that the level
+set LL(δshared,S) has a greater “concentration” of points from LH(δtarget,S) than S in Section 4.
+   We can visualize improved concentration in the example shown in Figure 1. In Figure 1(a) we represent
+high and low-ﬁdelity level sets on a two-dimensional domain. The high-ﬁdelity model shares a signiﬁcant
+amount of its δshared level set with the low-ﬁdelity model. Due to the signiﬁcant amount of overlap, there is
+a large concentration of points from δtarget level set of the high-ﬁdelity model within the δshared level set of
+the low-ﬁdelity model. Figure 1(b) illustrates high and low-ﬁdelity function responses with corresponding
+level sets.
+
+
+
+
+
+Figure 1: A graph of intersecting level sets between a high-ﬁdelity function and a low-ﬁdelity function
+on a common domain. In (a), LL(δshared,S) is outlined with a dashed line, LH(δshared,S) is outlined with
+a dash-dot line, and LH(δtarget,S) is outlined with a solid line. In (b), the level sets are shown relative to
+their function responses.
+
+    Since we can evaluate fL much faster than fH, a fast approximation of LL(δshared,S) level set will enable
+an algorithm to be more likely to sample points in LH(δtarget,S) than sampling from the entire domain.
+
+3  OPTIMIZATIONALGORITHMUSINGLOW-FIDELITYMODELSTOGUIDEHIGH-FIDELITY
+  SAMPLING
+
+The general multi-ﬁdelity optimization approach exploits the computationally inexpensive approximation
+of a low-ﬁdelity level set to subsequently guide sampling of the high-ﬁdelity function. To accomplish
+this, we make use of the Probabilistic Branch and Bound (PBnB) algorithm for level set approximation
+outlined by (Huang and Zabinsky 2013). Using the low ﬁdelity function, another search algorithm can
+
+
+                                        2059
+
+=== PAGE 4 ===
+                                        Linz, Huang, and Zabinsky
+
+optimize the high-ﬁdelity function on the resulting level-set approximation which will likely contain a high
+concentration of good solutions. We outline the method for searching a domain for high-ﬁdelity solutions
+within a target level set in algorithm 1:
+
+Algorithm 1. High-Fidelity Random Search Optimization through Low-Fidelity Level Set Generation
+    For a given low-ﬁdelity budget Nlow function evaluations and a high-ﬁdelity budget level Nhigh function
+evaluations
+
+    1.  Initialize Parameters: Select B, δshared, δtarget, ε, and α parameters.
+    2.  Run PBnB: Implement a level set approximation using the PBnB algorithm on the low-ﬁdelity
+        function, fL, on the domain S for k iterations until the algorithm reaches Nlow function evaluations.
+      The PBnB algorithm outputs three disjoint subregions, Σpk,Σmk , and Σck (corresponding respectively
+        to the pruned, maintained, and undecided sub-regions such that after k iterations
+                                       S = Σpk ∪Σmk ∪Σck.
+       Let ˜Σk = S\Σpk = Σmk ∪Σck be the “level set approximation” at iteration k such that ˜Σk ≈LL(δshared,S).
+    3.  Search High Fidelity Model: Run a search algorithm for Ni function-evaluations of the high ﬁdelity
+                                                                         ν(σi)
+      model fH on each sub-region σi in Σk, where Ni =      ·Nhigh.                                                                  ν(˜Σk)
+    4.  Output: Rank the Nhigh candidate points by their high-ﬁdelity function values and return the best
+          δtarget percent.
+
+   The approximation of the LL(δshared,S), in Step 2, is accomplished by the PBnB algorithm which
+repeatedly estimates the quantile and then determines whether to maintain or prune regions based on
+whether they fall within the estimated level set. The PBnB algorithm requires parameters: B, the number
+of divisions across a given dimension to create a new set of sub-regions when branching; α, a performance
+conﬁdence level; ε, an upper bound of the volume incorrectly estimated; and, δshared, the quantile of the
+level set that needs to be approximated. The fully speciﬁed algorithm can be found in Huang and Zabinsky
+(2013).
+
+4  ANALYSIS SHOWING INCREASED CONCENTRATION OF TARGET SOLUTIONS ON
+   LOW-FIDELITY LEVEL SETS
+
+We use Assumption 1 to develop theorems concerning the concentration of points from LH(δtarget,S) that
+can be found in LL(δshared,S) (or an approximation of LL(δshared,S)). We expect the efﬁciency of the
+random search in Step 4 of Algorithm 1 to be generally improved by a higher concentration of points in
+LL(δshared,S) since the probability of uniformly sampling a point from the target level set will be equal to
+the concentration.
+
+Theorem 1. The volume intersection of the LH(δtarget,S) and the LL(δshared,S) level sets has a lower bound,
+such that:
+
+                   ν(LH(δtarget,S) \ LL(δshared,S)) ≥ν (S)·(δtarget −δshared ·(1−γ)).                 (4)
+
+Proof.   We can express the target level set for the high ﬁdelity model as a union of two disjoint subsets
+LH(δtarget,S) = (LH(δtarget,S)TLL(δshared,S))S(LH(δtarget,S)\LL(δshared,S)). Therefore we can write:
+
+        ν  LH(δtarget,S) \ LL(δshared,S) +ν (LH(δtarget,S)\LL(δshared,S)) = ν (LH(δtarget,S))
+
+
+       ν  LH(δtarget,S) \ LL(δshared,S) = ν (LH(δtarget,S))−ν ((LH(δtarget,S)\LL(δshared,S)))
+
+
+                                        2060
+
+=== PAGE 5 ===
+                                        Linz, Huang, and Zabinsky
+
+    Since ν ((LH(δshared,S)\LL(δshared,S))) ≥ν ((LH(δtarget,S)\LL(δshared,S))), we can lower bound the
+expression with:
+
+      ν  LH(δtarget,S) \ LL(δshared,S) ≥ν (LH(δtarget,S))−ν ((LH(δshared,S)\LL(δshared,S))).
+
+We can then write (LH(δshared,S)\LL(δshared,S)) in terms of the intersection LH(δshared,S)TLL(δshared,S)
+
+           ν (LH(δtarget,S))−ν ((LH(δshared,S)\LL(δshared,S)))
+       = ν (LH(δtarget,S))−ν  LH(δshared,S)\  LH(δshared,S) \ LL(δshared,S)
+
+       = ν (LH(δtarget,S))− ν (LH(δshared,S))−ν  LH(δshared,S) \ LL(δshared,S)
+
+       = ν (LH(δtarget,S))−ν (LH(δshared,S))+ν((LH(δshared,S) \ LL(δshared,S))
+
+and replacing from the deﬁnition in (2) we get
+
+       = ν (LH(δtarget,S))−ν (LH(δshared,S)+γ ·ν(LH(δshared,S))
+
+Using the relationship between quantile and domain volume, we substitute to get:
+
+       = δtarget ·ν (S)−δshared ·ν (S)+γ ·δshared ·ν(S)
+       = ν (S)·(δtarget −δshared ·(1−γ))
+
+                                                      ■
+
+Corollary 1. Given Assumption 1, the ratio of the concentration of target level set of the high-ﬁdelity
+function inside LL(δshared,S) is greater than δtarget that is,
+
+                               ν(LH(δtarget,S)TLL(δshared,S))
+                                                                 ≥δtarget.
+                                       ν(LL(δshared,S))
+
+
+Proof.    Starting with Assumption 1,
+
+                                         γ ≥1+δtarget −δtarget
+                                                                   δshared
+
+and rearranging the terms, we get
+
+                                               δtarget −δshared ·(1−γ)
+                                                             ≥δtarget.
+                                                    δshared
+
+                1           ν(S)Noting that   =          we get:                   δshared     ν(LL(δshared,S)),
+                 δtarget ≤δtarget −δshared ·(1−γ) =      ν(S)        (δtarget −δshared ·(1−γ)).
+                                    δshared            ν(LL(δshared,S))
+From the relationship in Theorem 1 we get
+
+                     ν(S)             δtarget ≤                      (δtarget −δshared ·(1−γ)) ≤ν(LH(δtarget,S)TLL(δshared,S))
+                   ν(LL(δshared,S))                                    ν(LL(δshared,S))
+
+which demonstrates the proposition.
+                                                      ■
+
+
+                                        2061
+
+=== PAGE 6 ===
+                                        Linz, Huang, and Zabinsky
+
+    Corollary 1 provides a theoretical lower bound on the concentration of points from the level set
+LH(δtarget,S) in the low-ﬁdelity level set LL(δshared,S) which under conditions of Assumption 1 will be
+greater than the concentration of points from LH(δtarget,S) in the domain S (δtarget by deﬁnition). The last
+theorem extends this result to characterize a lower bound on the concentration of points from LH(δtarget,S)
+inside the level set approximation ˜Σk generated by the PBnB algorithm.
+
+Theorem 2. After the application of the PBnB algorithm for k iterations, the concentration of points from
+the δtarget level set in the level set approximation ˜Σk has a lower bound,
+                    ν  ˜Σk TLH(δtarget,S)  ≥(δtarget −δshared ·(1−γ))−ε
+                                                                                                                 k )                                   ν(˜Σk)                1−ν(ΣP                                                                             ν(S)
+
+with probability (1−α)4, where ΣPk is the set of pruned sub-regions after k iterations of the PBnB algorithm.
+
+Proof.   By deﬁnition of the level set approximation ˜Σk, we note that
+                                ν  ˜Σk = ν (S)−ν ΣPk   .                                       (5)
+
+
+      ν   ˜Σk \ LH(δtarget,S) = ν  LH(δtarget,S)\ΣPk = ν   LH(δtarget,S) \ LL(δshared,S) \ΣPk
+
+This is strictly
+
+                = ν  LH(δtarget,S) \ LL(δshared,S)\ ΣPk \ LL(δshared,S)
+
+                = ν  LH(δtarget,S) \ LL(δshared,S) −ν  ΣPk \ LL(δshared,S)
+
+and applying Theorem 1 we get
+
+                 ≥ν (S)·(δtarget −δshared ·(1−γ))−ν  ΣPk \ LL(δshared,S)   .
+
+Theorem 6 from (Huang and Zabinsky 2013) which states that at iteration k of the PBnB algorithm, the
+volume of the incorrectly pruned regions does not exceed ε with probability (1−α)4, that is,
+
+                    P ν  LL(δshared,S) \ ΣPk ≤ε  ≥(1−α)4,
+
+and combined with above, results in
+
+   ν (S)·(δtarget −δshared ·(1−γ))−ν  ΣPk \ LL(δshared,S) ≥ν (S)·(δtarget −δshared ·(1−γ))−ε    (6)
+
+with probability (1−α)4. Combining (4) with (6) we obtain
+
+   ν   ˜Σk \ LH(δtarget,S) ≥ν (S)·(δtarget −δshared ·(1−γ))−ε
+
+and dividing by ν  ˜Σk  and using (5), we get
+   ν  ˜Σk TLH(δtarget,S)  ≥(δtarget −δshared ·(1−γ))−ε
+                                                                             k )            ν(˜Σk)                1−ν(ΣP                                                    ν(S)
+
+with probability (1−α)4.                                         ■
+
+
+                                        2062
+
+=== PAGE 7 ===
+                                        Linz, Huang, and Zabinsky
+
+Theorems 1 and 2 imply that given values of α and ε, we can get a level set approximation ˜Σk with a
+signiﬁcantly higher concentration of solutions in the target quantile, LH(δtarget,S), than in S.
+
+5  NUMERICAL TESTS
+
+We explore the utility of level set approximation for multi-ﬁdelity optimization with numerical tests on
+common test functions. Similar to previous multi-ﬁdelity models, the use of numerical test functions allows
+an examination of optimization performance for closely related “high” ﬁdelity and “low” ﬁdelity functions.
+While the proposed algorithm could be used for mixed integer and continuous variables, the initial tests
+focus on problems within a continuous domain without noise.  First, we examine the one dimensional
+test example used in Xu et al. (2016), with the next section looking at “high” ﬁdelity and “low” ﬁdelity
+functions based on a set of common multi-dimensional non-convex test functions from Ali et al. (2005).
+
+5.1 Test Example in One Dimension
+
+The algorithm is initially tested on the function used in Xu et al. (2016), where the high-ﬁdelity function
+can be expressed as a one-dimensional analytical function:
+
+                       sin6 (0.09πx)                   x−40         x+10
+          fH(x) =               +0.1·cos(0.5π)+0.5·         +0.4·sin      π   .        (7)
+                  22  22((x−10)/80)2                        60              100
+
+For purposes of this paper’s focus on continuous domains, we use the domain S = [0,100]. We subtract the
+original function from the maximum 1.4277 to create a positive value minimization problem with a global
+minimum of 0. The corresponding low-ﬁdelity function to the high-ﬁdelity function in (7) is developed by
+                                                                sin6(0.09πx)
+dropping all but the ﬁrst terms, so that fL(x) =                        .
+                                                             22  22((x−10)/80)2
+    For analysis, we approximate the overlap between LH(δshared,S) and LL(δshared,S) for δshared = 0.3 as
+ˆγ, such that
+
+                                                         ˆγ ≈ν(LH(δshared,S)TLL(δshared,S)) .                                 (8)
+                                            ν(LH(δshared,S)
+We determine  ˆγ = 0.90, for this example, by dividing the domain into 100 regions and approximating
+whether each falls into LH(δshared,S) or LL(δshared,S) based on a uniform sample of 8000 points. Therefore
+after applying Algorithm 1 with adequate level set approximation, we are guaranteed to improve the
+concentration of points within target-quantiles greater than 0.04 based on Corollary 1.
+    Setting δshared = 0.3, B = 2,α = 0.1, Nlow = 50000, we run the PBnB algorithm to generate an level
+set approximation ˜Σk of LL(δshared,S). Subsequently, 10000 high-ﬁdelity evaluations are taken both from
+˜Σk (as speciﬁed in Step 4. of Algorithm 1) and from S, uniformly.
+    Conducting 30 experiments, we can obtain the number of points that are sampled inside a range of target
+quantiles (10%,5%,1%) relative to the number of high-ﬁdelity function evaluations. Figure 2 plots the
+number of points sampled within three different quantiles on the “high-ﬁdelity” function based on sampling
+from the entire domain, S, (solid lines) and sampling from ˜Σk (broken lines). Figure 2 demonstrates that,
+for an equivalent number of sample points, sampling on ˜Σk results in signiﬁcantly more points being found
+inside the 10%, 5% 1% target quantiles.
+   We observe generally that sampling on the level set approximation ˜Σk will improve the probability of
+sampling points inside the LH(δtarget,S) for δtarget ≥0.04 by Corollary 1. However, from Figure 2, we
+notice that sampling points inside LH(δtarget,S) with δtarget = 0.01 is improved even without the theoretical
+guarantee.
+
+
+
+
+
+                                        2063
+
+=== PAGE 8 ===
+                                        Linz, Huang, and Zabinsky
+
+
+
+
+
+Figure 2: Number of sample points within target quantiles (δtarget = 10%,5%,1%) from either the level
+set approximation ˜Σk with δshared = 0.3 (broken line), or random sampling on the entire domain S (solid
+line) for the one-dimensional test function in (7). The vertical axis shows the number of points sampled,
+averaged across 30 experiments. The horizontal axis tracks the number of high-ﬁdelity function evaluations.
+
+5.2 Test Examples in Multiple Dimensions
+
+We further examine a selection of common non-convex test functions. To reliably control the volume of
+overlap between different level sets, we construct a high and low ﬁdelity model based on an offset value
+in the low-ﬁdelity test function.
+
+                                    fL(x+ χ) = fH(x)                                           (9)
+
+where χ is a constant offset. For our tests, we examine three common non-convex test functions used in
+Ali et al. (2005), which can be summarized with their selected offsets.
+
+    1.  Rosenbrock Function: fL(x) = ∑n−1i=1 [100· xi+1 −x2i 2+(xi −1)2] in two dimensions on the domain
+      S = {[−2,2],[−2,2]} with a true minimum at (1,1) with value 0. We use an offset χ = (−0.2,−0.2)
+      which results in an estimated overlap in two dimensions as ˆγ = 0.80 at δshared = 0.3, ˆγ = 0.69 at
+         δshared = 0.20, and ˆγ = 0.44 at δshared = 0.10.
+    2.  Sinusoidal Function:  fL(x) = −[A·∏ni=1 sin(xi −z)+∏ni=1 sin(B·(xi −z))] with A = 2.5, B = 5,
+        z = 30 in two dimensions on the domain S = {[0,180],[0,180]} with a true minimum at (90,90)
+       with value −3.5. We use an offset χ = (−5,−5) which results in an estimated overlap in two
+       dimensions as ˆγ = 0.81 at δshared = 0.20, ˆγ = 0.78 at δshared = 0.3, and ˆγ = 0.65 at δshared = 0.10.
+    3.  Griewank Function (Problem):  fL(x) = 1 + 40001 ∑ni=1 x2i −∏ni=1 cos  √xixi   with the constraints
+       {[−5,5],[−5,5]} With true optimum at f(x∗) = 0 with x∗= (0,...,0).  There are an unknown
+      number of local minimum. We use an offset χ = (−0.2,−0.2) which results in an estimated
+       overlap in two dimensions as ˆγ = 0.88 at δshared = 0.3, ˆγ = 0.85 at δshared = 0.20, and ˆγ = 0.76 at
+         δshared = 0.10.
+
+The  ˆγ values for each of the test functions and offsets are computed using a mesh division method (50
+divisions for each dimension with 2000 sample points from each sub-region). Based on Corollary 1, we can
+guarantee sampling within LL(δshared = 0.3,S) will increase the chance of candidate points in LH(δtarget,S)
+
+
+                                        2064
+
+=== PAGE 9 ===
+                                        Linz, Huang, and Zabinsky
+
+for δtarget ≥0.08 for the Rosenbrock, for δtarget ≥.08 for the Sinusoidal function, and δtarget ≥0.05 for
+the Griewank function.
+
+
+
+
+
+Figure 3: A plot of the intersecting level sets between the high-ﬁdelity and low-ﬁdelity models for the
+Rosenbrock, Sinusoidal, and Griewank functions. The δshared = 0.3 level set approximation for the low-
+ﬁdelity model is inside the light shaded area, the δshared = 0.3 level set for the high-ﬁdelity model is outlined
+by the broken line, and the δtarget = 0.1 level set for the high-ﬁdelity model is shown inside the solid line.
+
+   Using Algorithm 1 with δshared = 0.3 we can develop an approximate level set using the same parameters
+from section 5.1. This results in a level set approximation of hyper-rectangles ˜Σk for each of the described
+test functions that can be illustrated in Figure 3. Figure 3 plots the δshared = 0.3 level sets for the high-ﬁdelity
+function (inside-the dash-dot line), the approximated level set for the low-ﬁdelity function (inside the shaded
+rectangles), and the high-ﬁdelity target level set (for δtarget = 0.1). We can see that, in all three functions,
+there is signiﬁcant overlap between high-ﬁdelity target level sets and the approximated level sets.
+   As in the one-dimensional test, we compare the number of generated candidate solutions in LH(δtarget,S)
+when sampling uniformly from the approximated level set, ˜Σk, versus uniform sampling on the entire domain
+S. In Figure 4 we plot the number of points found in the 10%,5%,1% target quantiles. This comparison
+demonstrates that sampling on the approximated level set improves the number of generated candidate
+solutions for the selected test functions, practically, even for δtarget levels that are lower than speciﬁed in
+Assumption 1.
+   We also examine the effect of using Algorithm 1 to ﬁnd minimum function values using a variety of
+different δshared-levels. In Figure 5, we plot the minimum values sampled from a variety of approximated level
+sets with different δshared quantile levels. The average log minimum values (averaged over 30 experiments)
+are plotted versus the number of function evaluations and compared with random sampling on the entire
+domain. The plots in Figure 5 demonstrate that the sampling from any of the approximated level sets
+improves the minimum value found over uniform sampling on the domain. While the Rosenbrock function
+shows that sampling on each approximated level set performs similarly for different values of δshared, the
+approximated level sets using lower δshared values improve the sampling for the Sinusoidal and Griewank
+functions.
+
+6  DISCUSSION
+
+The paper outlines an approach to multi-ﬁdelity optimization by approximating a low-ﬁdelity level set
+in order to improve the sampling of a high-ﬁdelity function. Using the PBnB algorithm to approximate
+a level set, the algorithm conducts a high-ﬁdelity random search in a generated set of hyper-rectangles
+
+
+
+                                        2065
+
+=== PAGE 10 ===
+                                        Linz, Huang, and Zabinsky
+
+
+
+
+
+Figure 4: Number of sampled points within target quantiles (δtarget = 10%,5%,1%) from either the level set
+approximation ˜Σk generated by the PBnB algorithm with δshared = 0.3 (broken line), or random sampling
+on the entire domain S (solid line) for the Rosenbrock, Sinusoidal, and Griewank Functions. The vertical
+axis shows the number of points sampled, averaged across 30 experiments. The horizontal axis tracks the
+number of high-ﬁdelity function evaluations.
+
+that approximate the level set of given low-ﬁdelity model. Given sufﬁciently overlapping level sets, the
+concentration of points inside the approximated level set (and therefore the efﬁciency of a random search
+performed there) will be improved.
+   The usefulness of this algorithm is demonstrated by its application to pairs of low-ﬁdelity and high-
+ﬁdelity test functions. In all cases (with a selection of the δshared that creates a large amount of overlap
+between the level sets of high-ﬁdelity and low-ﬁdelity models), the efﬁciency of the algorithm in sampling
+candidate points from a target level set is improved.
+   The largest challenge with the implementation of the algorithm is selecting a δshared where both the high
+and low-ﬁdelity level sets overlap. However, given that the a low-ﬁdelity model will likely have broadly
+similar behavior to the high-ﬁdelity model with a sufﬁciently high δshared, there is likely to be signiﬁcant
+amount of overlap when δshared is not small.
+   One potential extension is to use alternate searches on both the high and low-ﬁdelity models. First
+using the low-ﬁdelity model to prune away areas of the domain that are unﬁt (that do not fall within a very
+high δshared level set) and subsequently using the high-ﬁdelity model to determine whether it is likely that
+a smaller δshared level set can be used to further focus sampling. This also might provide an opportunity to
+use a shifting value of δshared based on observed properties of the high-ﬁdelity function. Another extension
+could explore the possibility of modifying the the low-ﬁdelity model based on statistical tests for correlation
+between low-ﬁdelity and high-ﬁdelity models within various sub-regions which could account for regions
+of the domain where the two models have poor or negative correlation.
+
+ACKNOWLEDGMENTS
+
+This work was supported in part by the National Science Foundation (NSF) under Grant CMMI-1632793.
+
+
+
+
+
+                                        2066
+
+=== PAGE 11 ===
+                                        Linz, Huang, and Zabinsky
+
+
+
+
+
+Figure 5: Minimum objective function value (log) averaged across 30 experiment replications for uniform
+sampling on the entire domain (solid lines) and uniform sampling from the level set approximation ˜Σk for
+δshared = 0.3, 0.2, and 0.1 respectively. Three test functions are examined: Rosenbrock, Sinusoidal, and
+Griewank.
+
+REFERENCES
+
+Ali, M. M., C. Khompatraporn, and Z. B. Zabinsky. 2005. “A Numerical Evaluation of Several Stochastic
+    Algorithms on Selected Continuous Global Optimization Test Problems”. Journal of Global Optimiza-
+    tion 31 (4): 635–672.
+Barton, R. R., and M. Meckesheimer. 2006. Chapter 18 Metamodel-Based Simulation Optimization,
+   Volume 13. Elsevier.
+Chiu, C.-c., J. T. Lin, and S. Zhang. 2016. “Improving the Efﬁciency of Evolutionary Algorithms for
+    Large-Scale Optimization with Multi-Fidelity Models”. In Proceedings of the 2016 Winter Simulation
+    Conference, edited by T. M. K. Roeder, P. Frazier, R. Szechtman, E. Zhour, T. Huschka, and S. Chick,
+    815–826. Piscataway, New Jersey: Institute of Electrical and Electronics Engineers, Inc.
+Forrester, A. I. J., A. S´obester, and A. J. Keane. 2007. “Multi-Fidelity Optimization via Surrogate Modelling”.
+    Proceedings: Mathematical, Physical and Engineering Sciences 463 (2088): pp. 3251–3269.
+Huang, E., J. Xu, S. Zhang, and C. H. Chen. 2015. “Multi-ﬁdelity Model Integration for Engineering
+    Design”. Procedia Computer Science 44 (C): 336–344.
+Huang, H., and Z. B. Zabinsky. 2013. “Adaptive Probabilistic Branch and Bound with Conﬁdence Intervals
+    for Level Set Approximation”. In Proceedings of the 2013 Winter Simulation Conference, edited by
+    R. Pasupathy, S.-H. Kim, A. Tolk, R. Hill, and M. E. Kuhl, 4146–4157. Piscataway, New Jersey:
+     Institute of Electrical and Electronics Engineers, Inc.
+Li, H., Y. Li, L. H. Chew, and E. Peng. 2015. “Multi-Objective Multi-Fidelity Optimization with Ordinal
+    Transformation and Optimal Sampling”. In Proceedings of the 2015 Winter Simulation Conference,
+    edited by L. Yilmaz, W. Chan, I. Moon, T. Roeder, C. Macal, and M. Rossetti, Volume 1, 1689–1699.
+    Piscataway, New Jersey: Institute of Electrical and Electronics Engineers, Inc.
+Li, H., G. Pedrielli, C.-h. Chen, M. Chen, L. H. Lee, and E. P. Chew. 2016. “V-Shaped Sampling Based on
+    Kendall-Distance to Enhance Optimization with Ranks”. In Proceedings of the 2016 Winter Simulation
+    Conference, edited by T. M. K. Roeder, P. Frazier, R. Szechtman, E. Zhour, T. Huschka, and S. Chick,
+    671–681. Piscataway, New Jersey: Institute of Electrical and Electronics Engineers, Inc.
+
+
+
+
+                                        2067
+
+=== PAGE 12 ===
+                                        Linz, Huang, and Zabinsky
+
+Molina-Crist´obal, A., P. R. Palmer, B. A. Skinner, G. T. Parks, A. Molina-Cristobal, P. R. Palmer, B. A.
+    Skinner, and G. T. Parks. 2010. “Multi-ﬁdelity Simulation Modelling in Optimization of a Submarine
+    Propulsion System”. 2010 IEEE Vehicle Power and Propulsion Conference, VPPC 2010:1–6.
+Qiu, Y., J. Song, and Z. Liu. 2016. “A Simulation Optimization on the Hierarchical Healthcare Delivery
+   System Patient Flow Based on Multi-Fidelity Models”. International Journal of Production Research 54
+    (21): 6478–6493.
+Xu, J., S. Zhang, and C.-h. Chen. 2014. “Efﬁcient Multi-Fidelity Simulation Optimization”. In Proceedings
+    of the 2014 Winter Simulation Conference, edited by A. Tolk, S. Diallo, I. Ryzhov, L. Yilmaz, S. Buckley,
+   and J. Miller, 3940–3951. Piscataway, New Jersey: Institute of Electrical and Electronics Engineers,
+    Inc.
+Xu,  J., S. Zhang, E. Huang, and C.-h. Chen. 2016. “MO 2 TOS: Multi-Fidelity Optimization with
+    Ordinal Transformation and Optimal Sampling”. Asia-Paciﬁc Journal of Operational Research 33 (3):
+    1650017:1–26.
+
+AUTHOR BIOGRAPHIES
+
+DAVID D. LINZ is a PhD candidate in the Department of Industrial and Systems Engineering at the Uni-
+versity of Washington. His research interests include stochastic optimization, and simulation optimization
+with applications to healthcare strategy. His e-mail address is ddlinz@uw.edu.
+
+HAO HUANG is an Assistant Professor in the Department of Industrial Engineering and Management at
+the Yuan Ze University at Taoyuan, Taiwan. His research interests include simulation optimization and
+healthcare applications. His e-mail address is haohuang@saturn.yzu.edu.tw.
+
+ZELDA B. ZABINSKY is a Professor in the Department of Industrial and Systems Engineering at the
+University of Washington, with adjunct appointments in the departments of Electrical Engineering, Me-
+chanical Engineering, and Civil and Environmental Engineering. She is an IIE Fellow. She has published
+numerous papers in the areas of global optimization, algorithm complexity, and optimal design of composite
+structures. Professor Zabinsky’s research interests are in global optimization under uncertainty for complex
+systems. Her email address is zelda@u.washington.edu.
+
+
+
+
+
+                                        2068

@@ -1,0 +1,806 @@
+
+=== PAGE 1 ===
+             Max-value Entropy Search for Efﬁcient Bayesian Optimization
+
+
+
+                                                Zi Wang 1  Stefanie Jegelka 1
+
+
+                         Abstract                   Among the most popular ones range the Gaussian process
+                                                                 upper conﬁdence bound (GP-UCB) (Auer, 2002; Srinivas
+              Entropy Search (ES) and  Predictive Entropy
+                                                                                  et al., 2010), probability of improvement (PI) (Kushner,
+              Search (PES) are popular and empirically suc-
+                                                                     1964), and expected improvement (EI) (Mo˘ckus, 1974).
+                cessful Bayesian Optimization techniques. Both
+                                                                             Particularly successful recent additions are entropy search
+                 rely on a compelling information-theoretic mo-
+                                                                 (ES) (Hennig & Schuler, 2012) and predictive entropy2018          tivation, and maximize the information gained                                                                      search (PES) (Hern´andez-Lobato et al., 2014), which aim
+               about the arg max of the unknown function; yet,
+                                                                             to maximize the mutual information between the queried
+               both are plagued by the expensive computation
+                                                                         points and the location of the global optimum.Jan          for estimating entropies. We propose a new crite-
+2          rion, Max-value Entropy Search (MES), that in-       ES and PES are effective in the sense that they are query-
+                stead uses the information about the maximum         efﬁcient and identify a good point within competitively few
+                function value. We show relations of MES to           iterations, but determining the next query point involves
+                other Bayesian optimization methods, and es-         very expensive computations. As a result, these methods
+                 tablish a regret bound. We observe that MES         are most useful if the black-box function requires a lot of
+               maintains or improves the good empirical perfor-          effort to evaluate, and are relatively slow otherwise. More-
+            mance of ES/PES, while tremendously lighten-          over, they rely on estimating the entropy of the arg max of
+               ing the computational burden. In particular, MES         the function. In high dimensions, this estimation demands[stat.ML]
+                   is much more robust to the number of samples         a large number of samples from the input space, which can
+              used for computing the entropy, and hence more         quickly become inefﬁcient.
+                efﬁcient for higher dimensional problems.
+                                              We propose a twist to the viewpoint of ES and PES that re-
+                                                                               tains the information-theoretic motivation and empirically
+                                                                        successful query-efﬁciency of those methods, but at a much
+          1. Introduction                                       reduced computational cost. The key insight is to replace
+                                                                         the uncertainty about the arg max with the uncertainty          Bayesian optimization (BO) has become a popular and ef-
+                                                                   about the maximum function value. As a result, we refer            fective way for black-box optimization of nonconvex, ex-
+                                                                             to our new method as Max-value Entropy Search (MES).          pensive functions in robotics, machine learning, computer
+                                                      As opposed to the arg max, the maximum function value            vision, and many other areas of science and engineering
+                                                                                lives in a one-dimensional space, which greatly facilitates          (Brochu et al., 2009; Calandra et al., 2014; Krause & Ong,
+                                                                         the estimation of the mutual information via sampling. We          2011; Lizotte et al., 2007; Snoek et al., 2012; Thornton
+                                                                      explore two strategies to make the entropy estimation ef-            et al., 2013; Wang et al., 2017). In BO, a prior is posed on
+                                                                           ﬁcient: an approximation by a Gumbel distribution, and aarXiv:1703.01968v3    the (unknown) objective function, and the uncertainty given
+                                                         Monte Carlo approach that uses random features.         by the associated posterior is the basis for an acquisition
+           function that guides the selection of the next point to query   Our contributions are as follows:  (1) MES, a variant of
+           the function. The selection of queries and hence the acqui-    the entropy search methods, which enjoys efﬁcient com-
+            sition function is critical for the success of the method.        putation and simple implementation; (2) an intuitive analy-
+                                                                                     sis which establishes the ﬁrst connection between ES/PES           Different BO techniques differ in this acquisition function.
+                                                              and the previously proposed  criteria GP-UCB, PI and
+             1Computer Science and Artiﬁcial Intelligence Laboratory,   EST (Wang et al., 2016), where the bridge is formed by
+           Massachusetts Institute of Technology, Massachusetts, USA. Cor-   MES; (3) a regret bound for a variant of MES, which, to
+           respondence to: Zi Wang <ziw@csail.mit.edu>, Stefanie Jegelka                                                                   our knowledge, is the ﬁrst regret bound established for any
+           <stefje@csail.mit.edu>.
+                                                                            variant of the entropy search methods; (4) an extension of
+           Proceedings of the 34 th International Conference on Machine   MES to the high dimensional settings via additive Gaus-
+           Learning, Sydney, Australia, PMLR 70, 2017. Copyright 2017    sian processes; and (5) empirical evaluations which demon-
+          by the author(s).
+
+=== PAGE 2 ===
+                           Max-value Entropy Search for Efﬁcient Bayesian Optimization
+
+strate that MES identiﬁes good points as quickly or better    covariance  of  the  function component f (m)  can  be
+than ES/PES, but is much more efﬁcient and robust in es-     inferred  as µ(m)t  (x) =  k(m)t  (x)T(Kt + σ2I)−1yt
+timating the mutual information, and therefore much faster                                                     and k(m)t   (x, x′) =  k(m)(x, x′) −k(m)t  (x)T(Kt +
+than its input-space counterparts.                        σ2I)−1k(m)t   (x′), where k(m)t  (x) = [k(m)(xi, x)]xi∈Dt
+After acceptance of this work, we learned that Hoffman &    and Kt = hPMm=1 k(m)(xi, xj)i         For simplicity,Ghahramani (2015) independently arrived at the acquisi-                                     xi,xj∈Dt.
+tion function in Eq. (5). Yet, our approximation (Eq. (6))   we use the shorthand k(m)(x, x′) = k(m)(xAm, x′Am).
+is different, and hence the actual acquisition function we
+evaluate and analyze is different.                                2.3. Evaluation Criteria
+
+                                       We use two types of evaluation  criteria for BO, sim-
+2. Background                                            ple regret and inference regret.   In each iteration, we
+                                                       choose to evaluate one input xt  to “learn” where theOur goal is to maximize a black-box function f  : X →R
+                                                       arg max of the function  is.  The simple regret rT =where X ⊂Rd and X is compact. At time step t, we select
+                                           maxx∈X f(x) −maxt∈[1,T ] f(xt) measures the value of
+point xt and observe a possibly noisy function evaluation                                                              the best queried point so far.  After all queries, we may
+yt = f(xt) + ϵt, where ϵt ∼N(0, σ2) are i.i.d. Gaus-                                                                   infer an arg max of the function, which is usually chosen
+sian variables. We use Gaussian processes (Rasmussen &
+                                                             as ˜xT = arg maxx∈X µT (x) (Hennig & Schuler, 2012;
+Williams, 2006) to build a probabilistic model of the black-
+                                                         Hern´andez-Lobato et al., 2014). We denote the inference
+box function to be optimized. For high dimensional cases,
+                                                                  regret as RT = maxx∈X f(x) −f(˜xT ) which character-
+we use a variant of the additive Gaussian process (Duve-
+                                                                 izes how satisfying our inference of the arg max is.
+naud et al., 2011; Kandasamy et al., 2015). For complete-
+ness, we here introduce some basics of GP and add-GP.
+                                                        3. Max-value Entropy Search
+2.1. Gaussian Processes                                                       Entropy search methods use an information-theoretic per-
+Gaussian processes (GPs) are distributions over functions,    spective to select where to evaluate.  They ﬁnd a query
+and popular priors for Bayesian nonparametric regres-    point that maximizes the information about the location
+sion.  In a GP, any ﬁnite set of function values has a  x∗= arg maxx∈X f(x) whose value y∗= f(x∗) achieves
+multivariate Gaussian distribution. A Gaussian process    the global maximum of the function f. Using the negative
+GP(µ, k)  is fully speciﬁed by a mean function µ(x)     differential entropy of p(x∗|Dt) to characterize the uncer-
+and covariance (kernel) function k(x, x′).    Let f be     tainty about x∗, ES and PES use the acquisition functions
+a function sampled from GP(µ, k).  Given the observa-
+                                                       αt(x) = I({x, y}; x∗| Dt)                           (1)
+tions Dt = {(xτ, yτ)}tτ=1, we obtain the posterior mean
+µt(x) = kt(x)T(Kt +σ2I)−1yt and posterior covariance     = H (p(x∗| Dt)) −E [H(p(x∗| Dt ∪{x, y}))] (2)
+kt(x, x′) = k(x, x′)−kt(x)T(Kt +σ2I)−1kt(x′) of the     = H(p(y | Dt, x)) −E [H(p(y | Dt, x, x∗))] .    (3)
+function via the kernel matrix Kt = [k(xi, xj)]xi,xj∈Dt
+                                           ES uses formulation (2), in which the expectation is over
+and kt(x) = [k(xi, x)]xi∈Dt (Rasmussen & Williams,
+                                                        p(y|Dt, x), while PES uses the equivalent, symmetric for-2006). The posterior variance is σ2t (x) = kt(x, x).
+                                                         mulation (3), where the expectation is over p(x∗|Dt). Un-
+                                                                  fortunately, both p(x∗|Dt) and its entropy is analytically
+2.2. Additive Gaussian Processes
+                                                                  intractable and have to be approximated via expensive com-
+Additive Gaussian  processes (add-GP) were proposed     putations.  Moreover, the optimum may not be unique,
+in (Duvenaud et al., 2011), and analyzed in the BO set-    adding further complexity to this distribution.
+ting in (Kandasamy et  al., 2015).   Following the  lat-                                       We follow the same information-theoretic idea but propose
+ter, we assume that the function f  is a sum of inde-                                                         a much cheaper and more robust objective to compute. In-
+pendent functions sampled from Gaussian processes that
+                                                              stead of measuring the information about the argmax x∗,
+are active on disjoint sets Am of input dimensions.  Pre-                                           we use the information about the maximum value y∗=
+                             =cisely, f(x) = PMm=1 f (m)(xAm), with Ai ∩Aj                                                       f(x∗). Our acquisition function is the gain in mutual in-                                              (m)∅for  all  i  ̸=   j,   | ∪Mi=1 Ai| =  d, and f   ∼                                                          formation between the maximum y∗and the next point we
+GP(µ(m), k(m)), for  all m ≤M (M ≤d < ∞).                                                              query, which can be approximated analytically by evaluat-
+As a  result of  this decomposition,  the function f  is                                                           ing the entropy of the predictive distribution:
+distributed according to GP(PMm=1 µ(m), PMm=1 k(m)).
+Given a set of noisy observations Dt = {(xτ, yτ)}tτ=1     αt(x) = I({x, y}; y∗| Dt)                            (4)
+where yτ ∼  N(f(xτ), σ2),  the  posterior mean and                                  = H(p(y | Dt, x)) −E[H(p(y | Dt, x, y∗))]         (5)
+
+=== PAGE 3 ===
+                           Max-value Entropy Search for Efﬁcient Bayesian Optimization
+
+ ≈1 X   γy∗(x)ψ(γy∗(x)) −log(Ψ(γy∗(x)))   (6)    Algorithm 1 Max-value Entropy Search (MES)
+  K               2Ψ(γy∗(x))                                       1: function MES (f, D0)       y∗∈Y∗
+                                                                          2:    for t = 1, · · · , T do
+where ψ is the probability density function and Ψ the cu-       3:      αt−1(·) ←APPROX-MI (Dt−1)
+mulative density function of a normal distribution, and       4:     xt ←arg maxx∈X αt−1(x)
+γy∗(x) =  y∗−µt(x)σt(x)   . The expectation in Eq. (5) is over       5:      yt ←f(xt) + ϵt, ϵt ∼N(0, σ2)
+p(y∗|Dn), which is approximated using Monte Carlo esti-       6:    Dt ←Dt−1 ∪{xt, yt}
+mation by sampling a set of K function maxima. Notice       7:   end for
+that the probability in the ﬁrst term p(y|Dt, x) is a Gaus-       8: end function
+sian distribution with mean µt(x) and variance kt(x, x).
+The probability in the second term p(y|Dn, x, y∗) is a       9: function Approx-MI (Dt)
+truncated Gaussian distribution: given y∗, the distribution     10:     if Sample with Gumbel then
+of y needs to satisfy y <  y∗.  Importantly, while ES     11:      approximate Pr[ˆy∗< y] with G(a, b)
+and PES rely on the expensive, d-dimensional distribution     12:     sample a K-length vector r ∼Unif([0, 1])
+p(x∗|Dt), here, we use the one-dimensional p(y∗|Dn),     13:   y∗←a −b log(−log r)
+which is computationally much easier.                          14:    else
+                                                                  15:      for i = 1, · · · , K do
+It may not be immediately intuitive that the value should                                                                  16:       sample ˜f ∼GP(µt, kt | Dt)
+bear sufﬁcient information for a good search strategy. Yet,                                                                  17:          y∗(i) ←maxx∈X ˜f(x)
+the empirical results in Section 5 will demonstrate that this                                                                  18:     end for
+strategy is typically at least as good as ES/PES. From a                                                                  19:     y∗←[y∗(i)]Ki=1
+formal perspective, Wang et al. (2016) showed how an esti-                                                                  20:   end if
+mate of the maximum value implies a good search strategy                                                                  21:   return αt(·) in Eq. (6)
+(EST). Indeed, Lemma 3.1 will make the relation between                                                                  22: end function
+EST and a simpler, degenerate version of MES explicit.
+
+Hence,  it remains to determine how to sample y∗. We     [0, 1] and ﬁnd z such that Pr[y∗< z] = r. A binary search
+propose two strategies: (1) sampling from an approxima-     for z to accuracy δ requires O(log 1δ ) queries to the CDF,
+tion via a Gumbel distribution; and (2) sampling functions                                                     and each query takes O(|ˆX|) ≈O(nd) time, so we obtain
+from the posterior Gaussian distribution and maximizing                                    1                                                      an overall time of O(M|ˆX| log δ ) for drawing M samples.the functions to obtain samples of y∗. We present the MES
+algorithm in Alg. 1.                                  To sample more  efﬁciently, we  propose  a O(M +
+                                                                               |ˆX| log 1δ )-time strategy, by approximating the CDF by a
+3.1. Gumbel Sampling                                                                                                                        b                                               Gumbel distribution: Pr[y∗< z] ≈G(a, b) = e−e−z−a .                                  c
+The marginal distribution of f(x) for any x is a one-    This choice is motivated by the Fisher-Tippett-Gnedenko
+dimensional Gaussian, and hence the distribution of y∗may    theorem (Fisher, 1930), which states that the maximum of
+be viewed as the maximum of an inﬁnite collection of de-    a set of i.i.d. Gaussian variables is asymptotically described
+pendent Gaussian random variables. Since this distribution    by a Gumbel distribution (see the appendix for further de-
+is difﬁcult to compute, we make two simpliﬁcations. First,      tails). This does not in general extend to non-i.i.d. Gaus-
+we replace the continuous set X by a discrete (ﬁnite), dense    sian variables, but we nevertheless observe that in practice,
+subset ˆX of representative points. If we select ˆX to be an ϵ-     this approach yields a good and fast approximation.
+cover of X and the function f is Lipschitz continuous with                                       We sample from the Gumbel distribution via the Gumbel
+constant L, then we obtain a valid upper bound on f(X) by                                                               quantile function: we sample r uniformly from [0, 1], and
+adding ϵL to any upper bound on f(ˆX).                                                                            let the sample be y = G−1(a, b) = a −b log(−log r).
+Second, we use a “mean ﬁeld” approximation and treat the   We set the appropriate Gumbel distribution parameters a
+function values at the points in ˆX as independent. This ap-    and b by percentile matching and solve the two-variable
+proximation tends to over-estimate the maximum; this fol-     linear equations a −b log(−log r1) =  y1 and a −
+lows from Slepian’s lemma if k(x, x′) ≥0. Such upper    b log(−log r2) =  y2, where Pr[y∗<  y1] =  r1 and
+bounds still lead to optimization strategies with vanishing   Pr[y∗< y2] = r2.  In practice, we use r1 = 0.25 and
+regret, whereas lower bounds may not (Wang et al., 2016).    r2 = 0.75 so that the scale of the approximated Gumbel
+                                                                  distribution is proportional to the interquartile range of the
+We sample from the approximation ˆp(y∗|Dn) via its cu-   CDF ˆPr[y∗< z].
+mulative distribution function (CDF) Pr[y∗ <  z] =                c
+Qx∈ˆX Ψ(γz(x)). That means we sample r uniformly from
+
+=== PAGE 4 ===
+                           Max-value Entropy Search for Efﬁcient Bayesian Optimization
+
+3.2. Sampling y∗via Posterior Functions                    Proof. The equivalence among 2,3,4 is stated in Lemma
+                                                             2.1 in (Wang et al., 2016).  What remains to be shown
+For an alternative sampling strategy we follow (Hern´andez-
+                                                                            is the equivalence between 1 and 2. When using a sin-
+Lobato et al., 2014): we draw functions from the poste-
+                                                              gle y∗in MES, the next point to evaluate is chosen by
+rior GP and then maximize each of the sampled functions.                                   ψ(γy∗(x))
+                                                     maximizing αt(x) = γy∗(x) 2Ψ(γy∗(x)) −log(Ψ(γy∗(x)))Given the observations Dt = {(xτ, yτ)tτ=1}, we can ap-
+proximate the posterior Gaussian process using a 1-hidden-    and γy∗=  y∗−µt(x)σt(x)   .  For EST with m = y∗, the next
+layer neural network ˜f(x) = aTt φ(x) where φ(x) ∈RD     point to evaluate is chosen by minimizing γy∗(x). Let us
+is a vector of feature functions (Neal, 1996; Rahimi et al.,    deﬁne a function g(u) = u 2Ψ(u)ψ(u) −log(Ψ(u)).  Clearly,
+2007) and the Gaussian weight at ∈RD is distributed ac-                                                    αt(x) = g(γy∗(x)). Because g(u) is a monotonically de-
+cording to a multivariate Gaussian N(νt, Σt).                                                             creasing function, maximizing g(γy∗(x)) is equivalent to
+Computing  φ(x).   By  Bochner’s  theorem  (Rudin,    minimizing γy∗(x). Hence 1 and 2 are equivalent.
+2011),  the  Fourier transform  ˆk  of a continuous and
+translation-invariant kernel k is guaranteed to be a prob-     3.4. Regret Bound
+ability  distribution.   Hence we can  write  the  kernel
+                                                 The connection with EST directly leads to a bound on the
+of the GP to be k(x, x′) =  Eω∼ˆk(ω)[eiωT(x−x′)] =    simple regret of MES, when using only one sample of y∗.
+Ec∼U[0,2π]Eˆk[2 cos(ωTx + c) cos(ωTx′ + c)] and approx-   We prove Theorem 3.2 in the appendix.
+imate the expectation by k(x, x′) ≈φT(x)φ(x′) where                                              Theorem 3.2 (Simple Regret Bound). Let F be the cumu-
+    q 2
+φi(x) =   D cos(ωTi x + ci), ωi ∼ˆκ(ω), and ci ∼     lative probability distribution for the maximum of any func-
+U[0, 2π] for i = 1, . . . , D.                                      tion f sampled from GP(µ, k) over the compact search
+                                                        space X ⊂  Rd, where k(x, x′) ≤  1, ∀x, x′ ∈  X.
+Computing νt, Σt. By writing the GP as a random linear                                                           Let f∗ = maxx∈X f(x) and w =  F(f∗) ∈(0, 1),
+combination of feature functions aTt φ(x), we are deﬁn-    and assume the observation noise is iid N(0, σ).   If in
+ing the mean and covariance of the GP to be µt(x) =                                                      each iteration  t,  the query point  is chosen as xt =
+νTφ(x) and k(x, x′) =  φ(x)TΣtφ(x′).   Let Z =                             ψ(γyt∗(x))
+[z1, · · · , zt] ∈RD×t, where zτ := φ(xτ) ∈RD. The    arg maxx∈X γyt∗(x) 2Ψ(γyt∗(x)) −log(Ψ(γyt∗(x))), where
+GP posterior mean and covariance in Section 2.1 become                   yt∗−µt(x)                                                               γyt∗(x) =    σt(x)  and yt∗is drawn from F, then with
+µt(x) = zTZ(ZTZ + σ2I)−1yt and kt(x, x′) = zTz′ −                                                              ′                  δ                                                               probability at least 1 −δ, in T = PTi=1 logw 2πi numberzTZ(ZTZ + σ2I)−1ZTz′. Because Z(ZTZ + σ2I)−1 =
+                                                                 of iterations, the simple regret satisﬁes(ZZT+σ2I)−1Z, we can simplify the above equations and
+obtain νt = σ−2ΣtZtyt and Σt = (ZZTσ−2 + I)−1.                                   r CρT
+                                                                     rT ′ ≤       (νt∗+ ζT )              (7)To sample a function from this random 1-hidden-layer neu-                      T
+ral network, we sample ˜a from N(νt, Σt) and construct
+                                                                                                                                          2 ; πthe sampled function ˜f = ˜aTφ(x). Then we optimize ˜f    where C = 2/ log(1 + σ−2) and ζT = (2 log( πTδ )) 1
+with respect to its input to get a sample of the maximum of     satisﬁes PTi=1 π−1i ≤1 and πt > 0, and t∗= arg maxt νt
+the function maxx∈X ˜f(x).                                 with νt ≜minx∈X,yt∗>f∗γyt∗(x), and ρT is the maximum
+                                                           information gain of at most T selected points.
+3.3. Relation to Other BO Methods
+
+                                                                   3.5. Model AdaptationAs a side effect, our new acquisition function draws con-
+nections between ES/PES and other popular BO methods.                                                             In practice we do not know the hyper-parameters of the GP,
+The connection between MES and ES/PES follows from                                                         so we must adapt our GP model as we observe more data.
+the information-theoretic viewpoint; the following lemma                                   A standard way to learn the GP hyper-parameters is to opti-
+makes the connections to other methods explicit.                                                    mize the marginal data likelihood with respect to the hyper-
+Lemma 3.1. The following methods are equivalent:          parameters. As a full Bayesian treatment, we can also draw
+                                                       samples of the hyper-parameters using slice sampling (Van-
+  1. MES, where we only use a single sample y∗for αt(x);
+                                                              hatalo et al., 2013), and then marginalize out the hyper-
+  2. EST with m = y∗;                                    parameters in our acquisition function in Eq. (6). Namely,
+  3. GP-UCB with β 12 = minx∈X y∗−µt(x)σt(x)   ;                        if we use E to denote the set of sampled settings for the GP
+                                                            hyper-parameters, our acquisition function becomes  4. PI with θ = y∗.
+                                                                     γηy∗(x)ψ(γηy∗(x))
+This equivalence no longer holds if we use M > 1 samples    αt(x) = X X                −log(Ψ(γηy∗(x)))  ,                                                                  2Ψ(γηy∗(x))of y∗in MES.                                             η∈E y∗∈Y∗
+
+=== PAGE 5 ===
+                           Max-value Entropy Search for Efﬁcient Bayesian Optimization
+
+                y∗−µη                                 t (x) and the posterior inference on    ˆκ(m)(ω) and c ∼U[0, 2π].  Similar to the non-additivewhere γηy∗(x) =                   σηt (x)
+the mean function µηt and σηt depends on the GP hyper-     case, we may draw a posterior sample at ∼N(νt, Σt)
+parameter setting η.  Similar approaches have been used    where νt = σ−2ΣtZtyt and Σt = (ZZTσ−2 + I)−1.
+                                                         Let Bm = {i  : φi(x) is active on xAm}. The posteriorin (Hern´andez-Lobato et al., 2014; Snoek et al., 2012).
+                                                      sample for the function component f (m) is ˜f(m)(x) =
+                                             (aBmt  )TφBm(xAm). Then we can maximize ˜f(m) to ob-
+4. High Dimensional MES with Add-GP                                                                   tain a sample for y(m)∗    .
+The high-dimensional input setting has been a challenge                                                 The algorithm for the additive max-value entropy search
+for many BO methods. We extend MES to this setting via                                                   method (add-MES) is shown in Algorithm 2. The function
+additive Gaussian processes (Add-GP). In the past, Add-                                            APPROX-MI does the pre-computation for approximating
+GP has been used and analyzed for GP-UCB (Kandasamy                                                              the mutual information in a similar way as in Algorithm 1,
+et al., 2015), which assumed the high dimensional black-                                                          except that it only acts on the active dimensions in the m-th
+box function is a summation of several disjoint lower di-                                                           group.
+mensional functions. Utilizing this special additive struc-
+ture, we overcome the statistical problem of having insufﬁ-
+                                                   Algorithm 2 Additive Max-value Entropy Search
+cient data to recover a complex function, and the difﬁculty
+of optimizing acquisition functions in high dimensions.          1: function Add-MES (f, D0)
+                                                                          2:    for t = 1, · · · , T do
+Since the function components f (m) are independent, we                                                                          3:      for m = 1, · · · , M do
+can maximize the mutual information between the input in                                          (m)                 4:       α(m)t−1(·) ←APPROX-MI (Dt−1)the active dimensions Am and maximum of f     for each
+                                                xAmt  ←arg maxxAm∈XAm α(m)t−1(x)component separately. Hence, we have a separate acquisi-       5:
+tion function for each component, where y(m) is the evalu-       6:     end for
+ation of f (m):                                                          7:      yt ←f(xt) + ϵt, ϵt ∼N(0, σ2)
+                                                                          8:    Dt ←Dt−1 ∪{xt, yt}
+ α(m)t  (x) = I({xAm, y(m)}; y(m)∗     | Dt)               (8)       9:   end for
+                                                                  10: end function
+ = H(p(y(m) | Dt, xAm))
+    −E[H(p(y(m) | Dt, xAm, y(m)∗   ))]                 (9)
+                                                        5. Experiments               ψ(γ(m)y∗(x))
+ ≈ X γ(m)y∗(x)           −log(Ψ(γ(m)y∗(x)))  (10)
+              2Ψ(γ(m)y∗(x))                              In this section, we probe the empirical performance of MES     y(m)∗                                                     and add-MES on a variety of tasks.  Here, MES-G de-
+                                                            notes MES with y∗sampled from the approximate Gumbel
+                      ∗  −µ(m)t  (x)where γ(m)y∗(x) = y(m)                                                    . Analogously to the non-     distribution, and MES-R denotes MES with y∗computed                      σ(m)t  (x)
+                                                   by maximizing a sampled function represented by random
+additive case, we sample y(m)∗    , separately for each function
+                                                                   features. Following (Hennig & Schuler, 2012; Hern´andez-
+component. We select the ﬁnal xt by choosing a sub-vector
+                                                      Lobato et al., 2014), we adopt the zero mean function and
+x(m)t  ∈arg maxx(m)∈Am α(m)t  (x(m)) and concatenating    non-isotropic squared exponential kernel as the prior for
+the components.                                                              the GP. We compare to methods from the entropy search
+                                                                family, i.e., ES and PES, and to other popular Bayesian op-
+Sampling y(m)∗   with a Gumbel distribution.  The Gum-    timization methods including GP-UCB (denoted by UCB),
+bel sampling from Section 3.1 directly extends to sam-     PI, EI and EST. The parameter for GP-UCB was set ac-
+pling y(m)∗    , approximately.  We simply need to sam-    cording to Theorem 2 in (Srinivas et al., 2010); the param-
+ple from the component-wise CDF Pr[y(m)∗  <  z] =     eter for PI was set to be the observation noise σ. For the                c                                                             functions with unknown GP hyper-parameters, every 10 it-Qx∈ˆX Ψ(γ(m)y   (x))), and use the same Gumbel approxi-                                                                   erations, we learn the GP hyper-parameters using the same
+mation.
+                                                       approach as was used by PES (Hern´andez-Lobato et al.,
+                                                           2014). For the high dimensional tasks, we follow (Kan-
+Sampling y(m)∗    via posterior functions.  The additive                                                  dasamy et al., 2015) and sample the additive structure/GP
+structure removes some connections on the input-to-hidden                                                          parameters with the highest data likelihood when they are
+layer of our 1-hidden-layer neural network approximation                                                   unknown. We evaluate performance according to the sim-
+˜f(x) = aTt φ(x). Namely, for each feature function φ there    ple regret and inference regret as deﬁned in Section 2.3.
+exists a unique group m such that φ is only active on xAm,                                       We used the open source Matlab implementation of PES,
+     qand φ(x) =                 2 cos(ωTxAm + c) where R|Am| ∋ω ∼   ES and EST (Hennig & Schuler, 2012; Hern´andez-Lobato          D
+
+=== PAGE 6 ===
+                           Max-value Entropy Search for Efﬁcient Bayesian Optimization
+
+
+    0.7                                  0.7
+                                                       UCB        Figure 1 shows the simple and inference regrets. For both
+                                                                                      PI
+    0.6                                  0.6                                                                                    EI           regret measures, PES is very sensitive to the the number
+                                                              EST
+                                                             ES          of x∗sampled for the acquisition function: 100 samples
+    0.5                                  0.5                  PES 100      lead to much better results than 10 or 1. In contrast, both
+                                                              PES 10
+                                                              PES                                                                1                                         MES-G and MES-R perform competitively even with 1 or    0.4                                  0.4                                                             MES-R                                                                   100
+                                                             MES-R 10    10 samples. Overall, MES-G is slightly better than MES-
+                                                                   1    0.3                                  0.3                  MES-R
+                                                           MES-G                                                                   100    R, and both MES methods performed better than other ES
+Rt                       rt                     MES-G 10
+                                                        methods. MES methods performed better than all other    0.2                                  0.2                 MES-G 1
+                                                    methods with respect to simple regret. For inference re-log10                                                         log10
+    0.1                                  0.1                              gret, MES methods performed similarly to EST, and much
+                                                                   better than all other methods including PES and ES.
+     0                              0
+                                                             In Table 1, we show the runtime of selecting the next in-
+    -0.1                                    -0.1                         put per iteration1 using GP-UCB, PI, EI, EST, ES, PES,
+    -0.2                                    -0.2                 MES-R and MES-G on the synthetic data with ﬁxed GP
+                                                            hyper-parameters. For PES and MES-R, every x∗or y∗re-
+    -0.3                                            -0.3
+           50   100   150   200                                          50   100   150   200  quires running an optimization sub-procedure, so their run-
+      (a)           t                    (b)           t             ning time grows noticeably with the number of samples.
+                                         MES-G avoids this optimization, and competes with the
+Figure 1. (a) Inference regret; (b) simple regret. MES methods     fastest methods EI and UCB.
+are much less sensitive to the number of maxima y∗sampled for
+the acquisition function (1, 10 or 100) than PES is to the number    In the following experiments, we set the number of x∗sam-
+of argmaxes x∗.                                             pled for PES to be 200, and the number of y∗sampled for
+                                         MES-R and MES-G to be 100 unless otherwise mentioned.
+
+Table 1. The runtime of selecting the next input. PES 100 is sig-                                                                   5.2. Optimization Test Functions
+niﬁcantly slower than other methods. MES-G’s runtime is com-
+parable to the fastest method EI while it performs better in terms   We test on three challenging optimization test functions:
+of simple and inference regrets.                                  the 2-dimensional eggholder function, the 10-dimensional
+                                                        Shekel function and the 10-dimensional Michalewicz func-
+  METHOD    TIME (S)   METHOD      TIME (S)          tion. All of these functions have many local optima. We
+                                                     randomly sample 1000 points to learn a good GP hyper-
+  UCB       0.08 ± 0.05   PES 1         0.20 ± 0.06
+                                                         parameter setting, and then run the BO methods with the   PI          0.10 ± 0.02  MES-R 100   5.85 ± 0.86
+  EI          0.07 ± 0.03  MES-R 10    0.67 ± 0.11      same hyper-parameters. The ﬁrst observation is the same
+  EST        0.15 ± 0.02  MES-R 1      0.13 ± 0.03        for all methods. We repeat the experiments 10 times. The
+  ES         8.07 ± 3.02  MES-G 100   0.12 ± 0.02       averaged simple regret is shown in the appendix, and the
+  PES 100   15.24 ± 4.44  MES-G 10    0.09 ± 0.02                                                             inference regret is shown in Table 2. On the 2-d eggholder
+  PES 10     1.61 ± 0.50  MES-G 1     0.09 ± 0.03
+                                                                function, PES was able to achieve better function values
+et al., 2014; Wang et al., 2016).  Our Matlab code and     faster than all other methods, which veriﬁed the good per-
+test functions are available at https://github.com/    formance of PES when sufﬁciently many x∗are sampled.
+zi-w/Max-value-Entropy-Search/.              However, for higher-dimensional test functions, the 10-d
+                                                        Shekel and 10-d Michalewicz function, MES methods per-
+5.1. Synthetic Functions                               formed much better than PES and ES, and MES-G per-
+                                                     formed better than all other methods.
+We begin with a comparison on synthetic functions sam-
+pled from a 3-dimensional GP, to probe our conjecture that                                                                   5.3. Tuning Hyper-parameters for Neural Networks
+MES is much more robust to the number of y∗sampled to
+estimate the acquisition function than PES is to the num-    Next, we experiment with Levenberg-Marquardt optimiza-
+ber of x∗samples. For PES, we sample 100 (PES 100),     tion for training a 1-hidden-layer neural network. The 4 pa-
+10 (PES 10) and 1 (PES 1) argmaxes for the acquisition    rameters we tune with BO are the number of neurons, the
+function.  Similarly, we sample 100, 10, 1 y∗values for    damping factor µ, the µ-decrease factor, and the µ-increase
+MES-R and MES-G. We average the results on 100 func-     factor. We test regression on the Boston housing dataset
+tions sampled from the same Gaussian kernel with scale
+                                                                       1All the timing experiments were run exclusively on an In-
+parameter 5.0 and bandwidth parameter 0.0625, and obser-                                                                        tel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz. The function eval-
+vation noise N(0, 0.012).                                        uation time is excluded.
+
+=== PAGE 7 ===
+                           Max-value Entropy Search for Efﬁcient Bayesian Optimization
+
+
+Table 2. Inference regret RT for optimizing the eggholder func-     Table 3. Inference regret RT  for tuning neural network hyper-
+tion, Shekel function, and Michalewicz function.                    parameters on the Boston housing and breast cancer datasets.
+
+
+                                                   METHOD  BOSTON    CANCER (%)
+ METHOD  EGGHOLDER    SHEKEL     MICHALEWICZ
+                                             UCB       1.64 ± 0.43   3.83 ± 0.01
+ UCB      141.00 ± 70.96   9.40 ± 0.26   6.07 ± 0.53                PI         2.15 ± 0.99   4.40 ± 0.01
+ PI         52.04 ± 39.03    6.64 ± 2.00   4.97 ± 0.39               EI         1.99 ± 1.03   4.40 ± 0.01
+ EI         71.18 ± 59.18    6.63 ± 0.87   4.80 ± 0.60            EST       1.65 ± 0.57   3.93 ± 0.01
+ EST       55.84 ± 24.85    5.57 ± 2.56   5.33 ± 0.46             ES         1.79 ± 0.61   4.14 ± 0.00
+ ES         48.85 ± 29.11    6.43 ± 2.73   5.11 ± 0.73             PES       1.52 ± 0.32   3.84 ± 0.01
+ PES       37.94 ± 26.05    8.73 ± 0.67   5.17 ± 0.74            MES-R    1.54 ± 0.56   3.96 ± 0.01
+ MES-R    54.47 ± 37.71    6.17 ± 1.80   4.97 ± 0.59            MES-G    1.51 ± 0.61   3.83 ± 0.01
+ MES-G    46.56 ± 27.05    5.45 ± 2.07   4.49 ± 0.51
+
+
+       4                                          0.052                                                                Table 4. Inference regret RT for action selection in robot pushing.
+                        UCB                                                      UCB
+                                   PI            0.05                         PI
+      3.5                         EI                                           EI
+                          EST                                                           EST                                                   METHOD   3-D ACTION   4-D ACTION                         ES          0.048                                                         ES
+       3                  PESMES-R      0.046                  PESMES-R
+                         MES-G                           MES-G            UCB       1.10 ± 0.66   0.56 ± 0.44
+ rt 2.5                rt 0.044                                     PI         2.03 ± 1.77   0.16 ± 0.20
+                                                                  EI         1.89 ± 1.87   0.30 ± 0.33
+                                          0.042
+       2                                                EST       0.70 ± 0.90   0.24 ± 0.17
+                                            0.04                            ES         0.62 ± 0.59   0.25 ± 0.20
+      1.5                                          0.038                             PES       0.81 ± 1.27   0.38 ± 0.38
+                                                  MES-R    0.61 ± 1.23   0.16 ± 0.10
+       1                                          0.036
+                50      100     150                                                  50      100     150           MES-G    0.61 ± 1.26   0.24 ± 0.25
+         (a)           t                      (b)          t
+
+                                                            order to ﬁnd a good pre-image for pushing the object to the
+Figure 2. Tuning hyper-parameters for training a neural network,
+                                                           designated goal location. The ﬁrst function we tested has
+(a) Boston housing dataset; (b) breast cancer dataset. MES meth-
+                                                         a 3-dimensional input: robot location (rx, ry) and pushingods perform better than other methods on (a), while for (b), MES-
+G, UCB, PES perform similarly and better than others.             duration tr. We initialize the observation size to be one,
+                                                              the same across all methods. The second function has a
+                                                         4-dimensional input: robot location and angle (rx, ry, rθ),
+and classiﬁcation on the breast cancer dataset (Bache &
+                                                     and pushing duration tr. We initialize the observation to be
+Lichman, 2013). The experiments are repeated 20 times,
+                                                   50 random points and set them the same for all the methods.
+and the neural network’s weight initialization and all other
+                                       We select 20 random goal locations for each function to
+parameters are set to be the same to ensure a fair com-
+                                                                         test if BO can learn where to push for these locations. We
+parison.  Both of the datasets were randomly split into
+                                                 show the simple regret in Fig. 4 and the inference regret in
+train/validation/test sets. We initialize the observation set
+                                                          Table 4. MES methods performed on a par with or better
+to have 10 random function evaluations which were set to
+                                                           than their competitors.
+be the same across all the methods. The averaged simple
+regret for the regression L2-loss on the validation set of the
+                                                                   5.5. High Dimensional BO with Add-MESBoston housing dataset is shown in Fig. 2(a), and the classi-
+ﬁcation accuracy on the validation set of the breast cancer    In this section, we test our add-MES algorithm on high
+dataset is shown in Fig. 2(b). For the classiﬁcation prob-    dimensional black-box function optimization problems.
+lem on the breast cancer dataset, MES-G, PES and UCB     First we compare add-MES and add-GP-UCB (Kandasamy
+achieved a similar simple regret. On the Boston housing     et al., 2015) on a set of synthetic additive functions with
+dataset, MES methods achieved a lower simple regret. We   known additive structure and GP hyper-parameters. Each
+also show the inference regrets for both datasets in Table 3.    function component of the synthetic additive function is
+                                                                 active on at most three input dimensions, and is sampled
+5.4. Active Learning for Robot Pushing                  from a GP with zero mean and Gaussian kernel (band-
+                                                        width = 0.1 and scale = 5).  For the parameter of add-
+We use BO to do active learning for the pre-image learning
+                                             GP-UCB, we follow (Kandasamy et  al., 2015) and set
+problem for pushing (Kaelbling & Lozano-P´erez, 2017).
+                                                    β(m)t  = |Am| log 2t/5. We set the number of y(m)∗   sam-The function we optimize takes as input the pushing action
+                                                           pled for each function component in add-MES-R and add-of the robot, and outputs the distance of the pushed object
+                                         MES-G to be 1. We repeat each experiment for 50 timesto the goal location. We use BO to minimize the function in
+
+=== PAGE 8 ===
+                           Max-value Entropy Search for Efﬁcient Bayesian Optimization
+
+         d=10           d=20           d=30           d=50           d=100
+     25                   40                   60                   80                   140
+            Add-GP-UCB           Add-GP-UCB           Add-GP-UCB           Add-GP-UCB            Add-GP-UCB
+     20     Add-MES-R            Add-MES-R            Add-MES-R            Add-MES-R     120     Add-MES-R
+                          30
+            Add-MES-G            Add-MES-G     40     Add-MES-G     60     Add-MES-G             Add-MES-G
+     15                                                                                 100
+  rt              rt 20            rt              rt              rt
+     10                                                                                  80
+                                               20                   40
+                          10
+      5                                                                                  60
+
+      0                    0                    0                   20                    40
+            200   400            200   400            200   400            200   400             200   400
+                              t                                        t                                        t                                        t                                          t
+
+
+Figure 3. Simple regrets for add-GP-UCB and add-MES methods on the synthetic add-GP functions. Both add-MES methods outperform
+add-GP-UCB except for add-MES-G on the input dimension d = 100. Add-MES-G achieves the lowest simple regret when d is
+relatively low, while for higher d add-MES-R becomes better than add-MES-G.
+
+
+
+     8                                      0.9
+                        UCB                           UCB        by a robot which has 14 parameters2. The other function re-
+     7                           PI           0.8                           PI
+                                    EI                                           EI           turns the walking speed of a planar bipedal robot, with 25
+                          EST                              EST
+     6                   ES                                              0.7                   ES                                                          parameters to tune (Westervelt et al., 2007). In Fig. 5, we
+                         PES                                                         PES
+     5                    MES-R                                              0.6                    MES-R
+                          MES-G                                                          MES-G      show the simple regrets achieved by add-GP-UCB and add-
+ rt 4                 rt 0.5                     MES. Add-MES methods performed competitively com-
+                                                         pared to add-GP-UCB on both tasks.
+     3                                      0.4
+
+     2                                      0.3                              9                       4
+                                                                    Add-GP-UCB               Add-GP-UCB
+     1                                      0.2                                        Add-MES-R       3.5       Add-MES-R                                                          8
+     0                                      0.1                                       Add-MES-G                Add-MES-G
+            10     20                          30     40                                              10     20                                                            30     40                                  3                           t                                                                        t       (a)                                      (b)                                                          7
+                                                                                                 2.5
+Figure 4. BO for active data selection on two robot pushing tasks                                 rt 6           rt
+for minimizing the distance to a random goal with (a) 3-D ac-                                 2
+tions and (b) 4-D actions. MES methods perform better than other         5
+methods on the 3-D function. For the 4-D function, MES methods                                      1.5
+converge faster to a good regret, while PI achieves lower regret in         4                                                                                   1
+the very end.
+                                                          3                          0.5
+                                                                 200    400              200    400
+for each dimension setting. The results for simple regret          (a)       t              (b)       t
+are shown in Fig. 3. Add-MES methods perform much
+better than add-GP-UCB in terms of simple regret.  In-     Figure 5. Simple regrets for add-GP-UCB and add-MES methods
+terestingly, add-MES-G works better in lower dimensional    on (a) a robot pushing task with 14 parameters and (b) a planar
+cases where d = 10, 20, 30, while add-MES-R outperforms     bipedal walker optimization task with 25 parameters. Both MES
+both add-MES-G and add-GP-UCB for higher dimensions    methods perform competitively comparing to add-GP-UCB.
+where d = 50, 100. In general, MES-G tends to overesti-
+mate the maximum of the function because of the indepen-
+dence assumption, and MES-R tends to underestimate the    6. Conclusion
+maximum of the function because of the imperfect global
+                                       We proposed a new information-theoretic approach, max-
+optimization of the posterior function samples. We con-
+                                                           value entropy search (MES), for optimizing expensive
+jecture that MES-R is better for settings where exploitation
+                                                         black-box functions. MES is competitive with or better
+is preferred over exploration (e.g., not too many local op-
+                                                           than previous entropy search methods, but at a much lower
+tima), and MES-G works better if exploration is preferred.
+                                                         computational cost. Via additive GPs, MES is adaptable
+To further verify the performance of add-MES in high di-     to high-dimensional settings. We theoretically connected
+mensional problems, we test on two real-world high dimen-   MES to other popular Bayesian optimization methods in-
+sional experiments. One is a function that returns the dis-    cluding entropy search, GP-UCB, PI, and EST, and showed
+tance between a goal location and two objects being pushed    a bound on the simple regret for a variant of MES. Empiri-
+                                                                       cally, MES performs well on a variety of tasks.
+
+                                                    2We implemented the function in (Catto, 2011).
+
+=== PAGE 9 ===
+                           Max-value Entropy Search for Efﬁcient Bayesian Optimization
+
+Acknowledgements                                         Kaelbling, Leslie Pack and Lozano-P´erez, Tom´as. Learning com-
+                                                                   posable models of primitive actions. In International Confer-
+We thank Prof. Leslie Pack Kaelbling and Prof. Tom´as       ence on Robotics and Automation (ICRA), 2017.
+Lozano-P´erez  for  discussions on  active  learning and
+                                                         Kandasamy, Kirthevasan, Schneider, Jeff, and Poczos, Barnabas.
+Dr. William Huber for his solution to “Extreme Value                                                          High dimensional Bayesian optimisation and bandits via addi-
+Theory  -  Show:   Normal  to Gumbel”  at stats.         tive models. In International Conference on Machine Learning
+stackexchange.com, which leads to our Gumbel ap-       (ICML), 2015.
+proximation in Section 3.1. We gratefully acknowledge
+                                                           Kawaguchi, Kenji, Kaelbling, Leslie Pack, and Lozano-P´erez,
+support from NSF CAREER award 1553284, NSF grants
+                                                                       Tom´as. Bayesian optimization with exponential convergence.
+1420927 and 1523767, from ONR grant N00014-14-1-       In Advances in Neural Information Processing Systems (NIPS),
+0486, and from ARO grant W911NF1410433. We thank       2015.
+MIT Supercloud and the Lincoln Laboratory Supercom-
+                                                           Kawaguchi, Kenji, Maruyama, Yu, and Zheng, Xiaoyu. Global
+puting Center for providing computational resources. Any
+                                                                   continuous optimization with error bound and fast conver-
+opinions, ﬁndings, and conclusions or recommendations       gence. Journal of Artiﬁcial Intelligence Research, 56(1):153–
+expressed in this material are those of the authors and do       195, 2016.
+not necessarily reﬂect the views of our sponsors.
+                                                                Krause, Andreas and Ong, Cheng S.  Contextual Gaussian pro-
+                                                                      cess bandit optimization. In Advances in Neural Information
+References                                                    Processing Systems (NIPS), 2011.
+
+Auer, Peter. Using conﬁdence bounds for exploitation-exploration    Kushner, Harold J. A new method of locating the maximum point
+   tradeoffs. Journal of Machine Learning Research, 3:397–422,       of an arbitrary multipeak curve in the presence of noise. Jour-
+  2002.                                                             nal of Fluids Engineering, 86(1):97–106, 1964.
+
+Bache, Kevin and Lichman, Moshe. UCI machine learning repos-     Li, Chun-Liang, Kandasamy, Kirthevasan, P´oczos, Barnab´as, and
+   itory. 2013.                                                        Schneider, Jeff. High dimensional Bayesian optimization via
+                                                                               restricted projection pursuit models. In International Confer-
+Brochu, Eric, Cora, Vlad M, and De Freitas, Nando. A tutorial on       ence on Artiﬁcial Intelligence and Statistics (AISTATS), 2016.
+  Bayesian optimization of expensive cost functions, with appli-
+   cation to active user modeling and hierarchical reinforcement     Lizotte, Daniel J, Wang, Tao, Bowling, Michael H, and Schuur-
+   learning. Technical Report TR-2009-023, University of British       mans, Dale. Automatic gait optimization with Gaussian pro-
+  Columbia, 2009.                                                   cess regression. In International Conference on Artiﬁcial In-
+                                                                           telligence (IJCAI), 2007.
+Calandra, Roberto, Seyfarth, Andr´e, Peters, Jan, and Deisenroth,
+  Marc Peter. An experimental comparison of Bayesian opti-     Massart, Pascal. Concentration Inequalities and Model Selection,
+   mization for bipedal locomotion. In International Conference      volume 6. Springer, 2007.
+  on Robotics and Automation (ICRA), 2014.
+                                                                 Mo˘ckus, J. On Bayesian methods for seeking the extremum. In
+Catto, Erin. Box2D, a 2D physics engine for games. http:       Optimization Techniques IFIP Technical Conference, 1974.
+  //box2d.org, 2011.
+                                                                  Neal, R.M.  Bayesian Learning for Neural networks.  Lecture
+                                                               Notes in Statistics 118. Springer, 1996.Djolonga, Josip, Krause, Andreas, and Cevher, Volkan.  High-
+   dimensional Gaussian process bandits. In Advances in Neural                                                              Rahimi, Ali, Recht, Benjamin, et al. Random features for large-
+   Information Processing Systems (NIPS), 2013.                                                                         scale kernel machines. In Advances in Neural Information Pro-
+                                                                     cessing Systems (NIPS), 2007.
+Duvenaud, David K, Nickisch, Hannes, and Rasmussen, Carl E.
+   Additive Gaussian processes. In Advances in Neural Informa-                                                           Rasmussen, Carl Edward and Williams, Christopher KI. Gaussian
+   tion Processing Systems (NIPS), 2011.                                                                     processes for machine learning. The MIT Press, 2006.
+
+Fisher, Ronald Aylmer. The genetical theory of natural selection:    Rudin, Walter. Fourier analysis on groups. John Wiley & Sons,
+  a complete variorum edition. Oxford University Press, 1930.        2011.
+
+Hennig, Philipp and Schuler, Christian J.  Entropy search for     Slepian, David.  The one-sided barrier problem for Gaussian
+   information-efﬁcient global optimization. Journal of Machine        noise. Bell System Technical Journal, 41(2):463–501, 1962.
+  Learning Research, 13:1809–1837, 2012.
+                                                             Snoek, Jasper, Larochelle, Hugo, and Adams, Ryan P.  Practi-
+Hern´andez-Lobato,  Jos´e Miguel, Hoffman, Matthew W, and        cal Bayesian optimization of machine learning algorithms. In
+  Ghahramani, Zoubin.  Predictive entropy search for efﬁcient       Advances in Neural Information Processing Systems (NIPS),
+   global optimization of black-box functions.  In Advances in       2012.
+  Neural Information Processing Systems (NIPS), 2014.
+                                                                         Srinivas, Niranjan, Krause, Andreas, Kakade, Sham M, and
+Hoffman, Matthew W and Ghahramani, Zoubin.  Output-space       Seeger, Matthias. Gaussian process optimization in the ban-
+   predictive entropy search for ﬂexible global optimization.  In         dit setting: no regret and experimental design. In International
+  NIPS workshop on Bayesian Optimization, 2015.                   Conference on Machine Learning (ICML), 2010.
+
+=== PAGE 10 ===
+                           Max-value Entropy Search for Efﬁcient Bayesian Optimization
+
+Thornton, Chris, Hutter, Frank, Hoos, Holger H, and Leyton-     past, high dimensional BO algorithms were developed un-
+  Brown, Kevin. Auto-WEKA: combined selection and hyper-    der various assumptions such as the existence of a lower di-
+   parameter optimization of classiﬁcation algorithms.  In ACM                                                       mensional function structure (Djolonga et al., 2013; Wang
+  SIGKDD Conference on Knowledge Discovery and Data Min-
+                                                                      et al., 2013), or an additive function structure where each   ing (KDD), 2013.
+                                                   component  is only active on a lower manifold of the
+Vanhatalo, Jarno, Riihim¨aki, Jaakko, Hartikainen, Jouni, Jyl¨anki,    space (Li et al., 2016; Kandasamy et al., 2015).  In this
+   Pasi, Tolvanen, Ville, and Vehtari, Aki.  Gpstuff: Bayesian    work, we show that our method also works well in high
+  modeling with gaussian processes. Journal of Machine Learn-    dimensions with the additive assumption made in (Kan-
+   ing Research, 14(Apr):1175–1179, 2013.
+                                                  dasamy et al., 2015).
+
+Von Mises, Richard. La distribution de la plus grande de n valeurs.
+   Rev. math. Union interbalcanique, 1936.                  B. Using the Gumbel distribution to sample y∗
+
+Wang, Zi, Zhou, Bolei, and Jegelka, Stefanie.  Optimization as    To sample the function maximum y∗, our ﬁrst approach
+   estimation with Gaussian processes in bandit settings.  In In-     is to approximate the distribution for y∗and then sample
+   ternational Conference on Artiﬁcial Intelligence and Statistics                                                    from that distribution. We use independent Gaussians to
+  (AISTATS), 2016.
+                                                        approximate the correlated f(x), ∀x ∈ˆX where ˆX is a dis-
+Wang, Zi, Jegelka, Stefanie, Kaelbling, Leslie Pack, and Lozano-     cretization of the input search space X (unless X is discrete,
+   P´erez, Tom´as. Focused model-learning and planning for non-     in which case ˆX = X). A similar approach was adopted
+  Gaussian continuous state-action systems.  In International     in (Wang et al., 2016). We can show that by assuming
+  Conference on Robotics and Automation (ICRA), 2017.          {f(x)}x∈ˆX, our approximated distribution gives a distri-
+                                                            bution for an upperbound on f(x).
+Wang, Ziyu, Zoghi, Masrour, Hutter, Frank, Matheson, David,
+  and De Freitas, Nando. Bayesian optimization in high dimen-   Lemma B.1  (Slepian’s Comparison Lemma  (Slepian,
+   sions via random embeddings. In International Conference on    1962; Massart, 2007)). Let u, v ∈Rn be two multivariate
+   Artiﬁcial Intelligence (IJCAI), 2013.                                                      Gaussian random vectors with the same mean and vari-
+                                                           ance, such that
+Westervelt, Eric R, Grizzle, Jessy W, Chevallereau, Christine,
+   Choi, Jun Ho, and Morris, Benjamin. Feedback control of dy-
+                                                                      E[vivj] ≤E[uiuj], ∀i, j.  namic bipedal robot locomotion, volume 28. CRC press, 2007.
+
+                                                   Then for every y
+
+A. Related work                                              Pr[ sup vi ≤y] ≤Pr[ sup ui ≤y].
+                                                                                         i∈[1,n]                 i∈[1,n]
+Our work is largely inspired by the entropy search (ES)
+methods (Hennig & Schuler, 2012; Hern´andez-Lobato                                           By the Slepian’s lemma,  if the covariance kt(x, x′) ≥
+et al., 2014), which established the information-theoretic                                                                 0, ∀x, x′ ∈ˆX, using the independent assumption with give
+view of Bayesian optimization by evaluating the inputs that                                                         us a distribution on the upperbound ˆy∗of f(x), Pr[ˆy∗<
+are most informative to the arg max of the function we are
+                                                               y] = Qx∈ˆX Ψ(γy(x))).
+optimizing.
+                                       We then use the Gumbel distribution to approximate the
+Our work  is also closely related to probability of im-                                                                  distribution for the maximum of the function values for ˆX,
+provement (PI) (Kushner, 1964), expected improvement                                                   Pr[ˆy∗< y] = Qx∈ˆX Ψ(γy(x))).  If for all x ∈ˆX, f(x)
+(EI) (Mo˘ckus, 1974), and the BO algorithms using up-                                                       have the same mean and variance, the Gumbel approxima-
+per conﬁdence bound to direct the search (Auer, 2002;                                                                 tion is in fact asymptotically correct by the Fisher-Tippett-
+Kawaguchi et al., 2015; 2016), such as GP-UCB (Srinivas                                                 Gnedenko theorem (Fisher, 1930).
+et al., 2010). In (Wang et al., 2016), it was pointed out that
+                                              Theorem  B.2  (The  Fisher-Tippett-Gnedenko  Theo-GP-UCB and PI are closely related by exchanging the pa-
+                                                 rem  (Fisher,  1930)).  Let {vi}∞i=1  be a sequence  oframeters. Indeed, all these algorithms build in the heuristic
+                                                         independent  and  identically-distributed  random  vari-that the next evaluation point needs to be likely to achieve
+                                                                ables, and Mn = max1≤i≤n vi.  If there exist constantsthe maximum function value or have high probability of
+                                                 an > 0, bn ∈R and a non degenerate distribution functionimproving the current evaluations, which in turn, may also
+                                       F such that limn→∞Pr( Mn−bnan  ≤x) = F(x), then thegive more information on the function optima like how ES
+                                                                     limit distribution F belongs to either the Gumbel, themethods queries. These connections become clear as stated
+                                                                   Fr´echet or the Weibull family.in Section 3.1 of our paper.
+
+Finding these points that may have good values in high    In particular, for i.i.d.  Gaussians, the limit distribution
+dimensional space is, however, very challenging.  In the    of the maximum of them belongs to the Gumbel distri-
+
+=== PAGE 11 ===
+                           Max-value Entropy Search for Efﬁcient Bayesian Optimization
+
+bution (Von Mises, 1936).  Though the Fisher-Tippett-    upper bound ˆy∗is sampled using the approach described in
+Gnedenko theorem does not hold for independent and dif-    Section 3.1 and kt(x, x′) ≥0, ∀x, x′ ∈ˆX, we may still get
+ferently distributed Gaussians, in practice we still ﬁnd it    the regret guarantee by setting y∗= ˆy∗(or y∗= ˆy∗+ ϵL
+useful in approximating Pr[ˆy∗< y]. In Figure 6, we show      if X is continuous) since Pr[maxˆX ≤y] ≥Pr[ˆy∗< y].
+an example of the result of the approximation for the dis-    Moreover, Theorem 3.2 assumes y∗is sampled from a uni-
+tribution of the maximum of f(x) ∼GP(µt, kt)∀x ∈ˆX     versal maximum distribution of functions from GP(µ, k),
+given 50 observed data points randomly selected from a    but it is not hard to see that if we have a distribution of
+function sample from a GP with 0 mean and Gaussian ker-   maximums adapted from GP(µt, kt), we can still get the
+nel.                                              same regret bound by setting T ′ = PTi=1 logwi 2πiδ  , where
+                                                   wi = Fi(f∗) and Fi corresponds to the maximum distri-
+        1                                                 bution at an iteration where y∗> f∗. Next we introduce a
+                                                   few lemmas and then prove Theorem 3.2.
+        0.8
+                                       Lemma C.1 (Lemma 3.2 in (Wang et al., 2016)). Pick
+    y]                                                                                                            1
+                                                                                                                     2 , where PTt=1 π−1t ≤        0.6                                               δ ∈(0, 1) and set ζt = (2 log( πt2δ ))
+                                                                   1, πt > 0. Then, it holds that Pr[µt−1(xt) −f(xt) ≤
+        0.4          Pr[ˆy∗<                                                   ζtσt−1(xt), ∀t ∈[1, T]] ≥1 −δ.
+        0.2                           Exact            Lemma C.2 (Lemma 3.3 in (Wang  et  al., 2016)).  If
+                                    Approx               µt−1(xt) −f(xt) ≤ζtσt−1(xt), the regret at time step
+        0
+               8        10        12                   t is upper bounded as  ˜rt ≤(νt + ζt)σt−1(xt)  , where
+                           y                                νt ≜minx∈X ˆmt−µt−1(x)σt−1(x)    , and ˆmt ≥maxx∈X f(x),
+                                                       ∀t ∈[1, T].
+Figure 6. An example of approximating the cumulative probabil-
+                                       Lemma C.3 (Lemma 5.3 in (Srinivas et al., 2010)). The
+ity of the maximum of independent differently distributed Gaus-
+                                                           information gain for the points selected can be expressed in
+sians Pr[ˆy∗< y] (Exact) with a Gumbel distribution G(a, b) (Ap-
+                                                         terms of the predictive variances. If fT = (f(xt)) ∈RT :prox) via percentile matching.
+
+                                                                          T
+                                                                    1
+                                                        I(yT ; f T ) = X log(1 + σ−2σ2t−1(xt)).
+C. Regret bounds                                                  2 t=1
+
+Based on the connection of MES to EST, we show the                                                             Proof. (Theorem 3.2) By lemma 3.1 in our paper, we know
+bound on the learning regret for MES with a point estimate                                                                   that the theoretical results from EST (Wang et al., 2016)
+for α(x).                                                       can be adapted to MES if y∗≥f∗. The key question is
+Theorem 3.2 (Simple Regret Bound). Let F be the cumu-   when a sampled y∗that can satisfy this condition. Because
+lative probability distribution for the maximum of any func-    the cumulative density w = F(f∗) ∈(0, 1) and yt∗are
+tion f sampled from GP(µ, k) over the compact search    independent samples from F, there exists at least one yt∗
+space X ⊂  Rd, where k(x, x′) ≤  1, ∀x, x′ ∈  X.     that satisﬁes yt∗> f∗with probability at least 1 −wki in ki
+Let f∗ = maxx∈X f(x) and w =  F(f∗) ∈(0, 1),     iterations.
+and assume the observation noise is iid N(0, σ).   If in                  ′                                                         Let T = PTi=1 ki be the total number of iterations. Weeach iteration  t,  the query point  is chosen as xt =
+                                                                         split these iterations to T parts where each part have ki it-                        ψ(γyt∗(x))
+arg maxx∈X γyt∗(x)                        −log(Ψ(γyt∗(x))), where     erations, i = 1, · · · , T. By union bound, with probability                      2Ψ(γyt∗(x))
+             yt∗−µt(x)                                                                         i=1 wki, in all the T parts of iterations, we                 and yt∗is drawn from F, then with     at least 1 −PTγyt∗(x) =              σt(x)                                                       have at least one iteration ti which samples yti∗satisfying                                                      ′                  δ
+probability at least 1 −δ, in T = PTi=1 logw 2πi number     yti∗> f∗, ∀i = 1, · · · , T.
+of iterations, the simple regret satisﬁes
+                                                         Let PTi=1 wki =  2,δ we can set ki = logw 2πiδ  for any
+         r CρT                                                                                            π2i2              rT ′ ≤       (νt∗+ ζT )              (7)  PTi=1(πi)−1 = 1. A convenient choice for πi is πi =  6   .
+                   T
+                                                  Hence with probability at least 1 −δ2, there exist a sampled
+                                                                2 ; π     yti∗satisfying yti∗> f∗, ∀i = 1, · · · , T.where C = 2/ log(1 + σ−2) and ζT = (2 log( πTδ )) 1
+                                                                                                               2 .  By Lemma C.1 andsatisﬁes PTi=1 π−1i ≤1 and πt > 0, and t∗= arg maxt νt   Now  let  ζti =  (2 log πtiδ ) 1
+with νt ≜minx∈X,yt∗>f∗γyt∗(x), and ρT is the maximum   Lemma C.2, the immediate regret rti = f∗−f(xti) can
+information gain of at most T selected points.               be bounded as
+
+Before we continue to the proof, notice that if the function                       rti ≤(νti + ζti)σti−1(xti).
+
+=== PAGE 12 ===
+                           Max-value Entropy Search for Efﬁcient Bayesian Optimization
+
+
+               1000                                           11                                             9
+                                            UCB                                      UCB                                     UCB
+                                                                  PI                                                           PI                                                          PI
+                800                                         EI          10                                           EI          8                                           EI
+                                                EST                                         EST                                         EST
+                                               ES                                         ES                                        ES
+                                               PES         9                               PES                                       PES
+                600                              MES-R                                       MES-R      7                                MES-R
+                                                MES-G
+       rt                                   rt  8                               MES-G rt                                 MES-G
+
+                400                                                                                          6
+                                                               7
+
+                200                                            6                                             5
+
+
+                  0                                            5                                             4
+                            50       100      150      200              50       100       150       200              50       100       150       200
+                 (a)                    t                      (b)                    t                       (c)                      t
+
+
+Figure 7. (a) 2-D eggholder function; (b) 10-D Shekel function; (c) 10-D Michalewicz function. PES achieves lower regret on the 2-d
+function while MES-G performed better than other methods on the two 10-d optimization test functions.
+
+Note that by assumption 0 ≤σ2ti−1(xti) ≤1, so we   D. Experiments
+               log(1+σ−2σ2ti−1(xti))have σ2ti−1 ≤      log(1+σ−2)        . Then by Lemma C.3,    In this section, we provide more details on our experiments.
+we have PTi=1 σ2ti−1(xti) ≤ log(1+σ−2)I(yT2               ; f T ) where
+f T = (f(xti))Ti=1 ∈RT , yT = (yti)Ti=1 ∈RT . From as-    Optimization test functions  In Fig. 7, we show the sim-
+                                                              ple regret comparing BO methods on the three challengingsumptions, we have I(yT ; f T ) ≤ρT . By Cauchy-Schwarz
+                                                            optimization test functions: the 2-D eggholder function, the
+inequality, PTi=1 σti−1(xti) ≤ q T PTi=1 σ2ti−1(xti) ≤    10-D Shekel function, and the 10-D Michalewicz function.
+q   2T ρT
+   log(1+σ−2). It follows that with probability at least 1−δ,
+                                                   Choosing the additive decomposition  We follow the ap-
+                                                        proach in (Kandasamy et al., 2015), and sample 10000 ran-
+         T       s                           2TρT             dom decompositions (at most 2 dimensions in each group)   X rti ≤(νt∗+ ζT )                               log(1 + σ−2).            and pick the one with the best data likelihood based on 500
+          i=1
+                                                             data points uniformly randomly sampled from the search
+As a result, our learning regret is bounded as                  space. The decomposition setting was ﬁxed for all the 500
+                                                                    iterations of BO for a fair comparison.
+             T       s                                   2ρT    rT ′ ≤1    X rti ≤(νt∗+ ζT )        T                 T log(1 + σ−2),
+             i=1
+
+where T ′ = PTi=1 ki = PTi=1 logw 2πiδ  is the total number
+of iterations.
+
+
+At ﬁrst sight,  it might seem like MES with a point es-
+timate does not have a converging rate as good as EST
+or GP −UCB. However, notice that minx∈X γy1(x) <
+min x ∈Xγy2(x) if y1 < y2, which decides the rate of
+convergence in Eq. 7. So if we use y∗that is too large, the
+regret bound could be worse.  If we use y∗that is smaller
+than f∗, however, its value won’t count towards the learn-
+ing regret in our proof, so it is also bad for the regret upper
+bound. With no principled way of setting y∗since f∗is un-
+known. Our regret bound in Theorem 3.2 is a randomized
+trade-off between sampling large and small y∗.
+
+For the regret bound in add-GP-MES, it should follow add-
+GP-UCB. However, because of some technical problems in
+the proofs of the regret bound for add-GP-UCB, we haven’t
+been able to show a regret bound for add-GP-MES either.
+Nevertheless, from the experiments on high dimensional
+functions, the methods worked well in practice.

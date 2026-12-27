@@ -1,0 +1,878 @@
+
+=== PAGE 1 ===
+           Practical Multi-ﬁdelity Bayesian Optimization for Hyperparameter Tuning
+
+
+
+
+
+                            Jian Wu   Saul Toscano-Palmerin   Peter I. Frazier  Andrew Gordon Wilson
+                                                            Cornell University
+2019
+                           Abstract                         not provide gradient evaluations. Bayesian optimization,
+                                                             which requires relatively few function evaluations, pro-
+                                                                       vides a compelling approach to such optimization prob-                 Bayesian optimization  is popular for  opti-Mar                                                                 lems (Jones et al., 1998; Snoek et al., 2012).                 mizing time-consuming black-box objectives.
+                   Nonetheless, for hyperparameter tuning in deep       As the computational expense of training and testing a12
+                   neural networks, the time required to evalu-       modern deep neural network for a single set of hyperpa-
+                     ate the validation error for even a few hy-        rameters has grown, researchers have sought to supplant
+                  perparameter settings remains a bottleneck.       some evaluations of f(x) with computationally inexpen-
+                   Multi-ﬁdelity optimization promises relief us-         sive low-ﬁdelity approximations. Conceputally, an algo-
+                   ing cheaper proxies to such objectives — for         rithm can use low-ﬁdelity evaluations to quickly identify
+                  example, validation error for a network trained        a smaller set of promising hyperparameter settings, and[cs.LG]
+                  using a subset of the training points or fewer         then later focus more expensive high-ﬁdelity evaluations
+                     iterations than required for convergence. We         within this set to reﬁne its estimates.
+                  propose a highly ﬂexible and practical approach
+                                                                     Pioneering multi-ﬁdelity approaches focused on hyper-                     to multi-ﬁdelity Bayesian optimization, focused
+                                                                   parameter tuning for deep neural networks include the                on efﬁciently optimizing hyperparameters for
+                                                                  Bayesian optimization methods FaBOLAS (Klein et al.,                      iteratively trained supervised learning models.
+                                                                     2017a, 2015), Freeze-Thaw Bayesian Optimization (Swer-            We introduce a new acquisition function, the
+                                                                 sky et al., 2014), BOCA (Kandasamy et al., 2017), pre-                   trace-aware knowledge-gradient, which efﬁ-
+                                                                              dictive entropy search for a single continuous ﬁdelity                    ciently leverages both multiple continuous ﬁ-
+                                                        (McLeod et al., 2017), early-stopping SMAC (Domhan                     delity controls and trace observations — val-
+                                                                                    et al., 2015), and Hyperband (Li et al., 2016). This work                  ues of the objective at a sequence of ﬁdelities,
+                                                                          builds on earlier multi-ﬁdelity optimization approaches                    available when varying ﬁdelity using training
+                                                            (Huang et al., 2006; Lam et al., 2015; Poloczek et al.,                      iterations. We provide a provably convergent
+                                                                 2017) focused on low-ﬁdelity approximation of physics-                method for optimizing our acquisition function
+                                                                   based computational models.arXiv:1903.04703v1            and show it outperforms state-of-the-art alterna-
+                      tives for hyperparameter tuning of deep neural        These validation error approximations perform the same
+                  networks and large-scale kernel learning.               training and testing steps as in standard Bayesian opti-
+                                                                           mization, but control ﬁdelity with fewer training iterations
+                                                                        than required for convergence, fewer training data points,
+          1  INTRODUCTION                               or fewer validation data points. These approximations
+                                                                         present unique opportunities not typically considered in
+               In hyperparameter tuning of machine learning models, we     the multiﬁdelity literature, even within the portion focused
+              seek to ﬁnd hyperparameters x in some set A ⊆Rd to    on hyperparameter tuning. First, we observe a full trace
+             minimize the validation error f(x), i.e., to solve            of performance with respect to training iterations, rather
+                                                                        than just a single performance value at the chosen ﬁdelity.
+                            min f(x)                    (1.1)
+                               x∈A                                Indeed, training with s iterations produces evaluations of
+                                                                          the low-ﬁdelity approximation for all training iterations
+              Evaluating f(x) can take substantial time and compu-
+                                                                                less than or equal to s. Second, by caching state after
+                tational power (Bergstra and Bengio, 2012) and may
+
+=== PAGE 2 ===
+completing s iterations, we can signiﬁcantly reduce com-    approach is also applicable to problems that do not have
+putation time when later evaluating for s′ > s evaluations.    trace observations, but use continuous ﬁdelity controls,
+This allows quickly evaluating low-ﬁdelity approxima-   and we additionally show strong performance in this set-
+tions to the validation error for many hyperparameter     ting.
+settings, then later returning to those most promising hy-
+                                                            In general, efﬁcient and ﬂexible multiﬁdelity optimization
+perparameter settings to cheaply obtain more accurate
+                                                                         is of crucial practical importance, as evidenced by grow-
+observations. Third, we may simultaneously alter ﬁdelity
+                                                         ing momentum in this research area. Although Bayesian
+along several continuous dimensions (iterations, training
+                                                           optimization has shown great promise for tuning hyperpa-
+data, validation data), rather than modifying one continu-
+                                                        rameters of machine learning algorithms, computational
+ous ﬁdelity control or choosing from among a discrete set
+                                                          bottlenecks have remained a major deterrent to main-
+of ambiguously related ﬁdelities.
+                                                      stream adoption. With taKG, we leverage crucial trace
+In this paper, we propose the trace-aware knowledge gra-    information, while simultaneously providing support for
+dient (taKG) for Bayesian optimization with multiple    several ﬁdelity controls, providing remarkably efﬁcient
+ﬁdelities. taKG is distinctive in that it leverages both    optimization of expensive objectives. This work is in-
+trace information and multiple ﬁdelity controls at once,    tended as a step towards the renewed practical adoption
+efﬁciently selecting training size, validation size, number    of Bayesian optimization for machine learning.
+of training iterations, and hyperparameters to optimize.
+Moreover, we provide a provably-convergent method for
+                                         2 THE taKG AND taKG∅ACQUISTIONmaximizing this acquisition function. taKG addresses the
+challenges presented by trace observations by consider-    FUNCTIONS
+ing the reduced cost of adding iterations at a previously
+evaluated point, and using an intelligent selection scheme    In this section we deﬁne the trace-aware knowledge-
+to choose a subset of the observed training iterations to    gradient acquisition function. §2.1 deﬁnes our formula-
+include in inference. Additionally, taKG can be used in     tion of multi-ﬁdelity optimization with traces and contin-
+either a batch or sequential setting, and can also efﬁciently    uous ﬁdelities, along with our inference procedure. §2.2
+leverage gradient information if it is available.              describes a measure of expected solution quality possible
+                                                                 after observing a collection of ﬁdelities within a trace.
+We present two variants of our trace-aware knowledge-
+                                                         §2.3 uses this measure to deﬁne the taKG acquisition
+gradient acquisition function, one for when the cost of
+                                                            function, and §2.4 deﬁnes an improved version, taKG∅,
+sampling is substantial over the whole ﬁdelity space (even
+                                                            appropriate for settings in which the the cost and value of
+when using few training points or iterations), and the other
+                                                         information vanish together (for example, as the number
+for when the cost and value of information vanish as ﬁ-
+                                                          of training iterations declines to 0). §2.5 then presents
+delity decreases to 0. The ﬁrst form we refer to simply
+                                                      a computational approach for maximizing the taKG andas taKG, and the second as 0-avoiding taKG (taKG∅) be-
+                                                     taKG∅acquisition functions and theoretical results jus-
+cause it avoids the tendency of multi-ﬁdelity other meth-
+                                                               tifying its use. §2.6 discusses warm-starting previously
+ods to measure repeatedly at near-0 ﬁdelities even when
+                                                       stopped traces, and §2.7 brieﬂy discusses generalizations
+these low ﬁdelities provide almost no useful information.
+                                                               to batch and derivative observations.
+Alternative approaches (McLeod et al., 2017; Klein et al.,
+2017a) add and tune a ﬁxed cost per sample to avoid this
+issue, while taKG∅does not require tuning.                 2.1  Problem Setting
+
+Furthermore, we present a novel efﬁcient method to opti-                                     We model our objective function and its inexpensive ap-
+mize these acquisition functions, even though they cannot                                                        proximations by a real-valued function g(x, s) where our
+be evaluated in closed form. This method ﬁrst constructs                                                           objective is f(x) := g(x, 1) and s ∈[0, 1]m denotes the
+a stochastic gradient estimator which it then uses within                            m ﬁdelity-control parameters. (Here, 1 in g(x, 1) is a
+multistart stochastic gradient ascent. We show that our                                                          vector of 1s.) We assume that our ﬁdelity controls have
+stochastic gradient estimator is unbiased and thus asymp-                                                   been re-scaled so that 1 is the highest ﬁdelity and 0 the
+totically consistent, and the resulting stochastic gradient                                                              lowest. g(x, s) can be evaluated, optionally with noise, at
+ascent procedure converges to a local stationary point of                                                       a cost depending on x and s.
+the acquisition function.
+                                     We let B(s) be the additional ﬁdelities observed for free
+Our numerical experiments demonstrate a signiﬁcant im-                                            when observing ﬁdelity s. Although our framework can
+provement over state-of-the-art alternatives, including                                                   be easily generalized, we assume that B(s) is a cross
+FaBOLAS (Klein et al., 2017a, 2015), Hyperband (Li                                                       product of sets of the form either [0, si] (trace ﬁdelities)
+et al., 2016), and BOCA (Kandasamy et al., 2017). Our                                                           or {si} (non-trace ﬁdelities). We let m1 denote the num-
+
+=== PAGE 3 ===
+ber of trace ﬁdelities and m2 the number of non-trace    S, Y(x, S), and the ﬁrst n evaluations, and can be com-
+ﬁdelities. We also assume that the cost of evaluation is    puted explicitly using formulas from GP regression given
+non-decreasing in each component of the ﬁdelity.            in the supplement.
+
+For example, consider hyperparameter tuning with m = 2   We would choose  the  solution  for which  this  is
+ﬁdelities: ﬁrst is the number of training iterations; second    minimized,  giving  a  conditional  expected  loss  of
+is the amount of training data. Each is bounded between 0    minx′ En [g(x′, 1) | Y(x, S)].  This is a random vari-
+and some maximum value, and si ∈[0, 1] speciﬁes train-    able under the time-n posterior whose value depends on
+ing iterations or number of training data points as a frac-   Y(x, S). We ﬁnally take the expected value under the
+tion of this maximum value. Then, B(s) = [0, s1]×{s2},    time-n posterior to obtain Ln(x, S):
+because we observe results for the number of training
+iterations ranging from 0 up to the number evaluated. If     Ln(x, S) := En h min En [g(x′, 1) | Y(x, S)]i
+the amount of validation data is another trace ﬁdelity, we                              x′
+                                               Z
+would have: B(s) = [0, s1] × {s2} × [0, s3].         =  Pn(Y(x, S)=y) min En [g(x′,1)|Y(x,S)=y] dy,
+                                                                                                      x′
+We model g using Gaussian process regression jointly                                                           (2.1)
+over x and s, assuming that observations are perturbed
+by independent normally distributed noise with mean 0                                                  where the integral is over all y ∈R|S|.
+and variance σ2. Each evaluation consists of x, a vec-
+tor of ﬁdelities s, and a noisy observation of g(x, s′) for   We compute this quantity using simulation.  To cre-
+each ﬁdelity s′ in B(s). For computational tractability, in     ate one replication of this simulation we ﬁrst simulate
+our inference, we will choose to retain and incorporate    (g(x, s)  : s ∈S) from the time-n posterior. We then
+observations only from a subset S ⊆B(s) of these ﬁdeli-   add simulated noise to this quantity to obtain a sim-
+ties with each observation. After n such evaluations, we    ulated value of Y(x, S). We then update our poste-
+will have a posterior distribution on g that will also be a     rior distribution on g using this simulated data, allow-
+Gaussian process, and whose mean and kernel we refer    ing us to compute En [g(x′, 1) | Y(x, S)] for any given
+                                                             x′ as a predicted value from GP regression. We thento by µn and Kn. We describe this inference framework
+in more detail in the supplement.                         use continuous optimization method designed for inex-
+                                                        pensive evaluations with gradients (e.g., multi-start L-
+We model the logarithm of the cost of evaluating g using a                                          BFGS) to optimize this value, giving one replication
+separate Gaussian process, updated after each evaluation,                                                          of minx′ En [g(x′, 1) | Y(x, S)]. We then average many
+and let costn(x, s) be the predicted cost after n evalua-    replications to give an unbiased and asymptotically con-
+tions. We assume for now that the cost of evaluation does                                                                   sistent estimate of Ln(x, S).
+not depend on previous evaluations, and then discuss later
+in §2.6 an extension to warm-starting evaluation at higher    In a slight abuse of notation, we also deﬁne Ln(∅) =
+ﬁdelities using past lower-ﬁdelity evaluations.             minx′ En [g(x′, 1)]. This is the minimum expected loss
+                                          we could achieve by selecting a solution without observ-
+                                                         ing any additional information. This is equal to Ln(x, ∅)
+2.2  Valuing Trace Observations                          for any x.
+
+                                                The need to compute Ln(x, S) via simulation will present
+Before deﬁning the taKG and taKG∅acquisition func-                                                        a challenge when optimizing acquisition functions deﬁned
+tions, we deﬁne a function Ln that quantiﬁes the extent to                                                              in terms of it.  Below, in §2.5 we will overcome this
+which observing trace information improves the quality                                                        challenge via a novel method for simulating unbiased
+of our solution to (1.1).
+                                                          estimators of the gradient of Ln(x, S) with respect to x
+Let En indicate the expectation with respect to the pos-   and the components of S. First, however, we deﬁne the
+terior Pn after n evaluations. Given any x and set of   taKG and taKG∅acqisition functions.
+ﬁdelities S, we will deﬁne a function Ln(x, S) to be the
+expected loss (with respect to the time-n posterior) of our    2.3  Trace-aware Knowledge Gradient (taKG)
+ﬁnal solution to (1.1) if we are allowed to ﬁrst observe x
+at all ﬁdelities in S.                                The taKG acquisition function will value observations of
+                                                        a point and a collection of ﬁdelities according to the ratio
+To deﬁne this more formally,  let Y(x, S) be a ran-
+                                                           of the reduction in expected loss (as measured using Ln)
+dom vector comprised of observations of g(x, s) for
+                                                                 that it induces, to its computational cost.
+all s ∈S.  Then, the conditional expected loss from
+choosing a solution x′ to (1.1) after this observation is    While evaluating x at a ﬁdelity s in principle provides
+En [g(x′, 1) | Y(x, S)]. This quantity is a function of x,    observations of g(x, s′) at all s′ ∈B(s), we choose to
+
+=== PAGE 4 ===
+retain and include in our inference only a subset of the ob-    extremely low ﬁdelities is small relative to the (strictly
+served ﬁdelities S ⊆B(s). This reduces computational     positive) value of information there, taKG may be drawn
+overhead in GP regression. In our numerical experiments,    to sample them, even though the value of information is
+we take the cardinality of S to be either 2 or 3, though the    small. We may even spend a substantial portion of our
+approach also allows increased cardinality.                budget evaluating g(x, 0) at different x. This is usually
+                                                            undesirable.
+With this in mind, the taKG acquisition function at a point
+x and set of ﬁdelities S at time n is                       For example, in hyperparameter tuning with training iter-
+                                                             ations as our ﬁdelity, ﬁdelity 0 corresponds to training a
+                      Ln(∅) −Ln(x, S)
+        taKGn(x, S) :=                             ,            machine learning model with no training iterations. This
+                           costn(x, max S)             would return the validation error on initial model parame-
+                                                                       ter estimates. While this likely provides some information
+where we also refer to the numerator as the value of
+                                                        about the validation error of a fully trained model, specify-
+information (Howard, 1966), VOIn(x, S) := Ln(∅) −
+                                                           ing a kernel over g that productively uses this information
+Ln(x, S). Thus, taKG quantiﬁes the value of information
+                                                 from a large number of hyperparameter sets x would be
+per unit cost of sampling.
+                                                            challenging.
+The cost of observing at all ﬁdelities in S is taken here to
+                                                      This issue becomes even more substantial when consid-
+be the cost of evaluating g at a vector of ﬁdelities equal to
+                                                            ering training iterations and training data together, as we
+the elementwise maximum, max S := (maxs∈S si : 1 ≤
+                                                do here, because cost nearly vanishes as either ﬁdelity
+i ≤m). This is the least expensive ﬁdelity at which we
+                                                             vanishes. Thus, there are many ﬁdelities at each x that we
+could observe S.
+                                           may be drawn to oversample.
+The taKG algorithm chooses to sample at the point x,
+                                                       This issue is not speciﬁc to taKG. It also occurs in previ-
+ﬁdelity s, and additional lower-ﬁdelity point(s) S \ {s} to
+                                                    ous literature (Klein et al., 2017a; McLeod et al., 2017;
+retain that jointly maximize the taKG acquisition function,
+                                                      Klein et al., 2017b) when using the ratio of information
+among all ﬁdelity sets S with limited cardinality ℓ.
+                                                        gain to cost in an entropy search or predictive entropy
+                                                         search method based on the same predictive model.
+            max       taKGn (x, S) .     (2.2)
+          x,s,S:S⊆B(s),|S|=ℓ,s∈S                       To deal with this issue, Klein et al. (2017a); McLeod et al.
+                                                        (2017) artiﬁcially inﬂate the cost of evaluating at ﬁdelity 0
+This is a continuous optimization problem whose decision                                                                to penalize low ﬁdelity evaluations. Similarly, Klein et al.
+variable is described by d + ℓm1 + m2 real numbers. d                                                       (2017b) recommends adding a ﬁxed cost to all evaluations
+describe x, m = m1 + m2 describe s, and (ℓ−1)m1                                                       motivated by the overhead of optimizing the acquisition
+describe S \ {s}.                                                               function, but then recommends setting this to the same or-
+                                                          der of magnitude as a full-ﬁdelity evaluation even though
+2.4  0-avoiding Trace-aware Knowledge Gradient       the overhead associated with optimizing a BO acquisition
+     (taKG∅)                                            function using well-written code and efﬁcient methodol-
+                                                 ogy will usually be substantially smaller. As a result, any
+The taKG acquisition function uses the value of infor-                                                  ﬁxed cost must be tuned to the application setting to avoid
+mation per unit cost of sampling. When the value of                                                     oversampling at excelssively small ﬁdelities while still
+information and cost become small simultaneously, as                                                        allowing sampling at moderate ﬁdelities.
+when we shrink training iterations or training data to 0
+in hyperparameter tuning, this ratio becomes sensitive to    Here, we propose an alternate solution that we ﬁnd works
+misspeciﬁcation of the GP model on g. We ﬁrst discuss    well without tuning, focusing on the setting where the cost
+this issue, and then develop a version of taKG for these    of evaluation becomes small as the smallest component
+settings.                                                      in s approaches 0.
+To understand this issue, we ﬁrst observe the value of   We ﬁrst deﬁne C(s) = ∪mi=1{s′ : s′i = 0, s′j = si ∀j ̸=
+information for sampling g(x, s), for any s, is strictly    i} to be the set of ﬁdelities obtained by replacing one
+positive when the kernel has strictly positive entries.       component of s by 0. We then let C(S) = ∪s∈SC(s)
+                                                   be the union of these ﬁdelities over s ∈S. For example,
+Proposition     1.     If     the    kernel     function
+                                                    suppose s1 is a trace ﬁdelity (say, training iterations),Kn((x, s), (x′, 1)) >  0 for any x, x′ ∈  A,  then
+                                                        s2 is a non-trace ﬁdelity (say, training data size), andfor any x ∈A and any s ∈[0, 1]m, VOIn(x, {s}) > 0.
+                                        S = {(1/2, 1), (1, 1)}, corresponding to an evaluation of
+                                                   g at s = (1, 1) and retention of the point (1/2, 1) from theProposition 1 holds even if s = 0, or has some com-
+                                                               trace B((1, 1)). Then C(S) = {(0, 1), (1/2, 0), (1, 0)}.ponents set to 0.  Thus, if the estimated cost at such
+
+=== PAGE 5 ===
+Fidelities in C(S) (for any S) are extremely inexpensive    2.5  Efﬁciently maximizing taKG and taKG∅
+to evaluate and provide extremely small but strictly posi-
+tive value of information. These, and ones close to them,                                              The taKG and taKG∅acquisition functions are deﬁned
+are ones we wish to avoid sampling, even when taKG is                                                              in terms of a hard-to-calculate function Ln(x, S). Here,
+large.                                         we describe how to efﬁciently maximize these acquisi-
+To accomplish this, we modify our value of information     tion functions using stochastic gradient ascent with mul-
+VOIn(x, S) = Ln(∅) −Ln(x, S) to suppose free obser-     tiple restarts. The heart of this method is a simulation-
+vations Y(x, s′) will be provided of these problematic    based procedure for simulating a stochastic gradient of
+low-ﬁdelity s′. Our modiﬁed value of information will    Ln(x, S), i.e., a random variable whose expectation is the
+suppose these free observations will be provided to both    gradient of Ln(x, S) with respect to x and the elements
+the benchmark, previously set to Ln(∅), and to the re-    of S.
+duced expected loss, previously set to Ln(x, S), achieved                                              To construct this procedure, we ﬁrst provide a more
+through observing x at ﬁdelities S. The resulting modi-                                                                explicit expression for Ln(x, S).  Because Ln(x, S)
+ﬁed value of information is                                                                        is  the  expectation  of  the minimum  over  x′  of
+                                          En [g(x′, 1) | Y(x, S)], we begin with the distribution of   VOI∅n(x, S) = Ln(x, C(S)) −Ln(x, S ∪C(S))                                                                     this conditional expectation for a ﬁxed x′ under the time-n
+We emphasize our algorithm will not evaluate g at ﬁdeli-    posterior distribution.
+ties in C(S). Instead, it will simulate these evaluations                                                      This conditional expectation can be calculated with GP
+according to the algorithm in §2.2.                                                           regression from previous observations, the new point x
+We deﬁne the taKG∅acquisition function using this mod-   and ﬁdelities S, and the observations Y(x, S). This con-
+iﬁed value of information as                                  ditional expectation is linear in Y(x, S).
+                       VOI∅n(x, S)                Moreover, Y(x, S) is the sum of g(x, S) (which is mul-         taKG∅n(x, S) =                          (2.3)     tivariate normal under the posterior) and optional obser-
+                           costn(x, max S)
+                                                            vational noise (which is independent and normally dis-
+To ﬁnd the point x and ﬁdelity s to sample, we optimize     tributed), and so is itself multivariate normal. As a multi-
+taKG∅over x, ﬁdelity s, and additional lower-ﬁdelity    variate normal random variable, it can be written as the
+point(s) S \ {s} as we did in (2.2).                  sum of its mean vector and the product of the Cholesky
+                                                     decomposition of its covariance matrix with an indepen-
+We refer to this VOI and acquisition function as “0-                                                        dent standard normal random vector, call it W. (The
+avoiding,” because they place 0 value on ﬁdelities with                                                         coefﬁcients of this mean vector and covariance matrix
+any component equal to 0. This prevents sampling at                                           may depend on x, S, and previously observed data.) The
+these points as long as the cost of sampling is strictly                                                    dimension of W is the number of components in the ob-
+positive.                                                               servation, |S|.
+Indeed, suppose s = max(S) has a component equal                                                     Thus, the conditional expected value of the objective
+to 0.  Then each element in S will have one compo-   En [g(x′, 1) | Y(x, S)] is a linear function (through GP
+nent equal to 0, and S ⊆C(S). Then VOI∅n(x, S) =    regression) of another linear function (through the distri-
+Ln(x, C(S)) −Ln(x, C(S) ∪S) = 0. Moreover, the                                                          bution of the observation) of W.
+following proposition shows that if s = max(S) has
+all components strictly positive and additional regularity   We also have that the mean of this conditional expectation
+conditions hold, then VOI∅n(x, S) is also strictly positive.     is En[En[g(x, 1)|Y(x, S)]] = En[g(x, 1)] = µn(x) by
+                                                                 iterated conditional expectation.
+Proposition 2.  If s = max(S) has all components
+strictly positive, our kernel Kn is positive deﬁnite, and    These arguments imply the existence of a function
+the hypothesis of Proposition 1 is satisﬁed for Kn given     ˜σn(x′, x, S) such that En[g(x′, 1)|Y(x, S)] = µn +
+g(x, C(S)), then VOI∅n(x, S) is strictly positive.              ˜σn(x′, x, S)W simultaneously for all x′. In the supple-
+                                                     ment, we show ˜σn(x′, x, S) = Kn ((x′, 1), xS) (DTn )−1
+Thus, maximizing taKG∅will never choose to sample at    where xS = {(x, s) : s ∈S}, and Dn is the Cholesky
+a ﬁdelity s with a 0 component. Additionally, under other     factor of the covariance matrix Kn (xS, xS) + σ2I.
+regularity conditions (see Corollary 1 in the supplement),
+VOI∅n(x, S) is continuous in S, and so the property that    Thus,
+VOI∅n(x, S) = 0 when a component of s = max(S) is 0
+also discourages sampling at s whose smallest component
+                                                                  h                              iis close to 0.                                 Ln (x, S) = En  minx′µ(n) (x′, 1) + ˜σn (x′, x, S) W   .
+
+=== PAGE 6 ===
+When certain regularity conditions hold,                        later up to a larger number of iterations s′ for less than s′
+                                                               training iterations would cost at a new x.
+                 h                              i∇Ln(x, S) = ∇En min (µn (x′, 1) + ˜σn (x′, x, S) W)
+                           x′                      We assume trace ﬁdelities can be “warm-started” while
+               h                                i   non-trace ﬁdelities cannot. We also assume the incremen-      = En ∇min (µn (x′, 1) + ˜σn (x′, x, S) W)
+                           x′                                            tal cost of evaluting ﬁdelity vector s′ warm-starting from
+      = En [∇(µn (x∗, 1) + ˜σn (x∗, x, S) W)]      s is the difference in the costs of their evaluations from
+      = En [∇˜σn (x∗, x, S) W] ,                    a “cold start”. We model the cost of cold-start evalua-
+                                                              tion as in §2.1 with a Gaussian process on log(cost). To
+where x∗is a global minimum (over x′ ∈  A) of    obtain training data for this model, costs observed from
+µn(x′, 1) + ˜σn(x′, x, S)W, and the gradient in the last    warm-started evaluations are summed with those of the
+line is taken holding x∗ﬁxed even though in reality its    previous evaluations they continue to approximate what
+value depends on x. Here, the interchange of expectation    the cold-start cost would be. We set costn(x, s) to be the
+and the gradient is justiﬁed using results from inﬁnitessi-    difference in estimated cold-start costs if a previous eval-
+mal perturbation analysis (L’Ecuyer, 1990) and ignoring    uation would allow warm starting, and to the estimated
+the dependence of x∗on x is justiﬁed using the envelope    cold start cost if not.
+theorem (Milgrom and Segal, 2002). We formalize this
+                                                 While our approach to choosing x and s to evaluate is
+below in Theorem 1.
+                                                               to optimize taKG∅as before our computational approach
+Theorem 1. Suppose A is compact, µ0  is constant,   from §2.5 required that costn(x, s) be continuously differ-
+the  kernel K0  is  continuously  differentiable,  and     entiable (in Theorem 2). This requirement is not met. To
+argminx′∈A  µn(x′, 1) + ˜σn (x′, x, S) W  contains a    address this, we modify the way we optimize the taKG∅
+single element almost surely.  Then, ∇Ln(x, S) =    acquisition function. (The approach we describe also
+En [∇˜σ(x∗, x, S)W]                                 works for taKG.)
+
+With this result in place, we can obtain an unbiased es-     First, we maintain a basket of size at most b of previously
+timator of ∇Ln(x, S) by simulating W, calculating x∗,    evaluated point, ﬁdelity pairs, (x(j), s(j)). For each j ≤
+and then returning ∇˜σn(x∗, x, S)W. Using this, together     b, we optimize taKG∅n(x(j), S) letting S vary over those
+with the chain rule and an exact gradient calculation for     sets satisfying two conditions: (1) |S| = ℓ; (2) s′ ≥s(j)
+costn(x, max S), we can then compute stochastic gradi-   componentwise for each s′ ∈S, with equality for non-
+ents for taKG and taKG∅.                                    trace ﬁdelity components. Over this set, costn(x(j), S)
+                                                                        is continuously differentiable in S and the method from
+We then use this stochastic gradient estimator within
+                                                          §2.5 can be applied.
+stochastic gradient ascent (Kushner and Yin, 2003) to
+solve the optimization problem (2.2) (or the equivalent   We also optimize taKG∅n(x, S) over all x and S with
+problem for maximizing taKG∅). The following theorem    |S| = ℓ, but using the estimated cold-start cost function
+shows that, under the right conditions, a stochastic gradi-   and the method from §2.5.
+ent ascent algorithm converges almost surely to a critical
+                                        Among the solution to these at most b + 1 optimiza-
+point of taKG∅. Its proof is in the supplement.
+                                                              tion problems, we select the x and S that provide the
+Theorem 2. Assume the conditions of Theorem 1, A is     largest taKG∅n(x, S) at optimality, and evaluate g at x and
+a compact hyperrectangle, and costn(max S) is contin-   max(S).
+uously differentiable and bounded below by a strictly
+                                      We then update our basket. We ﬁrst add the x and max(S)positive constant. In addition, assume that we optimize
+taKG∅using a stochastic gradient ascent method with    produced by the optimization not constraining x. If the
+                                                          basket size exceeds b, we then remove the x and s whosethe stochastic gradient from Theorem 1 whose stepsize
+                                                           optimization over taKG∅n produced the smallest value. Insequence {ϵt : t = 0, 1, . . .} satisﬁes ϵt →0, ϵt ≥0,
+                                                                practice, we set b = 10.Pt ϵt = ∞and Pt ϵ2t < ∞. Then the sequence of points
+{xt, St}t≥0 from stochastic gradient ascent converges al-
+most surely to a connected set of stationary points of
+taKG∅.                                                    2.7  Batch and Derivative Evaluations
+
+2.6  Warm-starting from partial runs               taKG and taKG∅generalize naturally following Wu and
+                                                           Frazier (2016) and Wu et al. (2017) to batch settings
+When tuning hyperparameters using training iterations    where we can evaluate multiple point, ﬁdelity pairs si-
+as a ﬁdelity, we can cache the state of training after s    multaneously and derivative-enabled settings where we
+iterations, for a warm start, and then continue training    observe gradients.
+
+=== PAGE 7 ===
+The batch version uses the same acquisition functions      tial and batch versions, the batch size is indicated with
+taKG and taKG∅deﬁned above, but optimizes over a set    a number before the method name. For example, 8-EI
+of values for s, each of which has an associated S ∈B(s)    indicates expected improvement performed with batches
+of limited cardinality.                                     of size 8. We run versions of taKG∅using |S| set to 2
+                                                 (taKG 0 2-points) and 3 (taKG 0 3-points).
+In the derivative-enabled setting, we incorporate (option-
+ally noisy) gradient observations into our posterior distri-  We ﬁrst see that using the larger |S| improves the perfor-
+bution directly through GP regression. We also generalize   mance of taKG∅. We then see that, for both values of
+the taKG and taKG∅acquisition functions to allow inclu-    |S|, sequential taKG∅performs well relative to sequen-
+sion of gradients of the objective in the set of quantities      tial competitors (1-EI, 1-KG, 1-BOCA), and batch taKG∅
+observed Y(x, S) in the deﬁnition of Ln(x, S).            with batch size 8 (8-taKG∅) performs well relative to its
+                                                        batch competitors (8-EI, 8-KG, Hyperband).
+3 NUMERICAL EXPERIMENTS             Here, we consider Hyperband to be a batch method al-
+                                                    though the amount of parallelism it can leverage varies
+We compare sequential, batch, and derivative-enabled    through the course of its operation.
+taKG∅with benchmark algorithms on synthetic optimiza-
+tion problems (Sect. 3.1), hyperparameter optimization    3.2  Optimizing hyperparameters of neural
+of neural networks (Sect. 3.2), and hyperparameter opti-        networks
+mization for large-scale kernel learning (Sect. 3.3). The
+synthetic and neural network benchmarks use ﬁdelities    Here, we evaluate on hyperparameter optimization of
+with trace observations, while the large-scale kernel learn-    neural networks. Benchmarks include the single-ﬁdelity
+ing benchmark does not. We integrate over GP hyperpa-    Bayesian optimization algorithms KG (Wu and Frazier,
+rameters by sampling 10 sets of values using the emcee    2016) and EI (Jones et al., 1998), their batch versions,
+package (Foreman-Mackey et al., 2013).                 and the state-of-art hyperparameter tuning algorithms Hy-
+                                                    perBand and FaBOLAS. taKG∅uses two ﬁdelity controls:
+                                                           the size of the training set and the number of training3.1  Optimizing synthetic functions
+                                                                    iterations.
+Here, we compare taKG∅against both the sequential and                                                      Following Li et al. (2016), we set the cost to the number
+batch versions of the single-ﬁdelity algorithms KG (Wu                                                          of training examples passed during training divided by
+and Frazier, 2016) and EI (Jones et al., 1998; Wang et al.,                                                           the number passed in full ﬁdelity. For example, if we
+2016), a derivative-enabled single-ﬁdelity version of KG                                                    have 5 × 104 training points and the maximum number
+(Wu et al., 2017), Hyperband (Li et al., 2016), and the                                                          of epochs is 100, then the cost of evaluating a set of
+multi-ﬁdelity method BOCA (Kandasamy et al., 2017).                                                      hyperparameters using 104 sub-sampled training points
+BOCA is the only previous method of which we are aware                                                           per epoch over 10 epochs is 104 × 10/(5 × 104 × 100) =
+that treats multiple continuous ﬁdelities. We do not com-                                                            0.02. Complete training has cost 1.
+pare against FaBOLAS (Klein et al., 2017a, 2015) be-
+cause the kernel it uses is specialized to neural network                                                 Feedforward neural networks on MNIST  We tune a
+hyperparameter tuning.                                                                  fully connected two-layer neural network on MNIST. The
+Following experiments in Kandasamy et al. (2017), we   maximum number of epochs allowed is 20. We optimize
+augment four synthetic test functions, 2-d Branin, 3-d    5 hyperparameters: learning rate, dropout rate, batch size
+Rosenbrock, 3-d Hartmann, and 6-d Hartmann, by adding    and the number of units at each layer.
+one or two ﬁdelity controls, as described in the supple-                                                             Fig. 2 shows that sequential taKG∅performs much bet-
+ment. We set the cost of an individual evaluation of x                                                                    ter than the sequential methods KG, EI and the multi-
+at ﬁdelity s to 0.01 + Qi si. Thinking of s1 as mim-    ﬁdelity hyperparameter optimization algorithm FaBO-
+icking training data and s2 training iterations, the term                                             LAS. taKG∅with a batch size 4 substantially improves
+Qi si mimics a cost of training that is proportional to the    over batch versions of KG and EI, and also over the batch
+number of times a datapoint is visited in training. The                                                 method Hyperband.
+term 0.01 mimics a ﬁxed cost associated with validating
+a trained model. We set the cost of a batch evaluation
+                                                     Convolutional neural networks on CIFAR-10 and
+to the maximum of the costs of the individual evalua-
+                                   SVHN We tune convolution neural networks (CNNs)
+tions, to mimic wall-clock time for running evaluations
+                                                 on CIFAR-10 and SVHN. Our CNN consists of 3 convo-
+synchronously in parallel.
+                                                               lutional blocks and a softmax classiﬁcation layer. Each
+Fig. 1 shows results. For methods that have both sequen-    convolutional block consists of two convolutional lay-
+
+=== PAGE 8 ===
+                 2d Branin                             3d Rosenbrock     2                                                2.5
+                                                                                 1-EI                                                                                                        1-EI
+                                                                                 8-EI                                                                                                        8-EI
+                                                                 1-KG                2.0                                                 1-KG
+     1                                                     8-KG                                                                                  8-KG
+                                                         BOCA
+                                                                HyperBand             1.5                                           BOCAHyperBand
+                                                                                     2-points                                                                                                                                                                  1-taKG_0                                                                                                                                                                                          2-points
+     0                                                        1-taKG_01-taKG_0                                                                                     3-points                                                                                                                                                                  1-taKG_0                                                                                                                                                                                          3-points        regret)                                                                                                                                                                                       regret)  1.0
+                                                                      8-taKG_0                                                                                     2-points                                                                                                                                                                  8-taKG_0                                                                                                                                                                                          2-points
+                                                                      8-taKG_0 3-points                                                                            8-taKG_0 3-points
+     1                                                0.5
+
+                                                       0.0
+     2
+                                                       0.5              log10(simple                                                                                                                                                                                                                                                                                                log10(simple
+     3
+                                                       1.0
+
+     4                                                1.5
+      0     5    10    15    20    25    30         0    10   20   30   40   50   60
+                    cost (resources used)                                    cost (resources used)
+
+
+                3d Hartmann3                           6d Hartmann6      0.5                                              1.0
+                                                                                 1-EI                                                                                                        1-EI
+      0.0                                                              8-EI1-KG                                                                                                       8-EI1-KG                                                       0.5
+                                                                 8-KG                                                                                  8-KG
+      0.5                                           BOCA                                                                       BOCA
+                                                               HyperBand
+                                                                     1-taKG_0 2-points         0.0                                                HyperBand1-taKG_0 2-points       regret)      1.0                                                     1-taKG_0 3-points                    regret)                                                              1-taKG_0 3-points
+      1.5                                                     8-taKG_08-taKG_0 2-points3-points         0.5                                                     8-taKG_08-taKG_0 2-points3-points
+      2.0                                              1.0
+      2.5
+                                                       1.5            log10(simple  3.0                                                                                                                                                                                                                                                                   log10(simple
+                                                       2.0      3.5
+
+      4.0                                              2.5
+       0   5  10  15  20  25  30  35  40         0   5  10  15  20  25  30  35  40  45
+                     cost (resources used)                                   cost (resources used)
+
+
+Figure 1: Optimizing synthetic functions: Plots show simple regret over 40 independent runs for synthetic functions with trace
+observations and one or two continuous ﬁdelity controls for 2-d Branin, 3-d Rosenbrock, 3-d Hartmann, and 6-d Hartmann problems.
+taKG0 performs well compared with a variety of competitors in both sequential and batch settings.
+
+ers with the same number of ﬁlters followed by a max-    training CNNs, we leave out some benchmarks, dropping
+pooling layer. There is no dropout or batch-normalization    the single-ﬁdelity method EI in favor of the structurally
+layer. We split the CIFAR-10 dataset into 40000 train-    similar single-ﬁdelity method KG, and performing batch
+ing samples, 10000 validation samples and 10000 test    evaluations for only some methods.
+samples. We split the SVHN training dataset into 67235                                                             Fig. 2 shows that sequential taKG∅outperforms its com-
+training samples and 6000 validation samples, and use
+                                                                  petitors (including the batch method Hyperband) on both
+the standard 26032 test samples. We apply standard data                                                        problems. Using batch evaluations with taKG∅on CIFAR-
+augmentation: horizontal and vertical shifts, and horizon-
+                                                 10 improves performance even further.
+tal ﬂips. We optimize 5 hyperparameters to minimize
+the classiﬁcation error on the validation set: the learning   When we train using optimized hyperparameters on the
+rate, batch size, and number of ﬁlters in each convolu-     full training dataset for 200 epochs, test data classiﬁcation
+tional block. Hyperband uses the size of the training set     error is ∼12% for CIFAR-10 and ∼5% for SVHN.
+as its resource (it can use only one resource or ﬁdelity),
+using a bracket size of smax = 4 as in Li et al. (2016)
+                                                           3.3  Optimizing hyperparameters for large-scale
+and the maximum resource allowed by a single conﬁg-
+                                                           kernel learning
+uration set to 40000. We set the maximum number of
+training epochs for all algorithms to 50 for CIFAR-10 and                                    We test derivative-enabled taKG∅(ta-dKG∅) in a large-
+40 for SVHN. Because of the computational expense of
+                                                            scale kernel learning example: the 1-d demo example
+
+=== PAGE 9 ===
+     Feedforward neural network on MNIST        Convolutional neural network on CIFAR-10    60                                        80
+                                  1-EI                                       1-KG
+                                             70
+    50                          4-EI                                   FABOLAS
+                           1-KG
+   (%)                       4-KG                             (%) 60                 HyperBand
+    40                                                                1-taKG_0 2-points
+                         FABOLAS               50
+                                                                       1-taKG_0 3-points     error                       HyperBand                                   error
+    30                                             40                  8-taKG_0 2-points                             1-taKG_0 2-points
+                             1-taKG_0 3-points         30                  8-taKG_0 3 points
+    20                      4-taKG_0 2-points          validation                         4-taKG_0 3 points                                        validation 20
+    10
+                                             10
+
+     0                                         0
+     0   1   2   3   4   5   6   7   8   9         0   1   2   3   4   5   6   7   8   9
+                   cost (resources used)                                   cost (resources used)
+
+     Convolutional neural network on SVHN                    Kernel Learning  100
+                       1-KG                                            1-dKG
+                     FABOLAS                                         4-dKG
+   80                                                     2.0
+ (%)                    HyperBand                                           1-ta-dKG_0
+                        1-taKG_0 2-points                                     4-ta-dKG_0                                                                                                                                value
+   60                        1-taKG_0 3-points error
+                                                     1.5   40                                                                                                                                                                                  function  Validation                                                                         min                                                     1.0   20
+
+
+    0
+     0   1   2   3   4   5   6   7   8   9         0   5   10  15  20  25  30  35  40
+                   cost (resources used)                                     mins
+Figure 2: We show the -log marginal likelihood divided by the number of datapoints for tuning feedforward neural networks on
+MNIST (each with 20 runs); tuning convolutional neural networks on CIFAR-10 and SVHN (each with 10 runs); and for KISS-GP
+kernel learning. taKG∅outperforms competitors in both sequential and batch settings.
+
+for KISS-GP (Wilson and Nickisch, 2015) on the GPML     sive function and gradient evaluations to ﬁnd a good solu-
+website (Rasmussen and Nickisch, 2016). In this example,    tion more quickly than d-KG, in both the sequential and
+we optimize 3 hyperparameters (marginal variance, length    batch setting.
+scale, and variance of the noise) of a GP with an RBF
+kernel on 1 million training points to maximize the log
+marginal likelihood. We evaluate both the log marginal
+likelihood and its gradient using the KISS-GP framework.   4 CONCLUSION
+We use two continuous ﬁdelity controls: the number of
+training points and the number of inducing points. We set
+the maximum number of inducing points to m = 1000.                                     We propose a novel multi-ﬁdelity acquisition function,
+We compare ta-d-KG to the derivative-enabled knowledge     the trace aware knowledge-gradient, which leverages spe-
+gradient (d-KG) (Wu et al., 2017), using both algorithms     cial structure provided by trace observations, is able to
+in the sequential setting (1-dKG and 1-cf-dKG) and with    handle multiple simultaneous continuous ﬁdelities, and
+a batch size of 4 (4-dKG and 4-cf-dKG). We leave out     generalizes naturally to batch and derivative settings. This
+methods that are unable to utilize derivatives, as these are     acquisition function uses traces to ﬁnd good solutions to
+likely to substantially underperform.                        global optimization problems more quickly than state-of-
+                                                                 the-art algorithms in application settings including deep
+Fig. 2 shows that ta-dKG∅successfully utilizes inexpen-                                                            learning and kernel learning.
+
+=== PAGE 10 ===
+References                                            L’Ecuyer, P. (1990). A uniﬁed view of the IPA, SF, and LR
+                                                              gradient estimation techniques. Management Science,
+Bartle, R. G. (1966). The elements of integration. John                                                        36(11):1364–1383.
+  Wiley & Sons.
+                                                               Li, L., Jamieson, K., DeSalvo, G., Rostamizadeh, A.,
+Bergstra, J. and Bengio, Y. (2012). Random search for                                                     and Talwalkar, A. (2016). Hyperband: A novel bandit-
+  hyper-parameter optimization.  Journal of Machine                                                         based approach to hyperparameter optimization. arXiv
+  Learning Research, 13(Feb):281–305.                                                               preprint arXiv:1603.06560.
+Domhan, T., Springenberg, J. T., and Hutter, F. (2015).                                              McLeod, M., Osborne, M. A., and Roberts, S. J. (2017).
+  Speeding up automatic hyperparameter optimization                                                                  Practical bayesian optimization for variable cost objec-
+  of deep neural networks by extrapolation of learning                                                                         tives. arXiv preprint arXiv:1703.04335.
+  curves. In IJCAI, pages 3460–3468.
+                                                   Milgrom, P. and Segal, I. (2002). Envelope theorems for
+Foreman-Mackey, D., Hogg, D. W., Lang, D., and Good-       arbitrary choice sets. Econometrica, 70(2):583–601.
+  man, J. (2013).  emcee: the mcmc hammer.  Pub-
+                                                       Poloczek, M., Wang, J., and Frazier, P. I. (2017). Multi-
+   lications of the Astronomical Society of the Paciﬁc,
+                                                           information source optimization. In Advances in Neu-
+  125(925):306.
+                                                                  ral Information Processing Systems.
+Howard, R. (1966).  Information Value Theory.  Sys-
+                                                    Rasmussen, C. E. and Nickisch, H. (2016). documentation
+  tems Science and Cybernetics, IEEE Transactions on,
+                                                                 for gpml matlab code version 4.0.
+  2(1):22–26.
+                                                    Rasmussen, C. E. and Williams, C. K. I. (2006). Gaussian
+Huang, D., Allen, T., Notz, W., and Miller, R. (2006).                                                          Processes for Machine Learning. MIT Press.
+  Sequential kriging optimization using multiple-ﬁdelity
+                                                      Smith, S. P. (1995). Differentiation of the cholesky al-   evaluations. Structural and Multidisciplinary Optimiza-
+                                                          gorithm.  Journal of Computational and Graphical   tion, 32(5):369–382.
+                                                                        Statistics, 4(2):134 – 147.
+Jones, D. R., Schonlau, M., and Welch, W. J. (1998).
+                                                      Snoek, J., Larochelle, H., and Adams, R. P. (2012). Prac-  Efﬁcient global optimization of expensive black-box
+                                                                        tical bayesian optimization of machine learning algo-   functions. Journal of Global optimization, 13(4):455–
+                                                               rithms. In Advances in neural information processing  492.
+                                                             systems, pages 2951–2959.
+Kandasamy, K., Dasarathy, G., Schneider, J., and Poczos,
+                                                     Swersky,  K., Snoek,  J., and Adams, R.  P. (2014).  B. (2017). Multi-ﬁdelity bayesian optimisation with
+                                                        Freeze-thaw bayesian optimization.  arXiv preprint  continuous approximations. In ICML.
+                                                          arXiv:1406.3896.
+Klein, A., Bartels, S., Falkner, S., Hennig, P., and Hutter,
+                                               Wang, J., Clark, S. C., Liu, E., and Frazier, P. I. (2016).
+   F. (2015).  Towards efﬁcient bayesian optimization
+                                                                    Parallel bayesian global optimization of expensive func-
+   for big data.  In NIPS 2015 workshop on Bayesian
+                                                                     tions. arXiv preprint arXiv:1602.05149.
+  Optimization (BayesOpt 2015), volume 134, page 98.
+                                                       Wilson, A. G. and Nickisch, H. (2015). Kernel interpola-
+Klein, A., Falkner, S., Bartels, S., Hennig, P., and Hut-
+                                                                   tion for scalable structured gaussian processes (kiss-gp).
+   ter, F. (2017a).  Fast bayesian optimization of ma-
+                                                             In ICML, pages 1775–1784.
+  chine learning hyperparameters on large datasets. In
+  Artiﬁcial Intelligence and Statistics. ArXiv preprint   Wu, J. and Frazier, P. (2016). The parallel knowledge
+  arXiv:1605.07079.                                        gradient method for batch bayesian optimization. In
+                                                    Advances in Neural Information Processing Systems,
+Klein, A., Falkner, S., Mansur, N., and Hutter, F. (2017b).
+                                                        pages 3126–3134.
+  Robo: A ﬂexible and robust bayesian optimization
+  framework in python. In NIPS 2017 Bayesian Opti-   Wu, J., Poloczek, M., Wilson, A. G., and Frazier, P. I.
+  mization Workshop.                                       (2017). Bayesian optimization with gradients. In Ad-
+                                                        vances in Neural Information Processing Systems.
+Kushner, H. and Yin, G. G. (2003). Stochastic approxi-
+  mation and recursive algorithms and applications, vol-
+  ume 35. Springer Science & Business Media.
+
+Lam, R., Allaire, D., and Willcox, K. (2015). Multiﬁ-
+   delity optimization using statistical surrogate model-
+  ing for non-hierarchical information sources. In 56th
+  AIAA/ASCE/AHS/ASC Structures, Structural Dynamics,
+  and Materials Conference, page 0143.
+
+=== PAGE 11 ===
+5 SUPPLEMENTARY MATERIAL          show some smoothness properties of ˜σn, µn and costn in
+                                                            the following lemma.
+5.1  Background: Gaussian processes                                     Lemma 1. We assume that the domain A is compact, µ0
+                                                                        is a constant and the kernel K0 is continuously differen-
+We put a Gaussian process (GP) prior (Rasmussen and
+                                                                    tiable. We then have that
+Williams, 2006) on the function g. The GP prior is de-
+ﬁned by its mean function µ0 : A × [0, 1]m 7→R and ker-
+nel function K0 : {A × [0, 1]m} × {A × [0, 1]m} 7→R.      1. µn, and ˜σn (·, z1:q) are both continuously differen-
+                                                                      tiable for any vector z1:q.These mean and kernel functions have hyperparameters,
+whose inference we discuss below.
+                                                                   2. For any x′, ˜σn (x′, z1:q) is continuously differen-
+We assume that evaluations of g(x, s) are subject to addi-          tiable respect to z1:q.
+tive independent normally distributed noise with common
+variance σ2. We treat the parameter σ2 as a hyperparam-      3. costn is continuously differentiable.
+eter of our model, and also discuss its inference below.
+                                                                   4. max1≤i≤q costn(xi, si)    is    differentiable     ifOur assumption of normally distributed noise with con-
+                                                           arg max1≤i≤qcostn (xi, si) = 1.stant variance is common in the BO literature (Klein et al.,
+2017a).
+                                                           Proof. The posterior parameters of the Gaussian pro-
+The   posterior   distribution  on  g   after  observ-
+                                                          cess µn, Kn and  costn  are continuously  differen-
+ing  n  function  values   at   points   z(1:n)   :=                                                                 tiable  if  the  kernel K0 and µ0  are both  continu-
+{(x(1), s(1)), (x(2), s(2)), · · · , (x(n), s(n))}   with   ob-                                                       ously  differentiable.   Observe  that ˜σn(x, z(1:q)) =
+served values y(1:n) := {y(1), y(2), · · · , y(n)} remains
+                                    Kn ((x, 1), z1:q) (Dn (z1:q)T )−1, and so ˜σn (·, z1:q) isa Gaussian process (Rasmussen and Williams, 2006),
+                                                        continuously differentiable because Kn is continuouslyand g  | z(1:n), y(1:n) ∼GP(µn, Kn) with µn and Kn
+                                                                 differentiable. This proves (1) and (3). (4) follows easilyevaluated at a point z = (x, s) (or pair of points z,
+                                                  from (3).˜z = (˜x, ˜s)) given as follows
+                                                To prove (2) we only need to show that (Dn (z1:q)T )−1 is
+                                                        continuously differentiable respect to z1:q. This follows
+       µn(x) = µ(x)                              from the fact that multiplication, matrix inversion (when
+        + K(x, x1:n) (K(x1:n, x1:n)+              the inverse exists), and Cholesky factorization (Smith,
+                −1                                 1995) preserve continuous differentiability. This ends the
+            σ2I    (y1:n −µ(x1:n)),                                                             proof.                                                      (5.1)
+       Kn(x1, x2) = K(x1, x2)
+          −K(x1, x1:n) (K(x1:n, x1:n)         We now prove Theorem 1.
+           +σ2I −1 K(x1:n, x2).
+                                                           Proof. Let Wq be a standard normal random vector, and
+                                                 deﬁne f(x, z1:q) := µn (x, 1) + ˜σn (x, z1:q) Wq. ByWe emphasize that a single evaluation of g provides multi-
+                                       Lemma 1, f is continuously differentiable. By the en-ple observaions of g, because of trace observations. taKG
+                                                      velope theorem (see Corollary 4 of Milgrom and Se-chooses to retain 2 observations per evaluation, and so n
+                                                           gal 2002), ∇f(y, z1:q) = ∇˜σn (y, z1:q) Wq a.s., wherewill be twice the number of evaluations.
+                                                  y = arg maxx∈A (µn(x, 1q) + ˜σn (x, z1:q) Wq).
+This statistical approach contains several hyperparame-
+                                     We  now   show    that  we   can   interchangeters: the variance σ2, and any parameters in the mean
+                                                           the     gradient    and     the     expectation     inand kernel functions. We treat these hyperparameters in
+                                     ∇En [minx∈A (µn (x, 1) + ˜σn (x, z1:q) Wq)].      Ob-a Bayesian way as proposed in Snoek et al. (2012). We
+                                                         serve that the domain of z1:q is compact, ˜σn (x′, z1:q) isanalogously train a separate GP on the logarithm of the
+                                                        continuously differentiable respect to z1:q by Lemmacost of evaluating g(x, s).
+                                                                1, and so ∥˜σn (x′, z1:q)∥is bounded.  Consequently,
+                                                        Corollary 5.9 of Bartle (1966) implies that we can
+5.2  Proofs Details
+                                                        interchange the gradient and the expectation.  The
+                                                         statement of the theorem follows from the strong law ofIn this section we prove the theorems of the paper. We
+                                                              large numbers.may assume without loss of generality that |S| = 1, and
+we denote the number of ﬁdelities by m. Observe that the
+dimension of the vector C(S) ∪S is q := 2m. We ﬁrst   The following corollary follows from the previous proof.
+
+=== PAGE 12 ===
+Corollary 1. Under the assumptions of the previous the-   ∇˜σn (x, z) is continuous by Lemma 1.  Since C :=
+orem, Ln(x, S) is continuous.                                cost(n) is continuously differentiable bounded below by
+                                                      a constant K, thus we conclude that the supremum over
+We now prove Theorem 2.                    Z of E h |G (Z)|2i is bounded. If r > 1, G (Zn) is the
+                                                       average of i.i.d. random vectors, whose squared norm
+Proof. We prove this theorem using Theorem 2.3 of Sec-                                  h                                                          expectation is ﬁnite, and so supt E |G (Zt)|2i must betion 5 of Kushner and Yin (2003), which depends on the
+structure of the stochastic gradient G of the objective    ﬁnite too.
+function. In addition, we simplify the notation and denote                                     We now prove (3). For each t, deﬁne
+(X, S) by Z.
+                                                                                            λt (Z) =The theorem from Kushner and Yin (2003), requires the
+following hypotheses:                                         " C (Z) ∇˜σn (Y, Z) Wq #
+                                           E
+                                                   C (Z)2
+  1. ϵt →0, P∞t=1 ϵt = ∞, and Pt ϵ2t < ∞.                                              "                           #                                   ∇C (Z)
+           h                          −E         (µn (Y, 1m) + ˜σn (Y, Z) Wq)  2. supt E |G (Zt)|2i < ∞                      C (Z)2
+
+  3. There exist uniformly continuous functions {λt}t≥0    where Y = arg maxx (µn (x) + ˜σn (x, Z) Wq), and Wq
+     of Z, and random vectors {βt}t≥0 , such that βt →0     is a standard normal random vector. Let’s prove that λt
+     almost surely and                                             is continuous. In the proof of Theorem 1, we show that
+                                                    ∇˜σn (Y, Z) Wq is continuous in Z. Furthermore,
+           En [G (Zt)] = λt (Zt) + βt.
+                                                        ∇˜σn (y1, Z) W q1  ≤  ∥∇˜σn (y1, Z)∥∥Wq∥     Furthermore, there exists a continuous function ¯λ,
+     such that for each Z ∈Aq,                            ≤ L ∥Wq∥.
+
+              m(rm+s)                                Consequently E [∇˜σn (Y, Z) Wq] is continuous by Corol-
+          lim X   ϵi λi (Z) −¯λ (Z) = 0           lary 5.7 of Bartle (1966). In Theorem 1, we also show
+          n
+                  i=1                                          that E [(µn (Y, 1m) + ˜σn (Y, Z) Wq)] is continuous in Z.
+                                                       Since C is continuously differentiable, we conclude that
+     for each s ≥0, where m (r) is the unique value                                                       λt is continuous. By deﬁning βt = 0 for all t, and ¯λ = λ1,
+     of k such that tk ≤t < tk+1, where t0 = 0,tk =                                          we conclude the proof of (3).
+   Pk−1i=0 ϵi.
+                                                                                h µn(Y,1m)+˜σn(Y,Z)Wq i
+                                                                Finally, deﬁne φ (Z) = −E         C(Z)               .
+  4. There  exists a continuously  differentiable  real-
+     valued function φ, such that ¯λ = −∇φ and it is con-   Observe  that  in Lemma  2, we show  that we can
+                                                         interchange  the  expectation  and  the  gradient  in
+      stant on each connected subset of stationary points.
+                                 E [∇(µn (Y ) + ˜σn (Y, Z) Wq)],  and  so λm (Z) =
+  5. The constraint functions deﬁning A are continuously  −∇φ (Z) . In a connected subset of stationary points,
+      differentiable.                             we have that λm (Z) = 0, and so φ (Z) is constant. This
+                                                     ends the proof of the theorem.
+We now prove that our problem satisfy these hypotheses.
+(1) is true by hypothesis of the lemma.                     proof of Proposition 1. Since
+
+Let’s prove (2). We ﬁrst assume that r = 1,                                                                   V OIn(x, s)  :=
+            r              2                  En[µ∗(x, 1) −min(µn(x′) + Cn(x′, (x, s))W]
+                                                                                             x′           1
+     E    X ∇˜σn (yk, Z) W qk   =        r                           k=1                                 where W  is a standard normal random variable. By
+                                                           Jensen’s inequality, we have                h                 1 2i         E  ∇˜σn (y1, Z) W q   ≤
+                                          V OIn(x, s)  :=  En[µ∗(x, 1) −min                                                                                   (un (x′, s, W))]            h                                                                                                                    x′      E             ∥∇˜σn (y1, Z)∥2 W q1 2i ≤
+                                       ≥  µ∗(x, 1) −min En(un (x′, s, W)) = 0.                          qL                                                               x′
+
+where L  :=  supx,z ∥∇˜σn (x, z)∥2, which  is ﬁnite    where   un (x, s, W)      :=       µn(x′, 1)  +
+because the domain of the problem is compact and    Cn((x′, 1), (x, s))W).     The  inequality  becomes
+
+=== PAGE 13 ===
+equal only if minx′(µn(x′) + Cn(x′, (x, s))W is a linear    5.4  Additional experimental details
+function of W for any ﬁxed (x, s), i.e the argmin for the
+inner optimization function doesn’t change as we vary W,    5.4.1  Synthetic experiments
+which is not true if Kn((x′, 1), (x, s)) > 0 i.e. evaluating
+                                                 Here we deﬁne in detail the synthetic test functions on
+at (x, s) provides value to determine the argmin of the
+                                                 which we perform numerical experiments The test func-
+surface (x, 1).
+                                                               tions are:
+
+proof of Proposition 2. The proof follows a very similar          augmented-Branin(x, s)
+argument than the previous proof. By Jensen’s inequality,                                                             2                                                                         5.1                     5
+we have that                          =    x2 −     −0.1 ∗(1 −s1)  x21 +  x1 −6                                                              4π2                  π
+                                                +10 ∗  1 −1   cos(x1) + 10
+                                                               8π
+         En h min En [g(x′, 1) | Y(x, S)]i ≥
+                      x′                                        augmented-Hartmann(x, s)
+                                                                                                d          En h min En h g(x′, 1) | Y(x, S [ C(S))ii                      
+          x′                           =  (α1 −0.1 ∗(1 −s1)) exp − X Aij(xj −P1j)2 
+                                                                                      j=1
+The inequality becomes equal only if the argmin for the
+                                                                          4        d        
+inner optimization function doesn’t change as we vary
+                                    + X αi exp − X Aij(xj −Pij)2 the normal random vector, which is not true under our
+                                                                    i=2           j=1
+assumptions.
+                                                          augmented-Rosenbrock(x, s)
+
+                                                                     2
+                                 = X 100 ∗(xi+1 −x2i + 0.1 ∗(1 −s1))2
+5.3  GPs for Hyperparameter Optimization                   i=1
+                                                                                                  2
+                                   +  xi −1 + 0.1 ∗(1 −s2)2      .In the context of hyperparameter optimization with two
+continuous ﬁdelities, i.e. the number of training iterations
+(s(1)) and the amount of training data (s(2)), we set the     5.4.2  Real-world experiments
+kernel function of the GP as
+                                              The range of search domain for feedforward NN exper-
+K0(z, ˜z) = K(x, ˜x) × K1(s(1), ˜s(1)) × K2(s(2), , ˜s(2)),    iments: the learning rate in [10−6, 100], dropout rate in
+                                                                     [0, 1], batch size in [25, 210] and the number of units at
+where K(·, ·) is a square-exponential kernel. If we assume    each layer in [100, 1000].
+that the learning curve looks like
+                                              The range of search domain for CNN experiments: the
+                                                             learning rate in [10−6, 1.0], batch size [25, 210], and num-
+g(x, s) = h(x) × β0 + β1 exp (−λs(1)) × l(s(2)),(5.2)                                                         ber of ﬁlters in each convolutional block in [25, 29].
+
+then inspired by Swersky et al. (2014), we set the kernel
+K1(·, ·) as                                    References
+
+                         βα                        Bartle, R. G. (1966). The elements of integration. John
+  K1(s(1), ˜s(1)) = w +                                ,            Wiley & Sons.                             (s(1) + ˜s(1) + βα)
+                                                            Bergstra, J. and Bengio, Y. (2012). Random search for
+where w, β, α > 0 are hyperparameters. We add an inter-      hyper-parameter optimization.  Journal of Machine
+cept w compared to the kernel in Swersky et al. (2014) to      Learning Research, 13(Feb):281–305.
+model the fact that the loss will not diminish. We assume
+                                             Domhan, T., Springenberg, J. T., and Hutter, F. (2015).
+that the kernel K2(·, ·) has the form                                                      Speeding up automatic hyperparameter optimization
+                                                            of deep neural networks by extrapolation of learning
+K2(s(2), ˜s(2)) =  c + (1 −s(2))(1+δ)(1 −˜s(2))(1+δ)   ,       curves. In IJCAI, pages 3460–3468.
+
+                                                   Foreman-Mackey, D., Hogg, D. W., Lang, D., and Good-
+where c, δ > 0 are hyperparameters.
+                                                   man, J. (2013).  emcee: the mcmc hammer.  Pub-
+All the hyperparameters can be treated in a Bayesian way       lications of the Astronomical Society of the Paciﬁc,
+as proposed in Snoek et al. (2012).                          125(925):306.
+
+=== PAGE 14 ===
+Howard, R. (1966).  Information Value Theory.  Sys-    Rasmussen, C. E. and Nickisch, H. (2016). documentation
+  tems Science and Cybernetics, IEEE Transactions on,       for gpml matlab code version 4.0.
+  2(1):22–26.                                                    Rasmussen, C. E. and Williams, C. K. I. (2006). Gaussian
+Huang, D., Allen, T., Notz, W., and Miller, R. (2006).      Processes for Machine Learning. MIT Press.
+  Sequential kriging optimization using multiple-ﬁdelity                                                      Smith, S. P. (1995). Differentiation of the cholesky al-
+   evaluations. Structural and Multidisciplinary Optimiza-                                                          gorithm.  Journal of Computational and Graphical
+   tion, 32(5):369–382.                                                                        Statistics, 4(2):134 – 147.
+Jones, D. R., Schonlau, M., and Welch, W. J. (1998).                                                      Snoek, J., Larochelle, H., and Adams, R. P. (2012). Prac-
+  Efﬁcient global optimization of expensive black-box                                                                        tical bayesian optimization of machine learning algo-
+   functions. Journal of Global optimization, 13(4):455–                                                               rithms. In Advances in neural information processing
+  492.                                                             systems, pages 2951–2959.
+Kandasamy, K., Dasarathy, G., Schneider, J., and Poczos,                                                     Swersky,  K., Snoek,  J., and Adams, R.  P. (2014).
+  B. (2017). Multi-ﬁdelity bayesian optimisation with                                                        Freeze-thaw bayesian optimization.  arXiv preprint
+  continuous approximations. In ICML.                                                          arXiv:1406.3896.
+Klein, A., Bartels, S., Falkner, S., Hennig, P., and Hutter,                                               Wang, J., Clark, S. C., Liu, E., and Frazier, P. I. (2016).
+   F. (2015).  Towards efﬁcient bayesian optimization                                                                    Parallel bayesian global optimization of expensive func-
+   for big data.  In NIPS 2015 workshop on Bayesian                                                                     tions. arXiv preprint arXiv:1602.05149.
+  Optimization (BayesOpt 2015), volume 134, page 98.
+                                                       Wilson, A. G. and Nickisch, H. (2015). Kernel interpola-
+Klein, A., Falkner, S., Bartels, S., Hennig, P., and Hut-                                                                   tion for scalable structured gaussian processes (kiss-gp).
+   ter, F. (2017a).  Fast bayesian optimization of ma-                                                             In ICML, pages 1775–1784.
+  chine learning hyperparameters on large datasets. In
+                                            Wu, J. and Frazier, P. (2016). The parallel knowledge  Artiﬁcial Intelligence and Statistics. ArXiv preprint
+                                                             gradient method for batch bayesian optimization. In  arXiv:1605.07079.
+                                                    Advances in Neural Information Processing Systems,
+Klein, A., Falkner, S., Mansur, N., and Hutter, F. (2017b).                                                        pages 3126–3134.
+  Robo: A ﬂexible and robust bayesian optimization
+                                            Wu, J., Poloczek, M., Wilson, A. G., and Frazier, P. I.  framework in python. In NIPS 2017 Bayesian Opti-
+                                                            (2017). Bayesian optimization with gradients. In Ad-  mization Workshop.
+                                                        vances in Neural Information Processing Systems.
+Kushner, H. and Yin, G. G. (2003). Stochastic approxi-
+  mation and recursive algorithms and applications, vol-
+  ume 35. Springer Science & Business Media.
+
+Lam, R., Allaire, D., and Willcox, K. (2015). Multiﬁ-
+   delity optimization using statistical surrogate model-
+  ing for non-hierarchical information sources. In 56th
+  AIAA/ASCE/AHS/ASC Structures, Structural Dynamics,
+  and Materials Conference, page 0143.
+
+L’Ecuyer, P. (1990). A uniﬁed view of the IPA, SF, and LR
+  gradient estimation techniques. Management Science,
+  36(11):1364–1383.
+
+Li, L., Jamieson, K., DeSalvo, G., Rostamizadeh, A.,
+  and Talwalkar, A. (2016). Hyperband: A novel bandit-
+  based approach to hyperparameter optimization. arXiv
+  preprint arXiv:1603.06560.
+
+McLeod, M., Osborne, M. A., and Roberts, S. J. (2017).
+   Practical bayesian optimization for variable cost objec-
+   tives. arXiv preprint arXiv:1703.04335.
+
+Milgrom, P. and Segal, I. (2002). Envelope theorems for
+   arbitrary choice sets. Econometrica, 70(2):583–601.
+
+Poloczek, M., Wang, J., and Frazier, P. I. (2017). Multi-
+  information source optimization. In Advances in Neu-
+   ral Information Processing Systems.

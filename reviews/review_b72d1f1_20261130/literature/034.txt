@@ -1,0 +1,596 @@
+
+=== PAGE 1 ===
+                                   The Thirty-Eighth AAAI Conference on Artiﬁcial Intelligence (AAAI-24)
+
+
+
+
+    Constrained Bayesian Optimization under Partial Observations: Balanced
+                 Improvements and Provable Convergence
+
+                               Shengbo Wang1, Ke Li2
+ 1School of Computer Science and Engineering, University of Electronic Science and Technology of China, Chengdu, China
+                    2Department of Computer Science, University of Exeter, EX4 4RN, Exeter, UK
+                                  shnbo.wang@foxmail.com, k.li@exeter.ac.uk
+
+
+
+                      Abstract                              nated without outputting the performance of a hyperparam-
+                                                                       eter conﬁguration but an error log when there is a memory
+  The partially observable constrained optimization problems
+                                                     overﬂow or computation timeout (Perrone et al. 2019).
+  (POCOPs) impede data-driven optimization techniques since
+                                                            Bayesian optimization (BO) is recognized as an effective  an infeasible solution of POCOPs can provide little informa-
+   tion about the objective as well as the constraints. We en-         query-efﬁcient framework for black-box optimization (Gar-
+   deavor to design an efﬁcient and provable method for expen-          nett 2023). Although there have been dedicated efforts on
+   sive POCOPs under the framework of constrained Bayesian         constraint handling in the context of BO, a.k.a. constrained
+   optimization. Our method consists of two key components.        Bayesian optimization (CBO), most of them are however
+   Firstly, we present an improved design of the acquisition        expected to work with complete observations. Considering
+   functions that introduce balanced exploration during opti-        missing observations, existing CBO methods may become
+   mization. We rigorously study the convergence properties of         inefﬁcient due to the following two issues.
+   this design to demonstrate its effectiveness. Secondly, we pro-
+   pose Gaussian processes embedding different likelihoods as            • First,  existing CBO methods  risk  overly  exploiting
+   the surrogate model for partially observable constraints. This         known feasible regions in POCOPs. In particular, the
+  model leads to a more accurate representation of the feasi-           update of an acquisition function such as expected im-
+   ble regions compared to traditional classiﬁcation-based mod-           provement (EI) (Jones, Schonlau, and Welch 1998) stag-
+   els. Our proposed method is empirically studied on both syn-            nates when objective values are unobservable outside χ.
+   thetic and real-world problems. The results demonstrate the           This stagnation may cause cluttered observations in local
+   competitiveness of our method for solving POCOPs.                                                                        feasible regions, resulting in an overconﬁdence effect in
+                                                               both surrogate modeling and candidate acquisition. Con-
+                Introduction                                sequently, the efﬁciency of BO diminishes.
+The black-box constrained optimization problem considered         • Second, POCOPs generate mixed data from both feasi-
+in this paper is formulated as:                                       ble and infeasible solutions, which complicate sufﬁcient
+                                                                       exploitation using conventional surrogate models. When
+        minimize f(x)  subject to  ⃗g(x)            (1)                                                               a probabilistic classiﬁer like Gaussian process classi-                              ≤0,
+                                                         (GPC)                                                                                                  is employed                                                                                                  to                                                                                                  distinguish                                                                                            between feasiblewhere                                          the decision                                                           vari-         ﬁer                              ,     x = (x1,                         ·                          ·                            ·               xn)⊤∈Ωdenotes                                                          and                                                                             infeasible                                                                                        solutions,                                                                                              the                                                                                                    available observations                               denotes the                                            search space,able, Ω=            xU                     ]n           [xLi ,                          i                   i=1            ⊂Rn                                         their utility in reﬁning the GPC model. Brockman etloseal.xLi and xUi  are the lower and upper bounds of xi respec-
+                                                                 leveraged value observations by using regression modelstively. The objective function f(x) and m constraint func-
+                                                          and artiﬁcially injecting values into infeasible solutions.
+tions ⃗g(x) = (g1(x), · · · , gm(x))⊤are: i) analytically un-        However, this approach potentially introduces erroneousknown,  i.e., we do not have access to f and  ⃗g directly,
+                                                                            priors, thereby compromising optimization efﬁcacy.but to x to be determined and their observations f(x) and
+⃗g(x) instead; ii) computationally expensive; and iii) par-        Bearing these considerations in mind, this paper proposes
+tially observable, i.e., the values of f and ⃗g are not observ-      a novel CBO framework for POCOPs. Our main contribu-
+able/measurable when x is infeasible. We denote the un-       tions are outlined as follows.
+known feasible space by χ = {x ∈Ω|⃗g(x) ≤0}. Partially         • To address the risk of overly exploiting evaluated localobservable constrained optimization problems (POCOPs)                                                                        feasible regions, we propose a novel acquisition func-
+are not uncommon in real-life applications. For example, a                                                                        tion framework.  It enhances EI with a balanced con-
+robot control task will be suspended when a collision or ex-                                                                              straint handling technique, encapsulated in a general ex-
+cessive instantaneous power consumption is detected, where                                                                      ploration function to enable global search during opti-
+the feedback is merely a failure message rather than any re-                                                                   mization. We theoretically analyze the convergence prop-
+ward (Marco et al. 2021). An AutoML task will be termi-                                                                              erties of this design, and further develop an instance of
+Copyright © 2024, Association for the Advancement of Artiﬁcial          the exploration function, effectively enhancing the efﬁ-
+Intelligence (www.aaai.org). All rights reserved.                        ciency of our method for solving POCOPs.
+
+
+
+
+
+                                                  15607
+
+=== PAGE 2 ===
+                                   The Thirty-Eighth AAAI Conference on Artiﬁcial Intelligence (AAAI-24)
+
+ • To fully leverage the mixed-observation characteristic of       the scalability, meanwhile incorporating a thoughtful design
+  POCOPs, we propose heterogeneous-likelihood Gaus-      aimed at maintaining computational efﬁciency.
+   sian processes (HLGPs), providing a promising repre-
+   sentation of unknown constraints compared to classiﬁer-     Surrogate Models for Constraints
+   based models. Further, we employ expectation propaga-                                                   The aforementioned CBO methods frequently employ Gaus-
+   tion to manage the non-Gaussian inference, yielding an                                                                  sian Process regression (GPR) and GPC to construct sur-
+   efﬁcient Gaussian approximation of HLGPs.                                                                rogate models for unknown constraints. Notably, classiﬁers
+ • To demonstrate the efﬁcacy of our proposed method, we      such as GPC and support vector machine (SVM) have been
+   perform a series of experiments on diverse benchmark      found effective in sequential updates when the real value
+   problems. These include synthetic problems and real-       of an infringed constraint remains unobservable (Lindberg
+   world applications in reinforcement learning-based con-      and Lee 2015; Perrone et al. 2019; Ariafar et al. 2019; Ba-
+    trol design and machine learning hyperparameter opti-      choc, Helbert, and Picheny 2020; Candelieri 2021). Yet, in
+   mization. Experimental results show the competitiveness       partially observable scenarios, these classiﬁers exhibit limi-
+   and better efﬁciency of our method compared to selected       tations in utilizing available real-value observations, result-
+    state-of-the-art CBO methods.                               ing in a dip in modeling performance. In response to this
+                                                                 challenge, Marco et al. enhanced the construction of GPR
+               Related Works                       models by introducing a switched likelihood combined with
+                                                      mixed data observations. As an alternative solution, Pour-Constrained Bayesian Optimization
+                                               mohamad and Lee and Zhang, Dai, and Low proposed mul-
+Classic CBO methods usually reshape an unconstrained        tivariate GPs (MVGP) with joint distributions of hybrid in-
+acquisition function by incorporating  feasibility consid-      put to handle mixed observations.
+erations. A prominent approach, the EI with constraints
+(EIC), ﬁrst introduced by Schonlau, Welch, and Jones, has     Exploration for Unknown Feasible Regions
+been extensively employed to locate feasible solutions with
+                                                                In light of the black-box nature of the problem at hand,high probability (Gardner et al. 2014; Gelbart, Snoek, and
+                                                                discerning the feasibility of a solution becomes a signiﬁ-Adams 2014). To further enhance EIC’s capability, Letham
+                                                                cant concern. In this context, Parr et al. interpreted the del-et  al. leveraged a quasi-Monte Carlo approximation re-
+                                                                       icate balance between enhancing the probability of feasibil-garding observation noises. Furthermore, various strategies
+                                                                            ity (POF) and optimizing the objective as a multi-objectivesuch as integration (Gelbart, Snoek, and Adams 2014), roll-
+                                                               optimization issue. Focusing on optimization, Picheny de-out (Lam and Willcox 2017), and a two-step lookahead algo-
+                                                           veloped a step-wise uncertainty reduction method, whichrithm (Zhang, Zhang, and Frazier 2021), have been proposed
+                                                                     capitalizes on the volume of feasible regions beneath theto achieve better optimization efﬁciency. These approaches
+                                                       most promising solution observed up to that point, despiteincrease the exploration of unknown regions, albeit at the
+                                                                 the method’s considerable computational complexity. Fur-cost of computational complexity, hindering their scalability
+                                                              thermore, the EIC was adapted in (Lindberg and Lee 2015;for high-dimensional problems.
+                                              Wang and Ierapetritou 2018) to deepen the understanding of
+  From  the  perspective  of  uncertainty  reduction,  pre-
+                                                                global feasible regions. Regarding exploration, level-set or
+dictive  entropy  search (PESC), which  selects  feasible
+                                                             contour estimation techniques have been adapted to locate
+candidate solutions  directly from the search space,  of-
+                                                  unknown feasible regions (Ranjan, Bingham, and Michai-
+fers attractive heuristics to constrained optimization prob-
+                                                                             lidis 2008; Bect et al. 2012; Bachoc, Cesari, and Gerchi-
+lems (Hern´andez-Lobato  et  al. 2015). However, the in-
+                                                                novitz 2021). Yet, these methods can be excessively aggres-
+tractable nature of quadrature calculations during sampling
+                                                                         sive, thereby hindering optimization progress.
+in PESC has been a challenge. To address this, Takeno et al.
+proposed the min-value entropy search, enabling the sam-
+pling process to operate more effectively within the objec-                 Preliminaries of CBO
+tive space. This concept was subsequently extended to ac-      Conventional BO starts from uniformly sampling a set of
+commodate binary observations (Perrone et al. 2019) and       solutions according to a space-ﬁlling experimental design
+multi-objective scenarios (Belakaria, Deshwal, and Doppa      method. Thereafter, it sequentially updates its next sample
+2019). Besides, the fusion of EI and entropy search showed       until the given computational budget is exhausted. BO con-
+promise for enhancing exploration (Lindberg and Lee 2015).        sists two main components: i) a surrogate model for approx-
+  To harness the structure inherent in equation (1), re-      imating the true expensive objective function; and ii) an
+searchers such as Gramacy et al. and Picheny et al. proposed       inﬁll criterion (based on the optimization of an acquisition
+the utilization of a Lagrangian method with slack variables,       function) for deciding the next point of merit.
+providing the capability to deal with equality constraints.
+Regarding problems marked by unknown constraints, Aria-     Surrogate Model
+far et al. integrated BO with the alternating direction method                                   N
+                                                       Given a set of training data  =   xi, f(xi)     we ap-of multipliers, thereby enabling the exploration of solutions                                                 D                  i=1,
+even in the absence of feasible ones. Meanwhile, Eriksson      ply the GPR model to learn a Guassian process ˜f(x) with a
+and Poloczek proposed the use of Thompson sampling com-       prior mean function m(x) and a noise-free likelihood (Ras-
+bined with a trust region approach towards enhancement of     mussen and Williams 2005). For a candidate solution ˜x, the
+
+
+
+
+
+                                                  15608
+
+=== PAGE 3 ===
+                                   The Thirty-Eighth AAAI Conference on Artiﬁcial Intelligence (AAAI-24)
+
+mean and variance of the target f(˜x) can be predicted as:         Algorithm 1: Pseudo code of CBOB
+                                                                                                N0
+                                                                                                                                                                                                  ,             µf(˜x) = m(˜x) + k∗⊤K−1f,                                                                                                             i=1                                                             Input: Initial dataset D =   xi, f(xi),⃗g(xi)                                                           (2)                                                                    budget N, and priors of GPs
+           σ2f (˜x) = k(˜x, ˜x) −k∗⊤K−1k∗,                  Output: The optimal feasible objective f ∗                                                                       D
+where k∗is the covariance matrix between X and ˜x, K        1 for k ←1 to N do                                                                             2    Build a GPR model for the black-box objective;is the covariance matrix of X, X =  x1, . . . , xN ⊤, and
+                                                                             3                                                                   do                                                                      for i                                   ←1 to mf =  f(x1)                . . . , f(xN)          ⊤. In this pa-                                                                             4                                                           ▷Update                                                                                 gi         −m(x1),       −m(xN)                                              in D with modiﬁed observations
+per, we use the Mat´ern 5/2 as the kernel function combined                         ˜µig and ˜Σig using equation (13);
+with the constant mean function for all GP models by de-                                                                             5       ▷Build an HLGP model based on gi;
+fault. As for the i-th constraint in (1), it will be modeled by
+an independent GP model ˜gi(˜x) whose predictive mean and        6   ▷xk ←arg max˜x∈ΩEICB(˜x|D);
+variance are denoted by µig(˜x) and σig(˜x) respectively.              7       if xk is feasible then
+                                                                             8                                        D ←D ∪   xk, f(xk),⃗g(xk)    ;Inﬁll Criterion                                                         9                                                                           else
+Instead of directly working on ˜f(x), the actual search pro-       10      ▷gki         for the i-th violated constraints;                                      ←+1cess of BO is driven by an acquisition function that natu-       11         ⃗g(xk)                                           = (gk1, . . . gkm);
+rally strikes a balance between exploitation of the predicted                                                                            12                     xk, Null,⃗g(xk)    ;optimum and exploration regarding uncertainty. This paper         ▷D ←D ∪
+applies the widely used EI to serve this purpose:
+         EI(˜x|D) = σf(˜x) zΦf (z) + φf (z)  ,        (3)                ∗                                              towards less explored regions can enhance exploratory ca-
+                            (˜x)              f D−µfwhere z =                                    , f ∗ =   min       Φf and φf        pability, thus promoting more global search behaviors in a               σf (˜x)                D                              (x,f(x))∈Df(x),           CBO method. This approach has been empirically substan-
+denote the cumulative distribution function and probability                                                                        tiated in (Lindberg and Lee 2015; Lam and Willcox 2017;
+density function according to ˜f, respectively.                  Zhang, Zhang, and Frazier 2021). In this work, we propose
+  To tackle unknown constraints, EIC was proposed as a                                                            a dynamic version of POF (DPOF) that incorporates an ad-
+product of the EI with POF (Gardner et al. 2014):                                                                      ditional exploration capability, rather than prioritizing the
+                                                       most uncertain region indiscriminately, as follows:
+           EIC(˜x|D) = EI(˜x|D) · POF(˜x),          (4)                m                           Y
+with                                                       DPOF(˜x) =     Proj[0,1] (ρi(˜x) + 1)Φig(λ)  ,   (6)            Ym
+        POF(˜x) = P [⃗g(˜x) ≤λ] =   Φig(λ),        (5)                         i=1
+                                    i=1                    where Proj clips values outside [0, 1] to the boundaries, and
+where Φig  denotes  the cumulative  distribution function       ρi denotes a general exploration function deﬁned below.
+of the i-th constraint based on a GPR model  ˜gi(˜x)         Deﬁnition 1 (Exploration function). A smooth function             2                      ∼                           is                        the                           threshold of a feasible level and              λ                                                                                                          is                                                                         a valid                                                                                               exploration                                                                                                            function                                                                                                                                                                             if it is                                                                                                                                 ¯ρ]      g(˜x),          σig  (˜x)),N(µi                                                            ρi(x)  : Ω→[0,is set      to a constant                     in                          this                           paper.               0                                                      bounded                                                                    and                                                                by ¯ρ > 0                                                                                                ρi(˜x)                                                 = 0,                                                                                                                       0.                                                                                          g(x) =                                                                                    ∀σi
+                                                        With an exploration function ρi, DPOF assigns more            Proposed Method
+                                                            weights to unknown regions than POF to facilitate a global
+This section delineates the implementation of our method,                                                                   search. However, to prevent excessive exploration and main-
+the CBO with balance (dubbed CBOB), for POCOPs. As                                                                       tain a high probability of obtaining feasible solutions, we
+shown in Algorithm 1, CBOB adheres to the conventional                                                               multiply Φig(λ) with ρi in equation (6). Alternatively, this
+CBO procedure while introducing two unique algorithmic                                                            could be viewed as introducing a dynamic constraint thresh-
+components (highlighted by ▷). The ﬁrst is a framework for                                                               old λ(˜x) = Φig −1 (DPOFi(˜x)) that varies across different
+designing an acquisition function, facilitating balanced ex-
+                                                               candidate solutions, where Φig −1 denotes the inverse func-ploration by effectively harnessing the surrogate models of
+constraints. The second is a bespoke GP model, speciﬁcally       tion of Φig and DPOFi(˜x) is the i-th factor in equation (6).
+formulated to model constraints using partial observations.      Note that when ρi ≡0, DPOF simpliﬁes to the traditional                                                     POF. Building on this, we introduce a new acquisition func-
+A Framework for Acquisition Function Design              tion, termed as EI with constraint and balance (EICB), for-
+Under the condition of partial observations, the EI func-      mulated as a product of EI and DPOF:
+tion only updates upon evaluation of a feasible solution,                                               =         DPOF(˜x).        (7)while the POF predominantly targets known feasible re-               EICB(˜x|D)   EI(˜x|D) ·
+gions. This results in an overemphasis on known feasible     Theorem 1. Assume that the constraint values are fully
+regions by the EIC, particularly when tackling POCOPs. In-      observable. Assume also that the involved GPs are non-
+spired by (Picheny 2014), we posit that prioritizing search      degenerate and satisfy the no-empty-ball property (Vazquez
+
+
+
+
+
+                                                  15609
+
+=== PAGE 4 ===
+                                   The Thirty-Eighth AAAI Conference on Artiﬁcial Intelligence (AAAI-24)
+
+and Bect 2010). Let   be the collected observations with                       ( xi, g(xi) )        g                      β = 0.0   β = 0.5           D                                                                                    1          µg       µg ± 1.96σg                                             are sequen- x1, f(x1)  ﬁxed in χ                      while   xi, f(xi)  N                                                                                                                −1.4          ββ == 1.02.0   β = 1.5                                         i=2                                                                 ˜g
+tially chosen by                                                                 0                                                                                                                                                                                                        Values
+              xi = arg max                           (8)                                            −1.5
+                                                               −12.5    3     3.5                                                                                                      4     4.5    5                      ˜x∈ΩEICB(˜x|D).                                                                                                                                                 x˜
+                                                                                                                 −1.6Then, as N →∞, almost surely:                                            1    ββ == 0.01.0   ββ == 0.51.5                     Observed
+1. the acquisition function sup˜x∈ΩEICB(˜x|D) →0;                     0.5    β = 2.0                      Best2. the evaluated best objective f ∗     χ;∗                                                                 −1.7                     D →f                                                                                                DPOF(˜x)
+where f χ∗ represents the global optimum of problem (1).                 0
+                                                                                                                            1   2   3   4   5   6   7   8  The proof of Theorem 1 is sketched in Section A of the               2.5    3     3.5    4     4.5    5  −1.8                                                                                                                                                 ˜x                           Evaluations
+supplementary document. This theorem suggests that the in-
+corporation of ρi as designed in equation (6) does not un-      Figure 1: Illustration of EICB with equation (10) by a toy 1-
+dermine the asymptotic convergence capability of EI-based    D example (please refer to Section B of the supplementary
+acquisition functions, such as EICB. In the following sub-     document for more details). (Left up) The constraint surro-
+section, we propose an instance of the exploration function       gate model with 6 observed data pairs where the red dotted
+under Deﬁnition 1 that outperforms the EIC in terms of efﬁ-       line denotes the true function. (Left down) The DPOF with
+ciently conducting global optimization for POCOPs.               different β on [2.5, 5], where the dotted line with β = 0
+                                                             reduces to POF. (Right) Optimization trajectories on [0, 10]
+An instance of the exploration function  In the context of
+                                                            with 5 randomly repeated experiments.
+EICB framework, exploration during optimization can be fa-
+cilitated by an apt design of ρi. In this paper, we concentrate
+on identifying promising constraint boundaries, as opposed
+                                                                 the introduction of exploration. Besides, we provide a moreto aggressively targeting the most uncertain regions, a tac-
+                                                                aggressive design of ρi that bolsters the reduction of uncer-tic often employed in level-set estimation and active learn-
+                                                                      tainty in global feasible regions in Section B of the supple-ing (Ranjan, Bingham, and Michailidis 2008; Bichon et al.
+                                                         mentary document.2008; Bect et al. 2012; Bachoc, Cesari, and Gerchinovitz
+2021). To this end, we ﬁrst deﬁne a utility function repre-
+                                                   Surrogate Models Under Partial Observations
+senting the potential of being the boundary (POB) for the
+i-th constraint at ˜x ∈Ωas follows:                     Whenvationsdealingare composedwith partiallyof two observabledistinct aspects:constraints,i) the obser-actual
+                                                               values associated with feasible solutions, and ii) the trun-      POBi(˜x) =                        1,   ˜gi(˜x) ∈[−ε(˜x), ε(˜x)] ,      (9)                        0,        otherwise,                                                               cated distribution of possible values for all solutions, such
+                                                                as P(⃗g > 0) = 1, as depicted in Figure 2. The simultane-
+where ε(˜x) = βσig(˜x) and β > 0 represents a conﬁ-                                                          ous consideration of these two types of observations can be
+dence level. Taking the expectation of equation (9) over
+                                                             achieved by attaching individual likelihood distributions to
+the predicted distribution of ˜gi(˜x) and deﬁning ¯gi(˜x) =                                                                      feasible/infeasible solutions, as is done in HLGP.
+µig(˜x)/σig(˜x), we obtain a valid exploration function as:                                                            For the i-th constraint, the posterior of a latent function,
+       ρi(˜x) = Φ (β                                          ,      (10)       p(˜gi|X, gi), within an HLGP model is determined via the                    −¯gi(˜x)) −Φ (−β −¯gi(˜x))               Bayes rule using the prior distribution     =   (0, K)                                                                                                    p(˜gi|X)                                                         Nwhere Φ is the cumulative distribution function of       1).        in equation (2), along with the individual                                                                                                            likelihood                                      N(0,                                                                            distri-  The illustrative example in Figure 1 demonstrates how       butions. Speciﬁcally, the likelihood can be expressed as:
+DPOF, given a surrogate model for a constraint, assigns           (
+more     weight              to                 the                unknown                                feasible                                      region ([2.85,                                                     3.45]                                                              p(gki    i ) = N  gi(xk), σ2  ,   if gi(xk) ≤0,    (11)in   this       case) as                    increases.                          For                               a previously                                              located                                                          fea-            β                                                                                                   |˜gk     Φ(α−1gi(xk)),     if gi(xk) > 0,
+sible region such as [4.3, 4.7], DPOF provides equal weights
+(approximately 1) to all candidates within this region when                                                                                                                                             i , . . . , gNi )⊤represents N                                                       where k ∈{1, . . . , N}, gi = (g1β         In contrast, POF (β = 0) assigns differentiated  ≥0.5.                                                      observations of gi(X), ˜gi = (˜g1i , . . . , ˜gNi )⊤denotes N la-weights based on different Φg(0) values. By reﬁning the                                                                       tent functions, σ      stands for the noise level, and α > 0boundary, DPOF ensures a more balanced weight distribu-            ≥0                                                                                is a scaling parameter. We set σ = 10−6 to indicate a
+tion within the located feasible region, hence the nomencla-                                                                   noise-free environment and α = 10−6 to approximate the
+ture, EICB. We posit that this balanced approach enhances                                                                  truncating step function that implies P(gi(xk) > 0) = 1,
+the decision-making capabilities of EI, as compared to the                                       > 0 (Riihim¨aki and Vehtari 2010).imbalanced weights scenario posed by POF. As a positive      ∀gi(xk)
+consequence, EICB encourages greater exploration towards    HLGP Inference via Expectation Propagation  In this
+unknown regions. As ρi in equation (10) is bound by 1,       paper, we employ expectation propagation (EP) (Minka
+DPOF can assign a maximum of 2Φg(0) to any given candi-      2001), a principled and highly efﬁcient approach to handle
+date. Empirically, this subtle adjustment leads to enhanced      non-Gaussian likelihoods. This provides Gaussian approxi-
+optimization efﬁciency as evidenced in Figure 1, thanks to      mations to both the posterior and predicted distributions of
+
+
+
+
+
+                                                  15610
+
+=== PAGE 5 ===
+                                   The Thirty-Eighth AAAI Conference on Artiﬁcial Intelligence (AAAI-24)
+
+             Prior mean                  2                                       1                                1
+                                                         Real values                       True Boundary  HLGP                     GPC          Conﬁdence                                               Unknown values             Prior distribution             1                                            0.8                                    0.8
+           Heterogeneous Likelihood ˜g
+                                    0                                            0.6                                    0.6
+                                                                  x2                            x2
+                                                                                         0.4                                    0.4                         −1
+                                         2.5   3    3.5   4    4.5   5
+                                                                    ˜x                                                                                         0.2                                    0.2             ˜g                                     = 0.5                                    1    β = 0.0   βProbability
+                                        β = 1.0   β = 1.5
+                                                                              0                                0
+                                        β = 2.0                              0    0.2   0.4   0.6   0.8    1    0    0.2   0.4   0.6   0.8    1
+                                       0.5                                                        x1                                x1
+       x1              x2                                      DPOF(˜x)                                Figure 3: Different curves of feasible boundary predicted by
+                    x3     ˜x    0                                                                     (Left) an HLGP model versus (Right) a GPC model.                                         2.5   3    3.5   4    4.5   5
+                                                                    ˜x
+
+Figure 2:  Illustration of HLGPs. (Left) Three observa-                                                   Comparison with GPC   Finally, we present a brief com-
+tions with heterogeneous likelihood distributions, including                                                                parison between the HLGP models in our proposed method
+a truncated distribution on x2, and Gaussian distributions on                                                        and the GPC models frequently used in existing CBO al-
+x1 and x3. (Right up) An EP-based HLGP model with par-                                                            gorithms for unobservable constraints. Notably, executing
+tial observations. (Right down) The DPOF with different β.                                       CBO routines is also feasible by only considering the trun-
+                                                               cated value distribution in equation (11). We contend that
+                                                 HLGP, by leveraging available observations, constructs aHLGP. First, the posterior is formulated as:
+                                                    more reliable surrogate model than GPC. As illustrated
+           YN                             in Figure 3, 36 equidistant solutions are evaluated, with con-                     1
+          p(˜gi|X, gi) = Z p(˜gi|X)    p(gki |˜gki ),      (12)        straint values being unobservable for half. The true boundary
+                              k=1                      and the predictions made by HLGP and GPC are provided
+where Z is the normalization factor. For the k-th observa-       for performance assessment. The GPC model delineates the
+tion gki , EP assigns it an un-normalized Gaussian distribu-      boundary by maximizing the distance between the nearest
+                         2                                            distinct solutions, mirroring the approach of an SVM (Ras-                            i , ˜σki    to locally approximate its exacttion tki ≜˜Zki N  ˜µk                                                     mussen and Williams 2005). This results in the predictionlikelihood. In this vein, the posterior is approximated by:
+                                                                of three disconnected feasible regions, deviating from the
+           YN                               true feasible region. In contrast, HLGP predicts a connected                  1
+                                                                     feasible region that covers the majority of the true one. As                                                       i = N(µig, Σig)     p(˜gi|X, gi) ≈ ZEP p(˜gi|X)     tk
+                            k=1                            such, we anticipate that HLGP, with its superior modeling
+  with µig = Σig ˜Σig −1 ˜µig and Σig = (K + ˜Σig −1 )−1,  (13)       capability, can enhance optimization for POCOPs.
+where ˜µig =  ˜µ1i ,      , ˜µNi  ⊤, ˜Σig denotes a diagonal matrix    Summary of the CBOB Algorithm                          · · ·           2
+with the k-th element being ˜σki   , and ZEP is the marginal     To improve the optimization efﬁciency for POCOPs, CBOB
+likelihood. The site parameters in tki of a Gaussian likeli-       fully  exploits  available  observations by  re-designing a
+hood in equation (11) are valued by ˜Zki = 1, ˜µki = gi(xk),     more balanced acquisition function and constructing prin-
+˜σki = σ. Differently, the site parameters of a non-Gaussian       cipled surrogate models from mixed observations. Our
+likelihood in equation (11) should be computed by the mo-     method combines a boundary-based exploration function, as
+ment matching (Riihim¨aki and Vehtari 2010). Detailed for-       in equation (10), and non-informative likelihoods as in equa-
+mulations of this part are delineated in Section C of the sup-       tion (11). Moreover, CBOB preserves ample ﬂexibility in de-
+plementary document. For a candidate solution ˜x, the mean      signing exploration functions and likelihoods, thus making
+and variance of the HLGP model ˜gi(˜x) are predicted as:               it adaptable to individual optimization problems and suitable
+                                                                     for further investigations.
+          µig(˜x) = m(˜x) + k∗⊤(K + ˜Σig)−1 ˜µig,
+                                                      (14)         • Building on the concept of exploring potentially feasible
+                                                                   regions as (Lindberg and Lee 2015; Wang and Ierapetri-        σig 2 (˜x) = k(˜x, ˜x) −k∗⊤(K + ˜Σig)−1k∗.
+                                                                  tou 2018), CBOB introduces extra exploration during op-   In principle, the hyperparameters of EP-based GP mod-
+                                                                     timization but with robust theoretical support underpin-els should be updated by maximizing the marginal likeli-
+                                                               ning this design. Moreover, our EICB maintains the com-hood ZEP. Since (14) resembles (2), from another perspec-
+                                                                      putational efﬁciency of the original EIC, unlike the meth-tive, EP algorithm serves as a data generator for HLGPs, i.e.,
+                                                             ods proposed in (Gelbart, Snoek, and Adams 2014; Lamassigning virtual observations for infeasible solutions with
+                                                          and Willcox 2017; Zhang, Zhang, and Frazier 2021).an estimation of noise levels. Accordingly, the hyperparam-
+eters of an HLGP model can be optimized by maximizing         • Inspired by the level-set estimation methods (Bachoc,
+the marginal likelihood of a vanilla GPR model using these          Cesari, and Gerchinovitz 2021), we propose an innova-
+injected observations rather than ZEP for better computation           tive exploration function as equation (10) that empha-
+efﬁciency, as noted in (Rasmussen and Williams 2005).               sizes potential boundaries, integrating with the POF for
+
+
+
+
+
+                                                  15611
+
+=== PAGE 6 ===
+                                   The Thirty-Eighth AAAI Conference on Artiﬁcial Intelligence (AAAI-24)
+
+   efﬁcient optimization. This design avoids aggressively          Algorithm    KBF  WBD  XGB-H   Lunar
+   evaluating unknown regions, which is a common tactic in           BOV             2.47     0.281    255                                               EIC          −0.33   active learning (Ranjan, Bingham, and Michailidis 2008;            ROF   99.3%  75.3%   22.4%   82.3%
+   Bichon et al. 2008; Bect et al. 2012).                      BOV             2.28    0.271    255                                              MESC         −0.29                                                  ROF   99.5%  18.3%   58.1%   84.5% • By employing HLGPs, we build a better surrogate model
+                                              BOV             2.47     0.283    247   for each partially observable constraint function, outper-       TSC          −0.26                                                  ROF   99.8%  77.9%   51.2%   87.7%   forming GPC-based methods (Lindberg and Lee 2015;
+                                              BOV           2.16    0.274    260   Perrone et al. 2019; Ariafar et al. 2019; Bachoc, Hel-      CBOB        −0.39                                                  ROF   99.2%  67.4%   25.8%   70.0%    bert, and Picheny 2020; Candelieri 2021). With the aid
+   of EP and its generated virtual observations, we manage
+                                                              Table 1: The BOV and ROF of different algorithms in S1.   to construct HLGP models with commendable computa-
+   tional efﬁciency, resulting in an improvement over other
+   models with mixed observations (Pourmohamad and Lee          Algorithm     Ackley  PVD  MLP-D  Swim.
+   2016; Zhang, Dai, and Low 2019).                        BOV    0.70    8155    0.978    322                                                    EICc                                                  ROF   77.9%   5.12%   84.5%   82.3%
+            Experiment Setup                    MESCc  BOV    1.44    N/A    0.983    244                                                  ROF   78.2%   N/A    83.1%   83.5%
+In this section, we present the experimental settings used in                                              BOV    0.66    7598    0.981    245
+our empirical study.                                   EICh                                                  ROF   38.4%   3.13%   64.8%   67.2%
+                                              BOV    0.48    7507     0.98     197
+Benchmark Suite                                  MESCh                                                  ROF   54.1%   3.78%   50.1%   79.8%
+Our experiments consider various optimization tasks, in-           BOV   0.43   7198    0.982    350                                              CBOB
+cluding synthetic problems, engineering design cases, hy-            ROF   38.0%   3.32%   65.5%   77.1%
+perparameter optimization (HPO) problems based on scikit-
+learn (Pedregosa et al. 2011), and reinforcement learning       Table 2: The BOV and ROF of different algorithms in S2.
+tasks based on Open AI Gym (Brockman et al. 2016), to
+constitute our benchmark suite. In addition, we consider the
+following two scenarios of POCOPs.                      General Settings
+ • S1: The ﬁrst scenario is that only f is partially observ-      All algorithms are implemented according to their open-
+   able. Speciﬁcally, problems include 10D Keane’s bump      source code (Eriksson and Poloczek 2021; Takeno et al.
+   function (KBF) (Keane 1994), 4D welded beam design      2022). In MESC, the optimal solutions are sampled 20 times.
+  (WBD) (Deb 2000), 7D HPO of XGBoost on the Califor-      Both MESC and TSC sample with a grid size of 1 000. For
+   nia housing dataset with a model size constraint (XGB-     CBOB with equation (10), we ﬁx β = 1.96 to obtain a 95%
+   H), and 12D Lunar Landing with an energy constraint      conﬁdence level. As equation (10) is a conservative design
+   (Lunar) (Eriksson et al. 2019).                                  for exploration, we omit the study on more conservative be-
+                                                                haviors with smaller β. Each experiment is independently • S2: The second scenario considers both f and  ⃗g are
+                                                               repeated 20 times with shared random seeds. For all tasks,    partially observable. Speciﬁcally, problems include 10D
+                                                                 the Sobol sequence is used to generate         initial samples,   Ackley function with one constraint (Ackley) (Marco                                                                    11×n                                                              then 100 function evaluations (FEs) are performed in each    et al. 2021), 4D pressure vessel design (PVD) (Coello
+                                                              experiment. Detailed settings of all algorithms and bench-   and Mezura-Montes 2002), 8D HPO of MLP on the
+                                                    mark problems are presented in Section D of the supplemen-    digits dataset with a model size constraint (MLP-D),
+                                                                                tal document. The source code of our project is available1.   and 16D Swimmer with an energy constraint (Swim-
+   mer) (Wang, Fonseca, and Tian 2020).
+                                                       Experiment Results
+Peer Algorithms                                     The optimization trajectories of all experiments are given
+                                                                     in Figures 4 and 5. In addition, the median best-evaluatedWe consider three state-of-the-art CBO methods, including
+EIC (Gardner et al. 2014) in the EI-based family, min-value      values (BOVs) and average ratios of feasible evaluations
+                                                      (ROFs) of different algorithms are presented in Tables 1entropy search with constraints (MESC) (Takeno et al. 2022)
+                                                       and 2. We empirically study the efﬁcacy of CBOB from threein the information-theoretic family, and Thompson sampling
+                                                                   aspects: i) the improvements on CBOB for EI-based CBOwith constraints (TSC) (Eriksson and Poloczek 2021) in the
+stochastic sampling family. For S2, note that both EIC and      methods and GPC-based models; ii) the competitiveness of
+                                            CBOB with other peer algorithms; and iii) the relationshipMESC can handle binary constraint feedback (Bachoc, Hel-
+                                                        between efﬁciency and exploration ability of CBOB.bert, and Picheny 2020; Perrone et al. 2019). For S1, all al-
+gorithms use GPR to build the surrogate models. For S2, we     Improvements  Although EIC can be more efﬁcient within
+choose either HLGP or GPC for modeling constraints. In     10 to 20 FEs, such as in WBD, XGB-H, Ackley, and MLP-
+particular, we use a dedicated subscript to represent the cor-      D, EICB outperforms EIC in all experiments after 100 FEs,
+responding surrogate model, e.g., EICc and EICh denote
+EIC with GPC and HLGP, respectively.                             1https://github.com/COLA-Laboratory/CBOB
+
+
+
+
+
+                                                  15612
+
+=== PAGE 7 ===
+                                   The Thirty-Eighth AAAI Conference on Artiﬁcial Intelligence (AAAI-24)
+
+    −0.2                                                                                         Errors 101 Values                                                                                                                                                                                                                Errors 0.360.34                                                                                                        Rewards260250   −0.25                                                          100
+                                                                                                                    0.32
+    −0.3                                                                                                                                                240
+                                                                                                                          0.3 Observed                                                                                                                                                   Empirical10−1                                                                                                                                                    Regression                                                                                                                                 Observed
+   −0.35     EIC    TSC                                                                                  0.28
+                                                                                                                                                        230 Best       MESC   CBOB                            Best                                                                Best                                                                Best
+    −0.4               20      40      60      80      100  10−2        20      40      60      80      100   0.26        20      40      60      80      100             20      40      60      80      100
+             Evaluations (KBF)                   Evaluations (WBD)                  Evaluations (XGB-H)                 Evaluations (Lunar)
+
+                   Figure 4: Optimization trajectories of different tasks in S1 (f is partially observable).
+
+                                                                 ·103                                                   ·10−1                                                    ·102
+    3       EICh     EICc    CBOBh                                                     −9.7                                                     3.5
+   2.5      MESCh   MESCc                     8.5                                                                                                 3Values                                                                                              Values                                                                                                                                                                                                                                                                                                                                                                  Rewards
+    2                                               8                                            −9.75                                                                                                                                                                                                                                                                          Accuracy                                                           2.5
+
+   1.5                                                     7.5Observed                                                                                                                             Observed                                                                                                   2    1                                                                                           −9.8                                                                                                                      Observed
+                                                    7                                                                                                                                                                                                                                                                          Negative
+                                                                                                                                                                               1.5Best0.5                                                           Best                                                                                                                                    Best
+                                                            6.5
+             20      40      60      80      100                                                             20      40      60      80      100  −9.85        20      40      60      80      100            20      40      60      80      100
+          Evaluations (Ackley)                  Evaluations (PVD)                   Evaluations (MLP-D)               Evaluations (Swimmer)
+
+             Figure 5: Optimization trajectories of different tasks in S2 (both f and ⃗g are partially observable).
+
+
+                                                             2.5                            ods show less efﬁciency in HPO problems, which agrees
+     0.3                                                        with the empirical results in (Watanabe and Hutter 2023).                                                                                                                                        (Ackley)  2 (XGB-H) 0.29
+                                                             1.5                             Relationship between efﬁciency and exploration  In Ta-                                                                                                      Values
+    0.28                                                              bles 1 and 2, while CBOB obtains better feasible solutions,Errors
+                                                      1                                          its ROFs are relatively low, i.e., more evaluated solutions of
+    0.27
+                                            CBOB are infeasible. On the one hand, this agrees with the                                                                                                                                        Observed
+                                                             0.5    0.26                                                             ideas of (Zhang, Zhang, and Frazier 2021) that exploration Regression                                                                    Best                                                            towards infeasible regions facilitates optimization efﬁciency
+       EIC  MESC  TSC  CBOB         EICc MESCc EIChMESChCBOBh        of CBO methods. It also explains the larger deviation of
+                                            CBOB in Figure 6 that infeasible evaluations return little
+Figure 6: Box plot of the ﬁnal best observed values of dif-      information in POCOPs. Besides, we ﬁnd this exploration
+ferent algorithms on Ackley and XGB-H.                          effective as the number of outliers of CBOB reduces, such
+                                                                as MESCh and CBOB in Ackley of Figure 6. On the other
+                                                             hand, since EI has already considered exploration, EIC can
+                                                                  also have fewer ROFs during the search. Differently, in or-which demonstrates the design of DPOF. As the natural ex-
+                                                               der not to break the balance of EI between exploration andpense of exploration, the value deviation of EICB may be
+                                                                     exploitation, CBOB assigns more balanced weights for con-larger during the search. As given in Figure 6, despite EICc
+                                                                           straint handling. We highlight that this idea can also be in-and EICh have smaller deviations of the best evaluated val-
+                                                                  tegrated with other acquisition functions, such as the proba-ues, EICB obtains a more promising result in a statistical
+                                                                            bility of improvement and parzen estimator (Garnett 2023).sense. In addition, compared to GPC, HLGP does not always
+improve EIC and MESC, whereas beneﬁting CBOB well.
+                                                        Concluding Remarks
+Competitiveness  The CBOB shows a strong competitive-
+ness in all experiments against other CBO methods. In ad-      This paper designs CBOB that fully exploits the available ob-
+dition to the problems that EI-based methods perform well,       servations for better exploration and surrogate modeling, by
+such as KBF and Swimmer, CBOB remains competitive in      both theoretical and empirical analysis, demonstrating that
+problems that EI-based methods struggle, such as XGB-     CBOB has the potential to be a promising CBO method for
+H, PVD and MLP-D. In comparison, MESC, as a promis-     POCOPs. Further investigations include the in-depth theo-
+ing CBO method in most problems, is inefﬁcient in prob-        retical study of CBOB and the design of the exploration func-
+lems such as KBF and Swimmer. The TSC that showed       tions that are suitable for individual problems. We will also
+high efﬁciency in fully observable environments with trust      endeavor to propose a risk-aware improvement of EICB re-
+regions (Eriksson and Poloczek 2021), struggles in solving      garding robustness and the reduction of infeasible evalua-
+POCOPs. Moreover, CBOB and other EI-based CBO meth-       tions, contributing to more practical optimization scenarios.
+
+
+
+
+
+                                                  15613
+
+=== PAGE 8 ===
+                                   The Thirty-Eighth AAAI Conference on Artiﬁcial Intelligence (AAAI-24)
+
+            Acknowledgments                       Gardner, J. R.; Kusner, M. J.; Xu, Z. E.; Weinberger, K. Q.;
+                                                       and Cunningham, J. P. 2014. Bayesian Optimization withThis work was  supported  in  part by  the UKRI Fu-
+                                                                  Inequality Constraints.  In ICML’14: Proc. of the 31th In-ture Leaders Fellowship under Grant MR/S017062/1 and
+                                                                  ternational Conference on Machine Learning, volume 32,MR/X011135/1; in part by NSFC under Grant 62376056
+                                                         937–945. JMLR.org.and  62076056;  in  part  by  the  Royal  Society  under
+Grant  IES/R2/212077;  in  part  by  the EPSRC  under       Garnett, R. 2023. Bayesian Optimization. Cambridge Uni-
+Grant 2404317; in part by the Kan Tong Po Fellowship       versity Press.
+(KTP\R1\231017); and in part by the Amazon Research       Gelbart, M. A.; Snoek, J.; and Adams, R. P. 2014. BayesianAward and Alan Turing Fellowship.                            Optimization with Unknown Constraints. In UAI’14: Proc.
+                                                                     of the 13th Conference on Uncertainty in Artiﬁcial Intelli-
+                References                            gence, 250–259. AUAI Press.
+Ariafar, S.; Coll-Font, J.; Brooks, D. H.; and Dy, J. G. 2019.      Gramacy, R. B.; Gray, G. A.; Digabel, S. L.; Lee, H. K. H.;
+ADMMBO: Bayesian Optimization with Unknown Con-      Ranjan, P.; Wells, G. N.; and Wild, S. M. 2016. Modeling
+straints using ADMM.  J. Mach. Learn. Res., 20: 123:1–      an Augmented Lagrangian for Black-box Constrained Opti-
+123:26.                                                         mization. Technometrics, 58(1): 1–11.
+Bachoc, F.; Cesari, T.; and Gerchinovitz, S. 2021.  The      Hern´andez-Lobato, J. M.; Gelbart, M. A.; Hoffman, M. W.;
+Sample Complexity of Level Set Approximation.  In AIS-     Adams, R. P.; and Ghahramani, Z. 2015.  Predictive En-
+TATS’21: Proc. of the 24th International Conference on Ar-      tropy Search for Bayesian Optimization with Unknown
+tiﬁcial Intelligence and Statistics, volume 130, 424–432.       Constraints.  In ICML’15: Proc. of the 32nd International
+PMLR.                                                    Conference on Machine Learning 2015, volume 37, 1699–
+Bachoc, F.; Helbert, C.; and Picheny, V. 2020. Gaussian Pro-      1707. JMLR.org.
+cess Optimization with Failures: Classiﬁcation and Conver-       Jones, D. R.; Schonlau, M.; and Welch, W. J. 1998. Efﬁcient
+gence Proof. J. Glob. Optim., 78(3): 483–506.                  Global Optimization of Expensive Black-Box Functions. J.
+Bect, J.; Ginsbourger, D.; Li, L.; Picheny, V.; and V´azquez,      Glob. Optim., 13(4): 455–492.
+E. 2012.  Sequential Design of Computer Experiments for      Keane, A. J. 1994. Experiences with Optimizers in Struc-
+the Estimation of a Probability of Failure.  Stat. Comput.,       tural Design. In Proc. of the conference on adaptive comput-
+22(3): 773–793.                                               ing in engineering design and control, volume 94, 14–27.
+Belakaria, S.; Deshwal, A.; and Doppa, J. R. 2019. Max-     Lam, R.; and Willcox, K. 2017. Lookahead Bayesian Op-
+value Entropy Search for Multi-Objective Bayesian Opti-       timization with Inequality Constraints. In NeurIPS’17: An-
+mization. In NeurIPS’19: Annual Conference on Neural In-      nual Conference on Neural Information Processing Systems,
+formation Processing Systems, 7823–7833.                    1890–1900.
+Bichon, B.  J.; Eldred, M. S.; Swiler, L. P.; Mahadevan,      Letham, B.; Karrer, B.; Ottoni, G.; and Bakshy, E. 2019.
+S.; and McFarland, J. M. 2008.  Efﬁcient Global Reliabil-      Constrained Bayesian Optimization with Noisy Experi-
+ity Analysis for Nonlinear Implicit Performance Functions.      ments. Bayesian Anal., 14(2): 495 – 519.
+AIAA J., 46(10): 2459–2468.                                   Lindberg, D. V.; and Lee, H. K. 2015. Optimization Under
+Brockman, G.; Cheung, V.; Pettersson, L.; Schneider, J.;       Constraints by Applying an Asymmetric Entropy Measure.
+Schulman, J.; Tang, J.; and Zaremba, W. 2016.  OpenAI        J. Comput. Graph. Stat., 24(2): 379–393.
+Gym. arXiv:1606.01540.                                   Marco, A.; Baumann, D.; Khadiv, M.; Hennig, P.; Righetti,
+Candelieri, A. 2021. Sequential Model based Optimization       L.; and Trimpe, S. 2021. Robot Learning With Crash Con-
+of Partially Deﬁned Functions Under Unknown Constraints.        straints. IEEE Robotics Autom. Lett., 6(2): 1439–1446.
+J. Glob. Optim., 79(2): 281–303.                            Minka, T. P. 2001.  Expectation Propagation for Approx-
+Coello, C. A. C.; and Mezura-Montes, E. 2002. Constraint-      imate Bayesian Inference.  In UAI ’01: Proc. of the 17th
+Handling  in  Genetic  Algorithms Through  the  use  of      Conference in Uncertainty in Artiﬁcial Intelligence, 362–
+Dominance-Based Tournament Selection. Adv. Eng. Infor-      369. Morgan Kaufmann.
+matics, 16(3): 193–203.                                              Parr, J. M.; Keane, A. J.; Forrester, A. I.; and Holden, C. M.
+Deb, K. 2000. An Efﬁcient Constraint Handling Method      2012.  Inﬁll Sampling Criteria for Surrogate-Based Opti-
+for Genetic Algorithms. Computer Methods in Applied Me-      mization with Constraint Handling.  Eng. Optim., 44(10):
+chanics and Engineering, 186(2): 311–338.                   1147–1166.
+Eriksson, D.; Pearce, M.; Gardner, J. R.; Turner, R.; and      Pedregosa, F.; Varoquaux, G.; Gramfort, A.; Michel, V.;
+Poloczek, M. 2019. Scalable Global Optimization via Local       Thirion, B.; Grisel, O.; Blondel, M.; Prettenhofer, P.; Weiss,
+Bayesian Optimization. In NeurIPS’19: Annual Conference       R.; Dubourg, V.; VanderPlas, J.; Passos, A.; Cournapeau, D.;
+on Neural Information Processing Systems, 5497–5508.          Brucher, M.; Perrot, M.; and Duchesnay, E. 2011.  Scikit-
+Eriksson, D.; and Poloczek, M. 2021. Scalable Constrained       learn: Machine Learning in Python.  J. Mach. Learn. Res.,
+Bayesian Optimization. In AISTATS’21: Proc. of the 24th In-      12: 2825–2830.
+ternational Conference on Artiﬁcial Intelligence and Statis-      Perrone,  V.; Shcherbatyi,  I.; Jenatton, R.; Archambeau,
+tics, volume 130, 730–738. PMLR.                                C.; and  Seeger, M. W. 2019.    Constrained Bayesian
+
+
+
+
+
+                                                  15614
+
+=== PAGE 9 ===
+                                   The Thirty-Eighth AAAI Conference on Artiﬁcial Intelligence (AAAI-24)
+
+Optimization with Max-Value Entropy Search.   CoRR,      Zhang, Y.; Zhang, X.; and Frazier, P. I. 2021.  Two-step
+abs/1910.07003.                                         Lookahead Bayesian Optimization with Inequality Con-
+                                                                            straints. In NeurIPS’21: Annual Conference on Neural In-Picheny, V. 2014. A Stepwise Uncertainty Reduction Ap-
+                                                             formation Processing Systems, 12563–12575.proach to Constrained Global Optimization. In AISTATS’14:
+Proc. of the 17th International Conference on Artiﬁcial In-
+telligence and Statistics, volume 33, 787–795. JMLR.org.
+
+Picheny, V.; Gramacy, R. B.; Wild, S. M.; and Digabel, S. L.
+2016. Bayesian Optimization Under Mixed Constraints with
+a Slack-Variable Augmented Lagrangian.  In NeurIPS’16:
+Annual Conference on Neural Information Processing Sys-
+tems, 1435–1443.
+
+Pourmohamad, T.; and Lee, H. K. H. 2016.   Multivari-
+ate Stochastic Process Models for Correlated Responses of
+Mixed Type. Bayesian Anal., 11: 797 – 820.
+
+Ranjan, P.; Bingham, D.; and Michailidis, G. 2008. Sequen-
+tial Experiment Design for Contour Estimation From Com-
+plex Computer Codes. Technometrics, 50(4): 527–541.
+
+Rasmussen, C. E.; and Williams, C. K. I. 2005. Gaussian
+Processes for Machine Learning. The MIT Press. ISBN
+9780262256834.
+
+Riihim¨aki, J.; and Vehtari, A. 2010.  Gaussian Processes
+with Monotonicity Information.  In AISTATS’10: Proc. of
+the 13th International Conference on Artiﬁcial Intelligence
+and Statistics, 645–652. JMLR.org.
+
+Schonlau, M.; Welch, W. J.; and Jones, D. R. 1998. Global
+Versus Local Search in Constrained Optimization of Com-
+puter Models, volume 34, 11–25. Institute of Mathematical
+Statistics. ISBN 0-940600-46-3.
+
+Takeno, S.; Tamura, T.; Shitara, K.; and Karasuyama, M.
+2022.  Sequential and Parallel Constrained Max-value En-
+tropy Search via Information Lower Bound.  In ICML’22,
+Proc. of the 39th International Conference on Machine
+Learning, volume 162, 20960–20986. PMLR.
+
+Vazquez, E.; and Bect, J. 2010.  Convergence Properties
+of the Expected Improvement Algorithm with Fixed Mean
+and Covariance Functions. J. Stat. Plan. Inference, 140(11):
+3088–3095.
+
+Wang, L.; Fonseca, R.; and Tian, Y. 2020. Learning Search
+Space Partition for Black-box Optimization using Monte
+Carlo Tree Search. In NeurIPS’20: Annual Conference on
+Neural Information Processing Systems.
+
+Wang, Z.; and Ierapetritou, M. 2018. Constrained Optimiza-
+tion of Black-box Stochastic Systems Using a Novel Fea-
+sibility Enhanced Kriging-Based Method. Comput. Chem.
+Eng., 118: 210–223.
+
+Watanabe, S.; and Hutter, F. 2023. c-TPE: Tree-structured
+Parzen Estimator with Inequality Constraints for Expensive
+Hyperparameter Optimization.  In IJCAI’23: Proc. of the
+32nd International Joint Conference on Artiﬁcial Intelli-
+gence, 4371–4379.
+
+Zhang, Y.; Dai, Z.; and Low, B. K. H. 2019. Bayesian Op-
+timization with Binary Auxiliary Information.  In UAI’19:
+Proc. of the 35th Conference on Uncertainty in Artiﬁcial In-
+telligence, volume 115, 1222–1232. AUAI Press.
+
+
+
+
+
+                                                  15615

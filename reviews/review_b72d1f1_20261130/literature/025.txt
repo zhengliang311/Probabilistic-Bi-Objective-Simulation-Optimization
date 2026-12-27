@@ -1,0 +1,1271 @@
+
+=== PAGE 1 ===
+                                           Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+                                           Contents lists available at ScienceDirect
+
+                Comput. Methods Appl. Mech. Engrg.
+
+
+                                     journal homepage: www.elsevier.com/locate/cma
+
+
+
+Scalable Bayesian optimization with randomized prior networks
+Mohamed Aziz Bhouri a,∗, Michael Joly b, Robert Yu a, Soumalya Sarkar b,
+Paris Perdikaris a
+
+a Department of Mechanical Engineering and Applied Mechanics, University of Pennsylvania, Philadelphia, 19104, PA, USA
+b RTX Technologies Research Center, USA
+
+
+A R T I C L E   I N F O           A B S T R A C T
+
+Dataset link: https://github.com/bhouri0412/r        Several fundamental problems in science and engineering consist of global optimization tasks
+pn_bo                                           involving unknown high-dimensional (black-box) functions that map a set of controllable
+                                                  variables to the outcomes of an expensive experiment. Bayesian Optimization (BO) techniques
+Keywords:
+                                                are known to be effective in tackling global optimization problems using a relatively smallConstrained Bayesian optimization
+Multi-fidelity Bayesian optimization              number objective function evaluations, but their performance suffers when dealing with high-
+Monte Carlo approximation                       dimensional outputs. To overcome the major challenge of dimensionality, here we propose
+Parallel acquisition functions                     a deep learning framework for BO and sequential decision making based on bootstrapped
+Sequential decision making                       ensembles of neural architectures with randomized  priors. Using appropriate architecture
+Deep ensembles                                    choices, we show that the proposed framework can approximate functional relationships
+                                          between design variables and quantities of interest, even in cases where the latter take values in
+                                              high-dimensional vector spaces or even infinite-dimensional function spaces. In the context of
+                                         BO, we augmented the proposed probabilistic surrogates with re-parameterized Monte Carlo
+                                             approximations of multiple-point (parallel) acquisition functions, as well as methodological
+                                                extensions for accommodating black-box constraints and multi-fidelity information sources.
+                               We test the proposed framework against state-of-the-art methods for BO and demonstrate
+                                                 superior performance across several challenging tasks with high-dimensional outputs, including
+                                           a constrained multi-fidelity optimization task involving shape optimization of rotor blades in
+                                              turbo-machinery.
+
+
+
+
+1. Introduction
+
+
+   Solving global optimization problems involving high-dimensional input–output spaces and unknown or untraceable (black-box)
+objective functions is a ubiquitous task that many scientific and engineering fields face. These optimization problems naturally arise
+in various settings such as optimal control [1], shape optimization [2], image denoising [3], finance [4] and aerodynamics [5].
+Recently, several engineering tasks have been formulated as optimization problems; including optimizing radio cell towers coverage
+quality by optimizing their location [6], optimizing an optical intereferometer alignment in order to obtain light reflection without
+interference [7], and optimizing the design of a transonic compressor rotor With precompression [8].
+   In addition to the lack of knowledge or computational capacity to physically model the internal mechanisms mapping the
+high-dimensional input–output variables, other major sources of uncertainties include the stochasticity of the involved processes
+and the quality of the available data in terms of noise and sparsity [9]. These problem settings can quickly result in intractable
+complexity, often referred to as the curse of dimensionality [10]. Given all these constraints, black-box optimization problems
+with high-dimensional variables are notoriously hard to solve, especially when various data with different fidelity levels must be
+considered, and/or additional constraints must be imposed to identify feasible and high-performance solutions.
+
+
+  ∗Corresponding author.
+     E-mail address: mb4957@columbia.edu (M.A. Bhouri).
+
+
+https://doi.org/10.1016/j.cma.2023.116428
+Received 11 May 2023; Received in revised form 8 August 2023; Accepted 1 September 2023
+Available online 22 September 2023
+0045-7825/© 2023 Elsevier B.V. All rights reserved.
+
+=== PAGE 2 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+1.1. Related work
+
+
+   Previous strategies that address optimization problems with high-dimensional variables rely either on building computationally
+fast emulators that bypass the cost of expensive experiments [11–13], or on Bayesian Optimization (BO) approaches that account
+for the various sources of uncertainty [14,15]. For black-box function optimization, these surrogate models typically consists of
+auto-encoders [16] and Gaussian Process (GP)-based formulations relying on Monte Carlo (MC) acquisition functions [17–20]. GPs
+are extensively used as surrogates thanks to their flexibility and analytically tractable epistemic uncertainty estimates. Most GP-based
+BO approaches select the next point(s) to evaluate an objective function by optimizing an acquisition function that is informed by
+the predictive distribution of the GP model. However, since these acquisition functions are often written as intractable integrals,
+MC approximation is used to enable fast sampling and evaluation of these quantities [17–19].
+  GP models typically scale poorly with the number of output variables, which greatly limits their applicability [21,22]. Various
+recent works have focused on proposing improved GP-based BO approaches for problems with high-dimensional outputs. Among
+these efforts, one can mention composite BO approaches considering the setting of a differentiable objective function defined on
+the outputs of a vector-valued black-box function [18,19,23–25], contextual BO methods modeling a single function that varies
+across different environments or contexts [26–28], and multi-objective BO approaches exploring a Pareto frontier across several
+objectives [29–33]. Recently, Maddox et al. put forth a novel technique for exact multitask GP sampling that exploits Kronecker
+structure in the covariance matrices and leverages Matherons identity in order to perform BO with high-dimensional outputs using
+exact GP inference [10].
+   Bayesian model updating and system identification techniques are widely used in various engineering fields including mechanical,
+aerospace and civil engineering [34,35]. In these methods, a pre-defined model of the studied system must be available and
+the designed numerical algorithm searches for the optimal parameter setting that fits the model based on the observed data.
+These approaches include techniques based on Markov Chain Monte Carlo sampling [36–38], variational inference [39] well
+designed distributions including staircase random variables and sliced normals [40–43], GP modeling [44], sparsity-promoting
+prior distributions [45,46], and even combinations of the last two techniques [47]. Hence, these methods can also be seen as BO
+approaches where the Bayesian parameter inference is conducted via optimization routines that allow a finer tuning throughout
+this process but do not require newly acquired points. The BO context of this work consist of unknown or untraceable (black-box)
+objective functions for problems where an interpretable model of the studied system is not available. Therefore, the optimization
+is not conducted to find the best fit of the pre-defined model that best explains the observed data, but rather to find the best input
+that optimizes the unknown black-box objective function. These two categories of methods can be complementary based on the
+availability or absence of a pre-defined, and potentially interpretable, model.
+   Despite the aforementioned efforts to improve GP-based approaches in the context of BO with high-dimensional outputs, deep
+ensemble-based BO approaches have not been thoroughly explored yet. Deep ensembles provide an attractive alternative, especially
+in cases where Bayesian inference is intractable or computationally prohibitive [48,49]. Indeed, for several practical applications,
+the resulting surrogate models have non-convex loss landscapes, leading to multi-modal posterior distributions that are hard to
+approximate or faithfully sample from [49,50]. In addition, deep ensemble methods provide more flexibility against GP-based models
+in problems with high-dimensional input and/or outputs, since ensemble methods can leverage neural network architectures and
+capitalize on their ability to approximate functions and operators between high-dimensional spaces. However, the effectiveness of
+ensemble methods in decision making tasks has been put to question in recent years [9,51,52].
+   Randomized prior networks (RPNs) were developed as an improvement over the classical deep ensembles by taking advantage of
+exiting prior belief to improve the model predictions in regions where limited or no training data is available [51]. This prior belief
+consists of randomly initialized networks, where each single model is taken as a weighted sum of (1) a trainable neural network and
+(2) a second network with the same architecture but with fixed parameters that encode the prior belief and hence help capture the
+model’s epistemic uncertainty. The model’s ensemble captures uncertainties originating from the stochasticity of the modeled system
+and the quality of the limited data that is available. The asymptotic convergence to the true posterior distribution and the consistency
+of the RPNs have been proven theoretically under the assumption of inferring Gaussian linear models [51]. Additional theoretical
+studies proved the conservative uncertainty obtained with RPNs and its ability to reliably detect out-distribution samples [52].
+RPNs are also efficiently parallelizable and can be trained with a relatively small computational cost. In [9] the authros showed
+that RPNs can match the posterior approximation quality of Hamiltonian Monte Carlo methods at a fraction of the computational
+cost, while outperforming GP-based approaches, mean-field variational approximations and dropout. These observations suggest
+RPNs as a prime candidate for tackling sequential decision making tasks by leveraging accurate approximation of joint predictive
+posteriors in order to effectively balance the exploration vs exploitation trade-off [9,52].
+
+1.2. Main contributions
+
+
+   Drawing motivation from the aforementioned challenges and prior works, here we put forth the following contributions:
+
+      • We propose a bootstrapped RPN approach for BO, where RPNs are not used to emulate the objective function directly, but
+      rather to approximate the high-dimensional or functional outputs that a target objective function depends on.
+      • We extend the proposed RPN-BO framework to the most general case of constrained multi-fidelity optimization.
+      • We formulate appropriate re-parametrizations for evaluating common acquisition functions via Monte Carlo approximation,
+     including parallel multi-point selection criteria for constrained and multi-fidelity optimization.
+      • We test the proposed RPN-BO approach against state-of-the-art methods and demonstrate superior performance across several
+     challenging BO tasks with high-dimensional outputs.
+
+
+                                                                2
+
+=== PAGE 3 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+1.3. Organization
+
+
+   Section 2 provides a detailed presentation of the proposed methodology, while performance is assessed in Section 3. Our approach
+is compared against the state-of-the-art High-Order Gaussian Process method [10] and the TuRBO approach [53] across several high-
+dimensional Bayesian optimization benchmarks including the environmental model function example, the Brusselator PDE control
+problem, an optical intereferometer alignment problem, and a constrained multi-fidelity optimization case involving complex flow
+physics for identifying optimal rotor blade shapes. Section 4 provides a summary of our findings and contributions and discusses
+remaining open questions and associated directions for future investigation.
+
+
+2. Methodology
+
+
+   The proposed Bayesian Optimization (BO) approach relies on bootstrapped Randomized Prior Networks (RPNs) to provide a
+viable alternative to GP surrogates for high-dimensional BO problems. In Section 2.1, the proposed framework is detailed for the
+case of non-constrained single-fidelity BO, while in Section 2.2, the proposed framework is extended to the most general case of
+constrained multi-fidelity BO. Any other problem setup in terms of constraint or fidelity level falls in between the complexity of
+these two cases where application of the proposed RPN-BO framework is straightforward.
+
+
+2.1. Non-constrained single-fidelity Bayesian optimization
+
+   In the context of high-dimensional problems, the bootstrapped RPNs are built to map the input 𝒙∈of dimension 𝑑𝑥to the
+output 𝒚of dimension 𝑑𝑦. The output is generally taken as a vector defined by the physical problem considered. Therefore, unlike
+most existing BO approaches, the RPN surrogate model is not used to emulate the objective function directly, but rather a physical
+quantity 𝒚that depends on the input 𝒙via a mapping noted 𝑔(⋅), and on which depends the objective function 𝑓(⋅). Therefore, the
+optimization problem can be written an follows:
+
+      𝑥∈⊂R𝑑𝑓(𝑔(𝒙)),min                                                                                                                      (1)
+
+where RPNs are used to approximate the functional 𝑔(⋅) and 𝑓(⋅) is assumed to be known.
+
+
+2.1.1. Training phase
+   RPNs are built by considering a function approximation:
+
+         ̂𝑔𝜃,𝛾(𝒙) ∶= ̂𝑔𝜃(𝒙) + 𝛽⋅̂𝑔𝛾(𝒙),                                                                                                 (2)
+
+where ̂𝑔𝜃(𝒙) is a neural network (NN) or any other machine learning surrogate model with trainable parameters 𝜃, while ̂𝑔𝛾(𝒙) is
+a so-called prior with exactly the same architecture as ̂𝑔𝜃(𝒙), albeit with fixed, non-trainable parameters 𝛾. The parameter 𝛽is a
+scaling factor controlling the prior network variance and will always be taken equal to 1 as justified in [54].
+   The available training dataset consist of duplets of 𝒙and 𝒚: = {(𝒙𝑖, 𝒚𝑖), 𝑖= 1, … , 𝑁𝑑}.
+   Multiple replicas of the networks can be constructed by independent and random sampling of 𝜃∼𝑝(𝜃) and 𝛾∼𝑝(𝛾), leading to a
+deep ensemble model [51]. The distribution 𝑝(⋅) is defined based on standard initialization approaches for machine learning surrogate
+models. For instance, for multilayer perceptron (MLP) network, the Xavier Glorot initialization [55] provides a definition for the
+distribution 𝑝(⋅) for the weights and biases of fully connected neural networks. Similarly, existing work provide suitable distributions
+to initialize nonlinear operators including for deep operator network (DeepONet) [56] that can be used to define 𝑝(⋅). In addition
+to the prior incorporation of the prior in (2), we also resort to data bootstrapping in order to mitigate the uncertainty collapse of
+the ensemble method when tested beyond the training data points. Data bootstrapping (i.e. sub-sampling and randomization of the
+data each network in the ensemble sees during training), enables the efficient statistical estimation of well-calibrated confidence
+intervals [51]. Hence, for an ensemble of size 𝑁𝑠, each RPN member ̂𝑔𝜃𝑖,𝛾𝑖(⋅), 𝑖= 1, … , 𝑁𝑠, is not trained on the full available dataset
+but rather on a fraction 𝑒(0 < 𝑒< 1) of the dataset . Each fraction is constructed by random and independent sampling from
+the global dataset . The fraction 𝑒is fixed to 0.8 in this work as justified in [54].
+   As a summary, each member ̂𝑔𝜃𝑖,𝛾𝑖(⋅), 𝑖= 1, … , 𝑁𝑠, of the RPN ensemble is constructed by random sampling of 𝜃𝑖∼𝑝(𝜃) and
+𝛾𝑖∼𝑝(𝛾). The non-trainable parameters 𝛾𝑖are kept fixed. The trainable parameters 𝜃𝑖are learned by considering a randomly sampled
+fraction 𝑒of the dataset and matching the surrogate model ̂𝑔𝜃𝑖,𝛾𝑖(⋅) predictions to the actual output values. In practice, we rely on
+stochastic gradient descent iterations to minimize an 𝐿2 loss function.
+    All networks in the ensemble can be trained in parallel via empirical risk minimization by leveraging for instance the vmap
+and pmap primitives in JAX [57]. This allows leveraging multi-threading on a single GPU, as well as parallelism across multiple
+GPU cards. Hence, multiple neural networks can be trained in parallel with effectively no additional computational cost compared to
+training a single network if enough GPU memory is available to train all neural networks simultaneously, as shown in Table 1. Unlike
+Gaussian Process (GP) surrogates, this framework has no direct limitations with respect to scalability to high-dimensional inputs or
+outputs, nor intractable computational complexity as the number of training data is increased thanks to the proven expressiveness
+of deep neural networks in the context of inference involving high-dimensional inputs and/or outputs.
+
+
+                                                                3
+
+=== PAGE 4 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+                            Table 1
+                          Time cost for RPNs training averaged over 10 independent runs for Ackley 2D problem on a
+                                  single NVIDIA Tesla P100 GPU.
+
+                              # of NNs                                                                 Training time (s)
+
+                           1 NN                                                                        14.66 ± 0.56
+                           32 NNs                                                                      14.61 ± 0.54
+                           64 NNs                                                                      14.33 ± 0.63
+                           128 NNs                                                                    14.27 ± 0.51
+
+
+
+
+2.1.2. Prediction phase
+   The final output of a trained RPN ensemble is a collection of functional samples that resemble a Bayesian predictive posterior
+distribution. Each function in the output ensemble of size 𝑁𝑠can be continuously queried at any new test input 𝒙𝑡, yielding
+predictions with quantified uncertainty, and therefore directly facilitating downstream tasks like Bayesian optimization or active
+learning. Once an RPN surrogate is trained, an ensemble-based prediction can be obtained for the test point 𝒙𝑡by considering the
+fitted RPN members: { ̂𝑔𝜃𝑖,𝛾𝑖(𝒙𝑡), 𝑖= 1, … , 𝑁𝑠}. Corresponding statistical estimates for the model’s predictive mean and variance can
+be obtained via Monte Carlo (MC) ensemble averaging and by evaluating the forward pass of each network in the ensemble, which
+is also trivially parallelized and computationally efficient.
+
+
+2.1.3. Backbone architectures
+   In this work, we considered neural networks as surrogate models ̂𝑔𝜃(⋅) and ̂𝑔𝛾(⋅) to build the ensemble RPNs. In particular,
+multilayer perceptron (MLP) and DeepONet (DON) [56] were used as neural networks’ architectures. However, the proposed
+framework is general and independent from the particular surrogate model that is chosen. It can accommodate any surrogate
+model that is believed to be suited for the problem considered, including for instance other neural network architectures such
+as Convolution Neural Networks (CNN) [58], Recurrent Neural Networks (RNN) [59] or Long Short-Term Memory (LSTM)
+networks [60], or even different machine learning models such as Decision Trees (DTs) [61] resulting in random forests [62].
+  A multilayer perceptron (MLP) is built by considering a fully connected neural network of 𝑁𝑙hidden layers (as shown in top
+left of Fig. 1). The corresponding forward pass for a duplet of input 𝒙and output 𝒚can be summarized as follows:
+
+       𝒉𝟎= 𝒙,
+       𝒉𝒊= 𝐹𝑖−1(𝑾𝒊−𝟏𝒉𝒊−𝟏+ 𝒃𝒊−𝟏) , 1 ≤𝑖≤𝑁𝑙,                                                                                 (3)
+     𝒉𝑵𝒍+𝟏= 𝑾𝑵𝒍𝒉𝑵𝒍+ 𝒃𝑵𝒍,
+where 𝑾𝒊and 𝒃𝒊, 0 ≤𝑖≤𝑁𝑙are the trainable weights and biases respectively, and are tuned so that the output prediction 𝒉𝑵𝒍+𝟏
+matches the data output 𝒚as closely as possible.
+   Thanks to the flexibility with respect to the surrogate model, the proposed RPN-based Bayesian optimization is also tested with
+an operator learning surrogate model consisting of the deep operator network (DeepONet) [56]. DeepONet is designed to learn a
+functional mapping between a functional input 𝑢and a functional output 𝐺(𝑢). The functional input is assumed to be evaluated at 𝑑
+input sensors 𝑚1, … , 𝑚𝑑. The DeepONet architecture consist of a branch network mapping the evaluated functional input 𝑢at the 𝑑
+input sensors: [𝑢(𝑚1), … , 𝑢(𝑚𝑑)] to a 𝑝-dimensional output 𝑏1, … , 𝑏𝑝. It also contains a trunk network mapping the evaluation point 𝑠
+considered for the functional output to a 𝑝-dimensional output 𝑡1, … , 𝑡𝑝(Figure 1.d in [56]). The branch and trunk outputs are then
+merged together to form the forward pass as follows:
+      ∑𝑝
+       𝐺(𝑢)(𝑠) =    𝑏𝑘[𝑢(𝑚1), … , 𝑢(𝑚𝑑)]𝑡𝑘(𝑠) .                                                                                      (4)
+                 𝑘=1
+
+   Comparing with the problem setup defined above for the MLP network, the input 𝒙corresponds to the evaluation of the functional
+input 𝑢at the 𝑑input sensors 𝑚1, … , 𝑚𝑑: 𝒙∼[𝑢(𝑚1), … , 𝑢(𝑚𝑑)]. The output 𝒚corresponds to the evaluation of the functional output
+𝐺(𝑢) at 𝑑𝑦output sensors 𝑠1, … , 𝑠𝑑𝑦: 𝒚∼[𝐺(𝑢)(𝑠1), … , 𝐺(𝑢)(𝑠𝑑𝑦)]. Similarly to the original DeepONet work [56], the branch and trunk
+networks are considered as fully connected neural network in this work.
+
+
+2.2. Constrained multi-fidelity Bayesian optimization
+
+
+   More often than not, realistic design optimization problems involve several constraints that candidate designs should satisfy.
+Mathematically speaking such problems can be expressed in the form:
+      𝒙∈⊂R𝐷𝑓(𝑔(𝒙))min              𝑠.𝑡. 𝑐1(ℎ1(𝒙)) ≥0, … , 𝑐𝐾(ℎ𝐾(𝒙)) ≥0,                                                                         (5)
+where typically both the objective and constraints mappings, 𝑔(⋅) and ℎ1(⋅), … , ℎ𝐾(⋅) are black-box functions whose analytical form
+is unknown and only sample realizations can be collected.
+   Since we want to extend the proposed RPN-BO to the most general problem setup, we consider multi-fidelity (MF) objective
+and constraints. A low-fidelity (LF) RPN ensemble ̂𝑔𝐿is first built by training it to fit the low-fidelity vectorial output 𝒚𝑳for the
+objective mapping. 𝐾low-fidelity RPN ensembles ̂ℎ𝐿,𝑘, 𝑘= 1, … , 𝐾are also built to fit the low-fidelity vectorial outputs 𝑦𝐿,𝑘for the
+constraint functions.
+
+
+                                                                4
+
+=== PAGE 5 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+
+
+
+           Fig. 1. Multi-fidelity RPN formalism: NNs are used for illustrative purposes. Other machine learning surrogate models can be considered.
+
+
+   Each of ̂𝑔𝐿and ̂ℎ𝐿,𝑘, 𝑘= 1, … , 𝐾, refers to a complete surrogate model defined in Eq. (2) as a weighted sum of a trainable and
+a non-trainable surrogate model. Their training and prediction processes are also the same as described in Sections 2.1.1 and 2.1.2
+respectively. Note that in some applications, the vectorial outputs for the objective and constraint mappings can be the same and
+only the scalar-output objective and constraint functions, 𝑓(⋅) and 𝑐𝑘(⋅), 𝑘= 1, … , 𝐾, differ. In such a case, only a single ensemble
+RPN is needed to be built for each fidelity level. The same output of the ensemble RPN is then taken as an input for the objective
+and constraint functions to evaluate the latter.
+   In order to consistently propagate uncertainty from low- to high-fidelity (HF) ensemble, each trained model ̂𝑔𝐿in the LF ensemble
+produces a prediction that is then used as input to train each member ̂𝑔𝐻of the HF ensemble, such that the output of the HF surrogate
+model for an input 𝒙𝑯is given by:
+
+     ̂𝑦𝐻= ̂𝑔𝐻(̂𝑔𝐿(𝒙𝑯), 𝒙𝑯),                                                                                                      (6)
+
+as summarized in Fig. 1. In addition to the consistent propagation of uncertainty from low- to high-fidelity model, the proposed
+architecture allows the vectorial outputs 𝒚𝑳and 𝒚𝑯of different fidelity levels to be of different dimensions. Such property is crucial
+for applications where different fidelity outputs are evaluated from models or experiments with different spatial and/or temporal
+discretizations. The constrained multi-fidelity optimization task involving shape optimization of rotor blades in turbo-machinery
+considered in this work and detailed in Section 3.4 is an example of these applications.
+     If constraints and objective functions depend on different vectorial outputs, the same training and prediction procedures
+are conducted for the multi-fidelity RPN ensemble models ̂ℎ𝐻,𝑘, 𝑘=  1, … , 𝐾approximating the constraints’ vectorial output.
+This formalism allows constructing probabilistic MF surrogates for each quantity of interest (e.g. objective, constraints), to be
+subsequently used in a Bayesian Optimization setting as detailed in the next section.
+
+
+2.3. Re-parameterized Monte Carlo approximation of multiple-point (parallel) acquisition functions
+
+
+   Unlike Gaussian Processes (GP) surrogates, for RPNs (as for any other ensemble method) we can no longer derive analytical
+expressions for the posterior mean function and covariance in order to evaluate acquisition functions for sequential (or parallel)
+data acquisition in the context of Bayesian Optimization (BO). For this reason, we must resort to MC approximations. Different
+approaches for budget-constrained BO were recently proposed based on non-myopic acquisition functions [63,64]. Here, unlike
+single acquisition criteria, multiple points can be selected as query points at each step based on maximizing the expected gain per
+multi-points. The non-myopic methods rely on dynamic programming and Markov decision process including quasi-MC, common
+random numbers, and control variates in order to significantly reduce the computational burden associated with the optimization
+task [65,66]. Although one-step/myopic approaches are not optimal, they offer cheaper computational cost. Some strategies for
+budget-constraint tasks were proposed where the computational cost is accumulated until the budget is exhausted [67].
+   In this work, we opt to rely on the multi-point acquisition functions based on MC sampling [17] and combine them with the
+bootstrapped RPN framework described above in order to perform BO. In the context of GP surrogates, these MC sampling approaches
+rely on the fact that many common acquisition functions 𝑎(⋅) can be expressed as the expectation of some real-valued function of
+the model output(s) at the design points, such that:
+
+      𝑎(𝑿) = E[𝑎(𝝃)|𝝃∼𝑃(𝑓(𝑔(𝑿))|)],                                                                                          (7)
+where 𝑿= (𝒙1, … , 𝒙𝑞) and 𝑃(𝑓(𝑔(𝑿))|) is the posterior distribution of the function 𝑓◦𝑔at the 𝑞input points contained in 𝑿given
+the data observed so far.
+   Evaluating the acquisition function (7) therefore requires evaluating an integral over the posterior distribution. In most cases,
+this is analytically intractable. In particular, analytic expressions generally do not exist for batch acquisition functions that consider
+
+
+                                                                5
+
+=== PAGE 6 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+              Table 2
+               Re-parameterized MC approximations: 𝑁𝑠is the RPN ensemble size, 𝜇(𝒙𝑗), 1 ≤𝑗≤𝑞, is the bootstrapped RPNs mean estimates of
+                the scalar objective function evaluated at point 𝒙𝑗, 𝜃𝑖∼𝑝(𝜃) and 𝛾𝑖∼𝑝(𝛾). 𝜅is a user-defined confidence parameter that controls
+                the exploration versus exploitation trade-off and 𝑤(⋅)  is a weight to regularize the uncertainty from the predicted posterior
+                 distribution [17,83,87,88]. For CLSF, 𝜖is a small positive user-defined number. For LW-LCBC, 𝛿= 3, 𝜃𝑐𝑘,𝑖∼𝑝(𝜃𝑐𝑘) and 𝛾𝑐𝑘,𝑖∼𝑝(𝛾𝑐𝑘).
+               For LW-LCBC, ̂ℎ𝑘,𝜃𝑐𝑘,𝑖,𝛾𝑐𝑘,𝑖, 1 ≤𝑘≤𝐾, 1 ≤𝑖≤𝑁𝑠, refer to the RPN surrogate models to approximate the constraint black-box functions
+                 ℎ𝑘, 1 ≤𝑘≤𝐾, with vectorial output, and in practice the sigmoid function is considered as a smooth indicator function 1.
+                Abbr.                                                 Re-parameterized MC approximation for inputs (𝒙1, … , 𝒙𝑞)
+                                                  √                                                                                                   1 ∑𝑁𝑠             LW-LCB                                                                                    𝜅𝜋∕2 𝑤(𝒙𝑗) |𝑓(̂𝑔𝜃𝑖,𝛾𝑖(𝒙𝑗)) −𝜇(𝒙𝑗)|}                                                                                                        𝑖=1 min𝑗=1,…,𝑞{𝜇(𝒙𝑗) −                                                                                    𝑁𝑠
+                                                                           }                                                           { √ 𝜋∕2 𝑤(𝒙𝑗)                                                                                                                                                         |𝑓( ̂𝑔𝜃𝑖,𝛾𝑖(𝒙𝑗))−𝜇(𝒙𝑗)|                                                                                                   1 ∑𝑁𝑠              CLSF                                                                                                        𝑖=1 max𝑗=1,…,𝑞                                                                                    𝑁𝑠                                                                                                             𝜅+𝜖1                                                                                                                                                               |𝜇(𝒙𝑗)|
+                                                                          [                                                                                                                                           ]                                                    √                                                                                                    1 ∑𝑁𝑠                                                                                                    ×             LW-LCBC                                                                                        𝜅𝜋∕2 𝑤(𝒙𝑗) |𝑓(̂𝑔𝜃𝑖,𝛾𝑖(𝒙𝑗)) −𝜇(𝒙𝑗)|}                                                                                                          𝑖=1 min𝑗=1,…,𝑞{𝜇(𝒙𝑗) −𝛿−                                                                                     𝑁𝑠
+                                            ∏𝐾                                                                                                          1 ∑𝑁𝑠                                                                                                               𝑖=1 max𝑗=1,…,𝑞1{𝑐𝑘(̂ℎ𝑘,𝜃𝑐𝑘,𝑖,𝛾𝑐𝑘,𝑖(𝒙𝑗)) ≥0}                                                                                       𝑘=1 𝑁𝑠
+
+
+
+multiple design points jointly. An alternative is to use MC sampling to approximate these integrals. An MC approximation of 𝑎at 𝒙
+using 𝑁𝑠MC samples is:
+      ∑𝑁𝑠       𝑎(𝒙) ≈1      𝑎(𝝃𝑖),                                                                                                        (8)
+          𝑁𝑠 𝑖=1
+where 𝝃𝑖∼𝑃(𝑓(𝑔(𝑿))|).
+   Reparameterization is needed in order to obtain an unbiased gradient estimator for the MC approximation of the acquisition
+function (8). This step produces samples that are interpreted differently making their differentiability with respect to a generative
+distributions parameters transparent [17]. Such re-parameterized MC approximation was proposed for different myopic maximal
+acquisition functions including: Probability of Improvement [68,69], Simple Regret [70], Expected Improvement (EI) [71–73] and
+Lower Confidence Bound (LCB) [74–76] in the original work of [17]. Wilson et al. also developed re-parameterized MC approx-
+imations for two non-myopic acquisition functions: the Knowledge Gradient [77–79] and Entropy Search [80]. Re-parameterized
+MC approximations for other myopic acquisition functions such as Uncertainty Sampling [81] or Thompson Sampling (TS) [82]
+are straightforward. However, such derivation can be slightly involving, yet still feasible, for other acquisition functions including
+Likelihood-Weighted LCB (LW-LCB) [83], CLSF [84], and Lower Confidence Bound with Constraints (LCBC) [85,86] acquisition
+functions.
+   Using an ensemble method as surrogate model instead of Gaussian Processes allows a straightforward MC estimation of the
+acquisition functions thanks to the already available ensemble predictions { ̂𝑔𝜃𝑖,𝛾𝑖(⋅), 𝑖=  1, … , 𝑁𝑠} whose estimation is trivially
+parallelized and computationally efficient as described in Section 2.1.2. For instance, the re-parameterized MC approximation of
+the EI acquisition function can be derived by writing it as follows:
+       ∑𝑁𝑠      𝑎EI(𝑿) ≈1                      𝑗=1,…,𝑞{max(𝝃𝑖,𝑗−𝑓∗,max                  0)},                                                                                  (9)            𝑁𝑠 𝑖=1
+where 𝝃𝑖∼𝑃(𝑓(𝑔(𝑿))|) and 𝑓∗is the best scalar objective function value observed so far. Using the re-parametrization trick [17]
+in the context of the GP-based framework, the classical expected improvement criterion can be expressed as:
+       ∑𝑁𝑠      𝑎EI(𝑿) ≈1     max             (𝑳(𝑿)𝜖𝑖)𝑗−𝑓∗, 0)},                                                              (10)                     𝑗=1,…,𝑞{max(𝝁(𝑿)𝑗+            𝑁𝑠 𝑖=1
+where 𝜖𝑖∼(0|𝐼) and 𝝁(𝑿) ∈R𝑞is the vector containing the GP’s mean estimates for the scalar objective function 𝑓◦𝑔evaluated
+at the 𝑞points (𝒙1, … , 𝒙𝑞) = 𝑿, and 𝑳𝑳𝑇= 𝜮∈R𝑞×𝑞, where 𝜮is the GP’s covariance estimates for the scalar objective function
+evaluated at the same 𝑞points (𝒙1, … , 𝒙𝑞).
+   In the context of the proposed RPN-BO, and since {𝑓(̂𝑔𝜃𝑖,𝛾𝑖(𝒙𝑗)), 1 ≤𝑖≤𝑁𝑠} already provides a sampling from the posterior
+distribution 𝑃(𝑓(𝑔(𝑿))|), an MC estimate of the acquisition function using the RPN ensemble’s prediction can be readily obtained
+as follows:
+       ∑𝑁𝑠      𝑎EI(𝑿) ≈1                       𝑗=1,…,𝑞{max(𝑓(max            ̂𝑔𝜃𝑖,𝛾𝑖(𝒙𝑗)) −𝑓∗, 0)},                                                                    (11)            𝑁𝑠 𝑖=1
+where 𝜃𝑖∼𝑝(𝜃) , 𝛾𝑖∼𝑝(𝛾).
+   For sake of conciseness and clarity, we only detail here the re-parameterized MC approximation of the EI acquisition function.
+The re-parameterized MC approximations for the acquisition functions LW-LCB, CLSF and LW-LCBC are summarized in Table 2.
+These re-parameterizations are novel contributions that have not been previously explored in the BO literature, broadening the
+range of possible acquisition functions that can be considered for the proposed RPN-BO. The corresponding detailed derivations can
+be found in Appendix A.
+   Algorithm 1 summarizes the main steps to perform the proposed bootstrapped Randomized Prior Networks - Bayesian Opti-
+mization (RPN-BO). The algorithm’s formulation is kept generic to accommodate all possible cases in terms of fidelity levels and
+constraint(s) existence.
+
+
+
+
+                                                                6
+
+=== PAGE 7 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+Algorithm 1: Generic RPN-BO for a minimization task
+ 1 Inputs: , 𝑁𝑠, 𝑎(⋅), 𝑞, 𝑁, 𝜖, surrogate model architecture
+ 2 Outputs: 𝑓, 𝑓∗
+ 3 𝑖= 0
+ 4 𝑓∗= best objective value(s) using points
+ 5 𝑓= 
+ 6 while 𝑓∗> 𝜖and 𝑖< 𝑁do
+ 7   𝑖= 𝑖+ 1
+ 8     Fit RPN ensemble(s) of size 𝑁𝑠using 𝑓
+ 9    Determine 𝑞point(s) 𝒙1, … , 𝒙𝑞to acquire using fitted RPN(s) and MC approximation of 𝑎(⋅)
+10    Evaluate true vectorial output(s) for objective (and constraint(s) if any) corresponding to 𝒙1, … , 𝒙𝑞
+11    Augment 𝑓with the newly acquired input and output point(s)
+12   𝑓∗= best objective value(s), for different fidelity levels if any and among feasible solutions in case of constraint(s)
+       based on 𝑓
+13 end
+
+
+
+
+3. Results
+
+
+   To assess the performance of the proposed bootstrapped Randomized Prior Networks  - Bayesian Optimization (RPN-BO)
+framework and demonstrate its effectiveness, a comparison across several high-dimensional Bayesian optimization benchmarks was
+performed against the state-of-the-art High-Order Gaussian Process (HOGP) method [10] and the TuRBO method [53]. For RPN-BO,
+multilayer perceptron (MLP) and DeepONet (DON) [56] were used as neural networks’ architectures. 𝑑𝑥denotes the dimension of
+the input design/control variables, and 𝑑𝑦denotes the vectorial output’s dimension. More details about hyperparameters can be
+found in Appendix B. All code and data accompanying this manuscript are publicly available at https://github.com/bhouri0412/r
+pn_bo.
+
+
+3.1. Environmental model function
+
+
+   The Environmental Model Function problem is a well-known test problem in the literature of Bayesian calibration and models a
+chemical accident that results in a pollutant spill at two locations of a long and narrow holding channel [18,89]. Using a first-order
+approach to model the substance’s concentration within the channel, and modeling the latter as an infinitely long one-dimensional
+system with diffusion as the only transport mechanism, the chemical’s concentration can be represented as:
+            𝑀     ( −𝑠2 )   1{𝑡> 𝜏}𝑀    ( −(𝑠−𝐿)2 )
+                                exp                                                        exp                                                                                                                                        ,                                                (12)        𝑐(𝑠, 𝑡; 𝑀, 𝐷, 𝐿, 𝜏) = √                             + √                                4𝐷𝑡                                                   4𝐷(𝑡−𝜏)                                      4𝜋𝐷(𝑡−𝜏)                      4𝜋𝐷𝑡
+
+where 𝑀is the mass of pollutant spilled at each location, 𝐷is the diffusion rate in the channel, 𝐿is the location of the second spill
+and 𝜏is the time of the second spill relative to the first one. The spatio-temporal pollutant’s concentration is observed on a 3 × 4
+grid, resulting in the following concentration data: {𝑐(𝑠, 𝑡; 𝑀0, 𝐷0, 𝐿0, 𝜏0) ∶(𝑠, 𝑡) ∈{𝑆×𝑇}}, where 𝑆= {0, 1, 2.5}, 𝑇= {15, 30, 45, 60},
+and (𝑀0, 𝐷0, 𝐿0, 𝜏0) = (10, 0.07, 1.505, 30.1525) are the underlying true values of these parameters and fixed equal to the values used
+in [10,18].
+   The goal is to optimize the set of four parameters (𝑀, 𝐷, 𝐿, 𝜏) to achieve the true observed value by minimizing the mean squared
+error of the output grid:
+       1 ∑   (𝑐(𝑠, 𝑡; 𝑀0, 𝐷0, 𝐿0, 𝜏0) −𝑐(𝑠, 𝑡; 𝑀, 𝐷, 𝐿, 𝜏))2.                                                                (13)      12
+             (𝑠,𝑡)∈𝑆×𝑇
+
+   The input dimension for this optimization problem is 𝑑𝑥= 4. The search domain is taken as fixed in [10,18] such that 𝑀∈[7, 12],
+𝐷∈[0.02, 0.12], 𝐿∈[0.01, 3] and 𝜏∈[30.01, 30.295]. The initial training dataset has a total of only 5 points. For the RPN-BO method,
+RPNs learn the vectorial output of dimension 𝑑𝑦= 12 corresponding to the 12 grid values of the concentration. Then, the objective
+function (13) is evaluated based on these inferred concentration values.
+    Fig. 2 shows the optimization results averaged over 10 independent random runs for different choices of acquisition functions and
+neural networks’ architectures. The RPN-BO method using MLP with LCB, EI or TS acquisition functions has a significantly higher
+convergence rate compared to the HOGP method of [10] and the TuRBO approach [53]. The final objective value is also one order
+of magnitude lower for the MLP-based RPN-BO. The DON-based RPN-BO has a slightly lower initial convergence rate when using
+the LCB and TS acquisition functions compared to the MLP-based RPN-BO since DONs have more complex architectures compared
+to MLPs, and require further training points to be effectively fitted. Nonetheless, after acquiring only 3 points for a training set of
+size 8, all DON-based RPN-BO simulations show a significantly higher convergence rate compared to the HOGP and TuRBO methods,
+and reach a lower final objective value.
+
+
+                                                                7
+
+=== PAGE 8 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+
+
+
+                                Fig. 2. High-dimensional bayesian optimization for environmental model function: 𝑑𝑥= 4, 𝑑𝑦= 12.
+
+
+
+3.2. Brusselator PDE control problem
+
+
+  A larger experimental problem consists of optimizing two diffusivity and two rate parameters of a spatial Brusselator Partial
+Differential Equation (PDE) [10]. To model a control problem of a dynamical system, the objective  is set to minimize the
+weighted variance of the PDE solution. Similarly to the study performed in [10], we followed the example implementation given
+at https://py-pde.readthedocs.io/en/latest/examples_gallery/pde_brusselator_expression.html#sphx-glr-examples-gallery-pde-brusse
+lator-expression-py in order to solve in py-pde [90] the following Brusselator PDE with spatial coupling:
+
+      𝜕𝑡𝑢= 𝐷0∇2𝑢+ 𝑎−(1 + 𝑏)𝑢+ 𝑣𝑢2,
+                                                                                                                         (14)
+     𝜕𝑡𝑣= 𝐷1∇2𝑣+ 𝑏𝑢−𝑣𝑢2  ,
+
+where 𝐷0 and 𝐷1 are the diffusivity and 𝑎and 𝑏are the rate parameters to optimize.
+   The weighted variance of the PDE (14)’s solution, as defined in [10], is taken as objective function to be minimized in order to
+guarantee a fair comparison between the different BO approaches. The Brusselator PDE (14) is solved on a 64 × 64 grid, producing
+output solutions of size 2 × 64 × 64. The input dimension for this example is 𝑑𝑥= 4. The search domain is taken as chosen in [10]
+such that 𝑎∈[0.1, 5], 𝑏∈[0.1, 5], 𝐷0 ∈[0.01, 5] and 𝐷1 ∈[0.01, 5]. The initial training dataset has a total of only 5 points. For the
+RPN-BO methods, RPNs learn the vectorial output of dimension 𝑑𝑦= 8192 corresponding to the 2-dimensional solution to the spatial
+Brusselator PDE (14) discretized over the 64 × 64 grid. Then the objective function defined as the weighted variance of this solution
+is evaluated based on these inferred solution values.
+    Fig. 3 shows the optimization results averaged over 10 independent random runs for different choices of acquisition functions
+and neural networks’ architectures. Here, the LCB, LCB-LW, TS and EI acquisition functions were chosen for the RPN-BO approaches.
+These results demonstrate that RPN-BO is robust with respect to the acquisition function and neural networks’ architecture. Indeed,
+for any choice of acquisition function and neural networks’ architecture (MLP or DeepONet), the RPN-BO does not only converge
+faster to the optimal solution compared to the HOGP and TuRBO methods, but it also finds a significantly better optimum which is
+half an order of magnitude smaller than the minimum reached by HOGP and TuRBO approaches. The convergence results are similar
+for both neural networks’ architectures. Unlike the environmental model function problem, the DON-based RPN-BO approach does
+not show slower convergence for the first iterations compared to the MLP-based RPN-BO, since DON architectures are designed to
+learn functionals. These results show the ability of the proposed RPN-BO to find better optimal solutions to the optimization problem
+with a faster convergence rate. This is due to the inherent ability of neural networks to better approximate high-dimensional spaces
+compared to GP-based approaches, including the HOGP methods, even with significantly sparse training datasets.
+    Fig. 3 also shows the convergence results obtained with 𝑞= 2 using the MLP-based RPN-BO with the LCB and EI acquisition
+functions. For both simulations, the RPN-BO converges slightly slower but reaches the same optimal value as when acquiring a
+single point at each optimization step. This behavior is expected since for higher values of 𝑞, the RPN-BO algorithm is asked to
+acquire more points while being trained on the same dataset size compared to the case of lower values of 𝑞. This tends to slow the
+overall optimization convergence. However, the total number of ensemble neural networks to train is lower for higher values of
+𝑞. Hence, the optimization algorithm has a lower overall computational cost for higher values of acquired points per optimization
+step 𝑞. The latter should be chosen as a trade-off between the desired optimization convergence rate and acceptable optimization
+computational cost.
+
+
+3.3. Optical interferometer alignment
+
+
+   The third problem consists of aligning an optical intereferometer by optimizing the coordinates of two mirrors so that the
+intereferometer reflects light without interference [7,10]. The optical system consist of 16 different interference patterns, each
+consisting of a 64 × 64 image, resulting in an output tensor of shape 16 × 64 × 64. The simulator implementation is available at ht
+
+
+                                                                8
+
+=== PAGE 9 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+
+
+
+                              Fig. 3. High-dimensional bayesian optimization for Brusselator PDE control problem: 𝑑= 4, 𝑠= 8192.
+
+
+
+
+
+                                  Fig. 4. High-dimensional bayesian optimization for optical interferometer: 𝑑𝑥= 4, 𝑑𝑦= 65 536.
+
+
+
+tps://github.com/dmitrySorokin/interferobotProject. The objective is to maximize the visibility 𝑉that depends on the 16 different
+interference patterns and defined as follows:
+
+      ∑64
+       Intensity𝑡=    exp{−(𝑖∕64 −0.5)2 −(𝑗∕64 −0.5)2} ∗𝐼𝑡,                                                              (15)
+                         𝑖,𝑗=1
+
+            𝐼max = LogSumExp(Intensity𝑡) ,                                                                                 (16)
+                         𝑡=1,…,16
+
+             𝐼min = −LogSumExp(−Intensity𝑡) ,                                                                              (17)
+                          𝑡=1,…,16
+
+       𝑉= (𝐼max −𝐼min)∕(𝐼max + 𝐼min)                                                                               (18)
+
+where 𝐼𝑡is the 𝑡th 64 × 64 image output of the model among the 16 different interference patterns. The input dimension for this
+example is 𝑑𝑥= 4 consisting of the simulator values. The search domain is taken equal to [−1, 1]4 as chosen in [10]. The initial
+dataset has a total of 15 points. For the RPN-BO method, RPNs learn the vectorial output of dimension 𝑑𝑦= 65 536, corresponding
+to the 16 64 × 64 images of the interference patterns. Then the objective function defined as the visibility 𝑉(18) is evaluated based
+on these inferred images.
+    Fig. 4 shows the optimization results averaged over 5 independent random runs obtained with the MLP- and DON-based RPN-BO
+method using the LCB, EI and TS acquisition functions. Similarly to the previous examples, The MLP-based RPN-BO displays the
+highest convergence rate. Although the DON-based RPN-BO shows a non-convergence for the first optimization iterations, once
+the training dataset is large enough (∼50 points), we observe a steep convergence similar to the convergence obtained with the
+MLP-based RPN-BO for the first acquired points. This can be explained by the more complex architecture of DeepONets compared
+to MLP, which requires more training points. Independently form the neural nets’ architecture, the RPN-BO approach always showed
+a significantly faster convergence compared to the HOGP method which displayed a rather pronounced stagnation for the returned
+optimal solution. Indeed, the RPN-BO simulations always returned optimal objectives that have a visibility close to the physical
+limit of 1, while the HOGP optimal solution does not exceed 0.6. The RPN-BO method is also robust with respect to the acquisition
+function, since for each of the LCB, EI and TS criteria, the MLP-based RPN-BO was always capable of finding an optimum that is
+close to the physical limit of 1.
+
+
+                                                                9
+
+=== PAGE 10 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+
+
+
+                                               Fig. 5. Relative mach number filed at 70% span for baseline design.
+
+
+
+3.4. Constrained multi-fidelity optimization of compressor’s blades shape design
+
+
+   The last experiment consists of a constrained multi-fidelity optimization of a compressor’s blades shape design for transonic
+airfoils as shown in the illustrative Fig. 5 adapted from [8]. The input dimension for this example is 𝑑𝑥= 8 consisting of the
+compressor’s blades shape parameters, comprising 3 offset points along the thickness distribution and 5 offset points along the
+camber distribution. The objective of each compressor stage is to increase the total pressure from inlet to outlet while minimizing
+the required mechanical work. Thus, the efficiency is a critical design objective for a compressor stage and can be written as:
+        (      )(𝛾−1)∕𝛾
+            𝑝2∕𝑝1     −1
+    𝜂=                                  ,                                                                                             (19)
+              𝑇2∕𝑇1 −1
+for an adiabatic regime and assuming an ideal gas. 𝑝1, 𝑝2, 𝑇1 and 𝑇2 are the mass-flow averaged stagnation pressures and temperatures
+at the inlet and outlet, respectively. 𝛾is the isentropic expansion factor.
+   The stagnation pressure ratio 𝑟= 𝑝2∕𝑝1 is a prime design target for engine sizing. The optimization problem of interest is
+formulated to improve the efficiency of a baseline design taken as 70% span section of the NASA rotor 37, while at least maintaining
+the corresponding baseline 𝑟0. Hence the objective function is taken as −𝜂to minimize, while maintaining 𝑝2∕𝑝1 ≥𝑟0 which defines
+the constraint function for BO. Data acquisition of the objective and constraint requires solving the fluid dynamics problem of
+transonic flow around the compressor blades. The objective and constraint functions are computed via a Computational Fluid
+Dynamics (CFD) solver, using Raytheon Technologies’ in-house CFD solver UTCFD, which solves the 2D compressible Reynolds
+Averaged Navier–Stokes (RANS) equations using the 𝑘−𝜔turbulence model.
+   Different levels of fidelity are generated using different levels of grid discretizations. The low- and high-fidelity models contain
+104 and 2.5 × 104 grid points, and take ∼1.5 and ∼8 minutes to run on 4 cores, respectively. Fig. 6 shows the optimization results
+averaged over 20 independent random runs and obtained with single-, multi-fidelity GP-BO and multi-fidelity MLP-based RPN-BO
+approaches using the LCBC acquisition function for the objective and the CLSF criterion for the constraint. Similarly to the previous
+examples, the MLP-based RPN-BO displays a higher convergence rate and is capable of finding a better optimal solution compared
+to the GP-based BO approaches. This behavior can be explained by the capacity of neural networks ensembles to emulate relatively
+complex and high-dimensional functionals. On the other hand, GP models typically scale poorly with the complexity of the inferred
+input/output dependencies. Besides, MF RPNs shows promises in leveraging LF data to accelerate optimization. Since the sampling
+ratio used in this numerical example is 1HF/1LF, further cost benefits are expected with multi-point sampling in a cost-aware
+optimization setting.
+
+
+3.5. Computation time
+
+
+    All RPN-BO runs were conducted on a single NVIDIA Tesla P100 GPU. Acquisition functions optimization is always performed
+with 500 restarts in all numerical examples and the best optimal solution among the 500 ones that are found is taken as final
+solution based on the predicted acquisition function evaluation with the surrogate RPN.
+   Tables 3–5 show the time cost for the different RPN-BO settings considered that is needed determine a newly acquired point
+for the Environmental Model Function, the Brusselator PDE Control Problem, and the Optical Interferometer Alignment problem
+
+
+                                                                10
+
+=== PAGE 11 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+
+
+
+                      Fig. 6. Constrained multi-fidelity optimization for compressor’s blades shape design: convergence of normalized −𝜂.
+
+
+                     Table 3
+                     Average time cost in seconds  for  different RPN-BO  settings to determine a newly acquired point  for the
+                      Environmental Model Function on a  single NVIDIA Tesla P100 GPU. Acquisition function optimization  is
+                      conducted with 500 restarts. The reported time cost includes both (1) RPN training and (2) RPN-based acquisition
+                        function optimization. The timing between parentheses indicates the time cost for the RPN-based acquisition
+                        function optimization.
+
+                   RPN-BO setting                                                                    Time cost
+
+                    MLP-LCB                                                                                              19.9 (13.3)
+                     MLP-EI                                                                                                14.6 (8.0)
+                    MLP-TS                                                                                               18.4 (11.8)
+                   DON-LCB                                                                                              19.9 (12.4)
+                    DON-EI                                                                                                15.1 (7.6)
+                   DON-TS                                                                                               19.1 (11.6)
+
+
+
+                     Table 4
+                     Average time cost in seconds for different RPN-BO settings to determine a newly acquired point for the Brusselator
+                  PDE Control Problem on a single NVIDIA Tesla P100 GPU. Acquisition function optimization is conducted with
+                   500 restarts. The reported time cost includes both (1) RPN training and (2) RPN-based acquisition function
+                        optimization. The timing between parentheses indicates the time cost for the RPN-based acquisition function
+                        optimization.
+
+                   RPN-BO setting                                                                   Time cost
+
+                    MLP-LCB                                                                                 114 (32.7)
+                     MLP-LCB, 𝑞= 2                                                                                      64.2 (23.6)
+                     MLP-EI                                                                                            132.8 (51.5)
+                       MLP-EI, 𝑞= 2                                                                                        65.8 (25.1)
+                   DON-LCB                                                                                 208 (38.5)
+                   DON-LCB-LW                                                                                      219.5 (50)
+                   DON-TS                                                                                  208 (38.5)
+
+
+
+
+
+respectively, using the chosen hyperparameter setting detailed in Appendix B. For the Constrained Multi-fidelity Optimization
+of Compressors Blades Shape Design, the average time cost to train the RPN surrogate model takes 10.4 s, while the RPN-based
+acquisition function optimization is performed within 11.9 s.
+   Calling the physical model takes 0.67 s, 12.8 s and 2.64 s for the Environmental Model Function, the Brusselator PDE Control
+Problem, and the Optical Interferometer Alignment problem respectively, while it takes 9.5 min for the Compressors Blades Shape
+Design problem. Hence, if the acquisition function is optimized only once (not with the 500 restarts as considered in this work
+for robustness), then calling the physical model is always more expensive than optimizing the acquisition function for all neural
+network architectures considered (MLP and DeepONet) and all acquisition functions that were tested across all problems. Even if
+we consider the total cost of all 500 restarts that were used in the acquisition function optimization, then calling the physical model
+becomes more expensive than optimizing the acquisition function as we consider more complex physical systems as is the case for
+the Compressor’s Blades Shape Design problem.
+   For all examples considered, we observed a sufficiently fast convergence. For instance, 7 acquisition steps are indeed enough for
+the Environmental Model Function example using the MLP-based RPN-BO instead of the 30 steps considered for illustration purposes
+as seen in Fig. 2. Similarly, 5 acquisition steps are enough for Brusselator PDE Control Problem using the MLP-based RPN-BO instead
+
+
+                                                                11
+
+=== PAGE 12 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+                     Table 5
+                     Average time cost in seconds for different RPN-BO settings to determine a newly acquired point for the Optical
+                        Interferometer Alignment problem on a single NVIDIA Tesla P100 GPU. Acquisition function optimization  is
+                      conducted with 500 restarts. The reported time cost includes both (1) RPN training and (2) RPN-based acquisition
+                        function optimization. The timing between parentheses indicates the time cost for the RPN-based acquisition
+                        function optimization.
+
+                   RPN-BO setting                                                                   Time cost
+
+                    MLP-LCB                                                                                          180.7 (81.3)
+                     MLP-EI                                                                                   162 (62.6)
+                    MLP-TS                                                                                            161.2 (61.8)
+                    DON-EI                                                                                            247.7 (77.6)
+
+
+
+
+of the 30 steps considered for illustration purposes as observed in Fig. 3 and 10 acquisition steps instead of 85 are enough for the
+optical interferometer example as seen in Fig. 4. Hence the fast convergence of the RPN-BO does help remedy reducing the overall
+computational cost associated with the BO task of finding the optimal solution.
+   Relatively simple NN architecture and early stopping for training were also favored to avoid over-fitting in the case of sparse
+training data regime considered as detailed in Appendix B. These hyper-parameters choices also favor a lower computational cost.
+In addition, the acquisition function optimization is also needed at each iteration for GP-based BO approaches. In addition, the
+latter require computing, storing and decomposing the covariance matrix which scales poorly with the size of the output. Hence in
+the context of high-dimensional outputs, the better capability of approximating them at a lower cost using RPNs is a crucial factor
+in lowering the overall computational cost when using RPN-BO compared to GP-based BO approaches for the same optimization
+performance.
+    Finally, any potential additional computational cost observed for the RPN-BO depending on the problem setup (e.g. the output
+dimension) can be justified by a better optimal solution which was observed for all experiments considered in this work compared
+to the optimum returned by the HOGP and TuRBO methods as shown across all problems considered. Such an improvement can
+justify additional computational cost if it is significant and if the quality of the returned optimum is critical.
+
+
+4. Discussion
+
+
+  We proposed a bootstrapped Randomized Prior Network approach for Bayesian Optimization (RPN-BO) that takes advantage of
+the neural networks ensemble’s expressiveness in order to map high-dimensional spaces by not emulating the objective function
+directly, but rather by emulating the high-dimensional output which the objective function depends on. We also extended the
+proposed RPN-BO framework to the most general problem setup of constrained multi-fidelity optimization. The RPN-BO relies on
+reparametrized Monte Carlo (MC)-approximations for acquisition functions to obtain corresponding unbiased gradient estimators,
+determine the newly acquired points within the optimization process and enable parallel multi-point acquisition per optimization
+iteration. Such properties prove to be crucial in case of limited computational resources and/or multi-fidelity optimization tasks.
+   The proposed RPN-BO approach showed higher convergence rate and returned more optimal solutions when tested against state-
+of-the-art High-Order Gaussian Process and TuRBO approaches across several high-dimensional Bayesian optimization benchmarks.
+We also tested the robustness of the RPN-BO technique with respect to the neural networks’ architecture, the acquisition function,
+and the number of acquired points per optimization iteration.
+   The RPN-BO could be improved by defining a more general framework to accommodate non-differentiable and non-smooth
+objective functions. This limitation is inherently related to most (if not all) existing machine learning surrogate models, whose
+training require differentiability of the chosen metrics with respect to the model’s parameters.
+
+
+CRediT authorship contribution statement
+
+
+  Mohamed Aziz Bhouri: Conceptualized the research, Designed the numerical studies, Performed the simulations, Wrote the
+manuscript. Michael Joly: Designed the numerical studies, Performed the simulations, Wrote the manuscript. Robert Yu: Performed
+the simulations. Soumalya Sarkar: Designed the numerical studies, Provided funding. Paris Perdikaris: Conceptualized the
+research, Provided funding, Wrote the manuscript.
+
+
+Declaration of competing interest
+
+
+   The authors declare that they have no known competing financial interests or personal relationships that could have appeared
+to influence the work reported in this paper.
+
+
+Data availability
+
+
+    All code and data accompanying this manuscript are publicly available at https://github.com/bhouri0412/rpn_bo.
+
+
+                                                                12
+
+=== PAGE 13 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+Acknowledgments
+
+
+  We would like to acknowledge support from the US Department of Energy under the Advanced Scientific Computing Research
+program (grant DE-SC0019116), the US Air Force (grant AFOSR FA9550-20-1-0060), the US Department of Energy/Advanced
+Research Projects Agency (grant DE-AR0001201) and National Science Foundation (AGS-PRF Fellowship Award AGS-2218197).
+The information, data, or work presented herein was funded in part by the Advanced Research Projects Agency-Energy (ARPA-E),
+U.S. Department of Energy, under Award Number DE-AR0001201. The views and opinions of authors expressed herein do not
+necessarily state or reflect those of the United States Government or any agency thereof. We also thank the developers of the
+software that enabled our research, including JAX [91], Matplotlib [92], and NumPy [93].
+
+
+Appendix A. Re-parameterized Monte Carlo approximation of multiple-point (parallel) acquisition functions
+
+
+   The derivations of re-parameterized Monte Carlo (MC) approximations for the Likelihood-weighted Lower Confidence Bound
+(LW-LCB), CLSF and Output-Weighted Lower Confidence Bound with Constraints (LW-LCBC) acquisition functions are detailed in
+the context of Randomized Prior Networks (RPN)-based Bayesian Optimization (BO).
+
+
+A.1. Likelihood-weighted Lower Confidence Bound (LW-LCB) acquisition function
+
+
+   The following derivation can be naively repeated to derive the re-parameterized MC approximation of any other likelihood-
+weighted extension of an acquisition function for which a re-parameterized MC approximation is available. The output weighted
+Lower Confidence Bound acquisition function [83,87,88] is defined as:
+             √
+       𝑎LW-LCB(𝒙) = 𝜇(𝒙) −  𝜅𝑤(𝒙)𝜎(𝒙),                                                                                      (A.1)
+
+where 𝜅is a user-defined confidence parameter that controls the exploration versus exploitation trade-off [17] and 𝜇(𝒙) and 𝜎(𝒙)
+are the predicted mean and standard deviation respectively. The weight 𝑤(𝒙) plays a role in regularizing the uncertainty from the
+predicted posterior distribution and is computed via the following Gaussian mixture approximation:
+                    𝑛𝐺𝑀𝑀∑               𝑝𝑥(𝒙)
+      𝑤(𝒙) =      ≈     𝛼𝑘(𝒙; 𝛾𝑘, 𝛴𝑘).                                                                                (A.2)
+               𝑝(𝜇(𝒙))
+                          𝑘=1
+
+   The single-point acquisition function (A.1) can be re-written as:
+              ∞    √
+       𝑎LW-LCB(𝒙) = ∫    [ 𝜇(𝒙) −  𝜅𝜋∕2 𝑤(𝒙) | 𝜎(𝒙) 𝑧| ] (𝑧; 0, 1) 𝑑𝑧,                                                        (A.3)
+               −∞
+
+since the weight 𝑤(𝒙) is positive an where we used the following property:
+   √    ∞
+       𝜋∕2 ∫   |𝜎𝑧|(𝑧; 0, 1)𝑑𝑧= 𝜎.                                                                                       (A.4)
+          −∞
+   With the change of variable 𝛾≡𝑓(𝑔(𝒙)) −𝜇(𝒙) ∼(0, 𝜎(𝒙)), Eq. (A.3) can be equivalently written as follows:
+              ∞    √
+       𝑎LW-LCB(𝒙) = ∫    [ 𝜇(𝒙) −  𝜅𝜋∕2 𝑤(𝒙) |𝛾| ] (𝛾; 0, 𝜎2(𝒙)) 𝑑𝛾.                                                          (A.5)
+               −∞
+   Assuming that the RPN ensemble predictions 𝑓( ̂𝑔𝜃𝑖,𝛾𝑖(𝒙)) provide sufficiently accurate estimates for 𝜇(𝒙) and 𝜎(𝒙) and since by
+definition 𝛾≡𝑓(𝑔(𝒙)) −𝜇(𝒙), an MC estimate of the single-point acquisition function is obtained as follows:
+
+        ∑𝑁𝑠    √
+                                                                                                                            (A.6)       𝑎LW-LCB(𝒙) ≈1     𝜇(𝒙) −  𝜅𝜋∕2 𝑤(𝒙) |𝑓( ̂𝑔𝜃𝑖,𝛾𝑖(𝒙)) −𝜇(𝒙)| ,
+               𝑁𝑠 𝑖=1
+
+where 𝜃𝑖∼𝑝(𝜃), 𝛾𝑖∼𝑝(𝛾), 𝑁𝑠is the RPN ensemble size and 𝜇(𝒙) is the RPNs’ mean estimates of the scalar objective function
+evaluated at point 𝒙.
+   Since the LW-LCB acquisition function is to be minimized, an MC estimate of the multi-point acquisition function using the RPNs’
+predictions can be readily obtained as follows:
+
+                                              𝑎LW-LCB(𝒙1, … , 𝒙𝑞) ≈
+       1 ∑𝑁𝑠        √                                                                                              (A.7)
+               𝑗=1,…,𝑞{𝜇(𝒙𝑗)min     −  𝜅𝜋∕2 𝑤(𝒙𝑗) |𝑓( ̂𝑔𝜃𝑖,𝛾𝑖(𝒙𝑗)) −𝜇(𝒙𝑗)|} ,     𝑁𝑠 𝑖=1
+where 𝜃𝑖∼𝑝(𝜃), 𝛾𝑖∼𝑝(𝛾), 𝑁𝑠is the RPN ensemble size and 𝜇(𝒙𝑗), 1 ≤𝑗≤𝑞are the RPNs’ mean estimates of the scalar objective
+function evaluated at point 𝒙𝑗.
+    Figs. A.7 and A.8 show the results obtained with the derived re-parameterized MC approximation of the LW-LCB criterion applied
+to a double well example. We can verify that the acquired points always contain the minima for any value of 𝑞∈{1, 2, 10} that were
+considered.
+
+
+                                                                13
+
+=== PAGE 14 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+
+
+
+Fig. A.7. LW-qLCB criterion applied to a double well example: (Left) Training data and posterior distribution. (right) Verification of the reparameterized MC
+approximation with the analytical acquisition function.
+
+
+
+
+
+           Fig. A.8. LW-qLCB criterion applied to a double well example: (Left) Acquisition surface (𝑞= 2). (right) Multi-point selection with 𝑞= 10.
+
+
+
+A.2. CLSF acquisition function
+
+
+
+   The CLSF criterion is employed for learning decision boundaries. In its weighted formulation, one minimizes:
+
+
+                                           1
+               (                         )                                   1                          |𝜇(𝒙)| 𝜅                        =       𝑎CLSF(𝒙) = log                                               |𝜇(𝒙)| −log(𝑤(𝒙)𝜎(𝒙) + 𝜖).                                                        (A.8)                    𝑤(𝒙)𝜎(𝒙) + 𝜖    𝜅log
+
+   Alternatively, one can instead maximize:
+
+                 𝑤(𝒙)𝜎(𝒙)
+       𝑎CLSF(𝒙) =          1        .                                                                                               (A.9)
+                   |𝜇(𝒙)| 𝜅+ 𝜖
+
+   The single-point acquisition function (A.9) can be re-written as:
+             ∞ √                    𝜅𝜋∕2 𝑤(𝒙)
+       𝑎CLSF(𝒙) = ∫               1        | 𝜎(𝒙) 𝑧| (𝑧; 0, 1) 𝑑𝑧,                                                               (A.10)
+              −∞  |𝜇(𝒙)| 𝜅+ 𝜖
+
+since the weight 𝑤(𝒙) is positive and where we used the property (A.4).
+   With the change of variable 𝛾≡𝑓(𝑔(𝒙)) −𝜇(𝒙) ∼(0, 𝜎(𝒙)), Eq. (A.10) can be equivalently written as follows:
+             ∞ √                    𝜅𝜋∕2 𝑤(𝒙)
+       𝑎CLSF(𝒙) = ∫               1       |𝛾| (𝛾; 0, 𝜎2(𝒙)) 𝑑𝛾.                                                                 (A.11)
+              −∞  |𝜇(𝒙)| 𝜅+ 𝜖
+
+                                                                14
+
+=== PAGE 15 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+   Assuming that the RPN ensemble predictions 𝑓( ̂𝑔𝜃𝑖,𝛾𝑖(𝒙)) provide sufficiently accurate estimates for 𝜇(𝒙) and 𝜎(𝒙) and since by
+definition 𝛾≡𝑓(𝑔(𝒙)) −𝜇(𝒙), an MC estimate of the single-point acquisition function is obtained as follows:
+            √
+       ∑𝑁𝑠                      𝜋∕2 𝑤(𝒙𝑗) |𝑓(̂𝑔𝜃𝑖,𝛾𝑖(𝒙𝑗)) −𝜇(𝒙𝑗)|       𝑎CLSF(𝒙) ≈1                                1                            ,                                                              (A.12)
+             𝑁𝑠 𝑖=1                                      |𝜇(𝒙𝑗)| 𝜅+ 𝜖
+
+where 𝜃𝑖∼𝑝(𝜃), 𝛾𝑖∼𝑝(𝛾), 𝑁𝑠is the RPN ensemble size and 𝜇(𝒙) is the RPNs’ mean estimates of the scalar objective function
+evaluated at point 𝒙.
+   Since the CLSF acquisition function defined here in Eq. (A.9) is to be maximized, an MC estimate of the multi-point acquisition
+function using the RPNs’ predictions can be readily obtained as follows:
+          ∑𝑁𝑠   {√𝜋∕2 𝑤(𝒙𝑗) |𝑓( ̂𝑔𝜃𝑖,𝛾𝑖(𝒙𝑗)) −𝜇(𝒙𝑗)| }
+                          max                                                                                                                                       ,                                              (A.13)       𝑎CLSF(𝒙1, … , 𝒙𝑞) ≈1                                                                                  1
+                   𝑁𝑠 𝑖=1 𝑗=1,…,𝑞                                                                𝜖                                                       |𝜇(𝒙𝑗)| 𝜅+
+where 𝜃𝑖∼𝑝(𝜃), 𝛾𝑖∼𝑝(𝛾), 𝑁𝑠is the RPN ensemble size and 𝜇(𝒙𝑗), 1 ≤𝑗≤𝑞are the RPNs’ mean estimates of the scalar objective
+function evaluated at point 𝒙𝑗.
+
+
+A.3. Output-Weighted Lower Confidence Bound with Constraints (LW-LCBC) acquisition function
+
+
+   The re-parameterized MC approximation of the Output-Weighted Lower Confidence Bound with Constraints (LW-LCBC) acqui-
+sition function is presented here. Note that the derivation for the vanilla Lower Confidence Bound with Constraints acquisition
+function (LCBC) can be directly recovered by setting the weights equal to one. The LW-LCBC acquisition function can be formulated
+as follows:
+            ∏𝐾
+       𝑎LW-LCBC(𝒙) = (𝑎LW-LCB(𝒙) −𝛿)    Pr(𝑘(𝒙) ≥0|),                                                                  (A.14)
+                                     𝑘=1
+
+where 𝑎LW-LCB(⋅) is detailed in Eq. (A.1), 𝛿= 3 is a threshold parameter to make sure that the first term is roughly less than
+0 and Pr(𝑘|) is the inferred posterior distribution for the constraint 𝑘, 1 ≤𝑘≤𝐾given the observed data . The re-
+parameterization of the first term 𝑎LW-LCB(⋅)−𝛿is straightforward given the re-parameterization of 𝑎LW-LCB(⋅) detailed in Appendix A.1.
+The re-parameterization of the constraints term can be carried out using an indicator function 1, such that the final RPN-based
+re-parameterized MC approximation is given by:
+
+                                                      𝑎LW-LCBC(𝑿) ≈
+       [ 1 ∑𝑁𝑠         √                                ]
+                𝑗=1,…,𝑞{𝜇(𝒙𝑗)min     −𝛿−  𝜅𝜋∕2 𝑤(𝒙𝑗) |𝑓( ̂𝑔𝜃𝑖,𝛾𝑖(𝒙𝑗)) −𝜇(𝒙𝑗)|} ×                                                   (A.15)      𝑁𝑠 𝑖=1
+          ∏𝐾  1 ∑𝑁𝑠                                max              ≥0} ,                                              𝑗=1,…,𝑞1{𝑐𝑘(̂ℎ𝑘,𝜃𝑐𝑘,𝑖,𝛾𝑐𝑘,𝑖(𝒙𝑗))                               𝑘=1 𝑁𝑠 𝑖=1
+where 𝜃𝑖∼𝑝(𝜃) , 𝛾𝑖∼𝑝(𝛾) , 𝜃𝑐𝑘,𝑖∼𝑝(𝜃𝑐𝑘) , 𝛾𝑐𝑘,𝑖∼𝑝(𝛾𝑐𝑘), 𝑁𝑠is the RPN ensemble size and 𝜇(𝒙𝑗), 1 ≤𝑗≤𝑞are the RPNs’ mean estimates of
+the scalar objective function evaluated at point 𝒙𝑗. As defined in Eq. (5), ̂ℎ𝑘,𝜃𝑐𝑘,𝑖,𝛾𝑐𝑘,𝑖, 1 ≤𝑘≤𝐾, 1 ≤𝑖≤𝑁𝑠, refer to the RPN surrogate
+models that are built to approximate the constraint black-box functions ℎ𝑘, 1 ≤𝑘≤𝐾, with vectorial output, and 𝑐𝑘, 1 ≤𝑘≤𝐾,
+refer to the scalar-output constraint functions that are assumed to be known (similar to the function 𝑓(⋅) that is defined for the
+objective). Note that in practice, the sigmoid function is considered as a smooth indicator function 1.
+
+
+Appendix B. Mathematical formulation and hyperparameters for numerical experiments
+
+
+   For all numerical examples, the fraction 𝑒of data used to train each neural network is fixed to 0.8 as justified in [54] and neural
+networks are trained using a learning rate equal to 10−3 with a decay rate of 0.999 after each 103 iterations. Acquisition functions
+optimization is always performed with 500 restarts in all numerical examples and the best optimal solution among the 500 ones
+that are found is taken as final solution based on the predicted acquisition function evaluation with the surrogate RPN.
+
+
+B.1. Environmental model function
+
+
+   For the Environmental Model Function example, both MLP- and DON-based RPN ensemble size is taken as 128 [54]. The MLP-
+based RPNs are built by considering fully connected neural networks with 4 hidden layers of 64 neurons each. For the DON-based
+RPNs, each of the branch and trunk networks is a fully connected network with 2 hidden layers of 64 neurons each. Both MLP and
+DON ensemble neural nets are trained for 5 × 103 iterations. This hyper-parameter setting is chosen in order to avoid overfitting as
+we are interested in BO problems with high-dimensional outputs and sparse training dataset.
+
+
+                                                                15
+
+=== PAGE 16 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+B.2. Brusselator PDE control problem
+
+
+   For the Brusselator PDE Control problem, both MLP- and DON-based RPN ensemble size is taken as 128 [54]. The MLP-based
+RPNs are built by considering fully connected neural networks with 2 hidden layers of 64 neurons each. For the DON-based RPNs,
+each of the branch and trunk networks is a fully connected network with 2 hidden layers of 64 neurons each. Both MLP and DON
+ensemble neural nets are trained for 104 iterations. This hyper-parameter setting is chosen in order to avoid overfitting as we are
+interested in BO problems with high-dimensional outputs and sparse training dataset
+
+
+B.3. Optical interferometer alignment
+
+
+   To convert the problem of optimizing visibility into a BO task rather than a reinforcement learning one as defined in the
+original work [7], the simulator implemented in https://github.com/dmitrySorokin/interferobotProject is reset to a default value
+(10−4, 10−4, 10−4, 10−4) each time the problem is queried, then the alignment of the two mirrors is optimized starting from that setting
+as carried out in [10] in order to make a fair comparison between the RPN-BO and HOGP methods.
+   MLP- and DON-based RPN ensemble sizes are taken as 32 and 16, respectively [54]. The MLP-based RPNs are built by considering
+fully connected neural networks with 2 hidden layers of 64 neurons each. For the DON-based RPNs, each of the branch and trunk
+networks is a fully connected network with 2 hidden layers of 32 neurons each. Both MLP and DON ensemble neural nets are trained
+for 5 × 103 iterations. This hyper-parameter setting is chosen in order to avoid overfitting as we are interested in BO problems with
+high-dimensional outputs and sparse training dataset.
+
+
+B.4. Constrained multi-fidelity optimization of compressors blades shape design
+
+
+   For this example, MLP-based RPN ensemble size is equal to 128 [54]. The low-fidelity MLP-based RPNs are built by considering
+fully connected neural networks with 2 hidden layers of 128 neurons each. The high-fidelity MLP-based RPNs are built by considering
+fully connected neural networks with 2 hidden layers of 64 neurons each. Finally, MLP ensemble neural nets are trained for
+5 × 103 iterations. This hyper-parameter setting is chosen in order to avoid overfitting as we are interested in BO problems with
+high-dimensional outputs and sparse training dataset.
+
+
+References
+
+
+  [1]  F.L. Lewis, D.L. Vrabie, V.L. Syrmos, Optimal Control, John Wiley & Sons, Ltd, 2012, doi:https://onlinelibrary.wiley.com/doi/book/10.1002/9781118122
+      631. URL https://onlinelibrary.wiley.com/doi/book/10.1002/9781118122631.
+  [2]  J. Haslinger, R.A.E. Makinen, Introduction to Shape Optimization: Theory, Approximation, and Computation, Society for Industrial and Applied Mathematics,
+     USA, 2003.
+  [3]  L. Fan, F. Zhang, H. Fan, C. Zhang, Brief review of image denoising techniques, Vis. Comput. Ind. Biomed. Art 2 (1) (2019) 7, http://dx.doi.org/10.1186/
+      s42492-019-0016-7, arXiv:https://doi.org/10.1186/s42492-019-0016-7.
+  [4]  G. Cornuejols, R. Tütüncü, Optimization Methods in Finance, in: Mathematics, Finance and Risk, Cambridge University Press, 2006, http://dx.doi.org/10.
+     1017/CBO9780511753886.
+  [5] R.M. Hicks, P.A. Henne, Wing design by numerical optimization,  J. Aircr. 15 (7) (1978) 407–412, http://dx.doi.org/10.2514/3.58379, arXiv:https:
+      //doi.org/10.2514/3.58379.
+  [6] R.M. Dreifuerst, S. Daulton, Y. Qian, P. Varkey, M. Balandat, S. Kasturia, A. Tomar, A. Yazdan, V. Ponnampalam, R.W. Heath, Optimizing coverage and
+      capacity in cellular networks using machine learning, 2020, arXiv preprint arXiv:2010.13710.
+  [7]  D. Sorokin, A. Ulanov, E. Sazhina, A. Lvovsky, Interferobot: Aligning an optical interferometer by a reinforcement learning agent, in: Proceedings of the
+      34th International Conference on Neural Information Processing Systems, NIPS ’20, Curran Associates Inc., Red Hook, NY, USA, 2020.
+  [8] M. Joly, S. Sarkar, D. Mehta, Machine learning enabled adaptive optimization of a transonic compressor rotor with precompression, J. Turbomach. 141 (5)
+      (2019) 051011, http://dx.doi.org/10.1115/1.4041808, arXiv:https://asmedigitalcollection.asme.org/turbomachinery/article-pdf/141/5/051011/6311484/
+      turbo_141_05_051011.pdf.
+  [9]   I. Osband, Z. Wen, S.M. Asghari, X. Lu, M. Ibrahimi, V. Dwaracherla, D. Lawson, B. O’Donoghue, B. Hao, B.V. Roy, Evaluating predictive distributions:
+      Does Bayesian deep learning work? 2022, URL https://openreview.net/forum?id=S7vWxSkqv_M.
+[10]  W.J. Maddox, M. Balandat, A.G. Wilson, E. Bakshy, Bayesian optimization with high-dimensional outputs, Adv. Neural Inf. Process. Syst. 34 (2021).
+[11]  C. Audet, J. Denni, D. Moore, A. Booker, P. Frank, A surrogate-model-based method for constrained optimization, in: 8th Symposium on Multidisciplinary
+      Analysis and Optimization, 2000, http://dx.doi.org/10.2514/6.2000-4891, arXiv:https://arc.aiaa.org/doi/pdf/10.2514/6.2000-4891. URL https://arc.aiaa.
+      org/doi/abs/10.2514/6.2000-4891.
+[12]  N.V. Queipo, R.T. Haftka, W. Shyy, T. Goel, R. Vaidyanathan, P. Kevin Tucker, Surrogate-based analysis and optimization, Prog. Aerosp. Sci. 41 (1) (2005)
+      1–28, http://dx.doi.org/10.1016/j.paerosci.2005.02.001, URL https://www.sciencedirect.com/science/article/pii/S0376042105000102.
+[13]  A.I. Forrester, A.J. Keane, Recent advances in surrogate-based optimization, Prog. Aerosp. Sci. 45 (1) (2009) 50–79, http://dx.doi.org/10.1016/j.paerosci.
+      2008.11.001, URL https://www.sciencedirect.com/science/article/pii/S0376042108000766.
+[14]  E.G. Ryan, C.C. Drovandi, J.M. McGree, A.N. Pettitt, A review of modern computational algorithms for Bayesian optimal design, Internat. Statist. Rev. 84
+       (1) (2016) 128–154, http://dx.doi.org/10.1111/insr.12107, arXiv:https://onlinelibrary.wiley.com/doi/pdf/10.1111/insr.12107. URL https://onlinelibrary.
+      wiley.com/doi/abs/10.1111/insr.12107.
+[15]  R. Lam, M. Poloczek, P. Frazier, K.E. Willcox, Advances in Bayesian optimization with applications in aerospace engineering, in: 2018 AIAA Non-
+       Deterministic Approaches Conference, 2018, http://dx.doi.org/10.2514/6.2018-1656, arXiv:https://arc.aiaa.org/doi/pdf/10.2514/6.2018-1656. URL https:
+      //arc.aiaa.org/doi/abs/10.2514/6.2018-1656.
+[16]  R.-R. Griffiths, J.M. Hernàndez-Lobato, Constrained Bayesian optimization for automatic chemical design using variational autoencoders, Chem. Sci. 11
+      (2020) 577–586, http://dx.doi.org/10.1039/C9SC04026A.
+[17]  J.T. Wilson, F. Hutter, M.P. Deisenroth, Maximizing acquisition functions for Bayesian optimization, in: Advances in Neural Information Processing Systems,
+       Vol. 31, 2018, pp. 9884–9895.
+
+
+                                                                16
+
+=== PAGE 17 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+[18]  R.   Astudillo,   P.   Frazier,  Bayesian  optimization   of  composite   functions,   in:  K.  Chaudhuri,  R.  Salakhutdinov   (Eds.),  Proceedings   of
+      the  36th   International  Conference  on  Machine   Learning,   in:  Proceedings   of  Machine  Learning   Research,   vol.   97,  PMLR,  2019,
+      pp. 354–363, URL https://proceedings.mlr.press/v97/astudillo19a.html.
+[19] M. Balandat, B. Karrer, D. Jiang, S. Daulton, B. Letham, A. Wilson, E. Bakshy, BOTORCH: A framework for efficient Monte-Carlo Bayesian optimization, Adv.
+      Neural Inf. Process. Syst. 2020-December (2020) Funding Information: Andrew Gordon Wilson is supported by NSF I-DISRE 193471, NIH R01 DA048764-
+      01A1, NSF IIS-1910266, and NSF 1922658 NRT-HDR: FUTURE Foundations, Translation, and Responsibility for Data Science. Publisher Copyright: ©
+     2020 Neural information processing systems foundation. All rights reserved.; 34th Conference on Neural Information Processing Systems, NeurIPS 2020 ;
+      Conference date: 06-12-2020 Through 12-12-2020.
+[20]  S.  Cakmak,  R.  Astudillo  Marban,  P.  Frazier,  E.  Zhou,  Bayesian  optimization  of   risk  measures,   in:  H.  Larochelle,  M.  Ranzato,  R.
+       Hadsell,  M.  Balcan,  H.  Lin   (Eds.),  Advances   in  Neural  Information  Processing  Systems,   Vol.  33,  Curran   Associates,   Inc.,  2020,
+      pp. 20130–20141, URL https://proceedings.neurips.cc/paper/2020/file/e8f2779682fd11fa2067beffc27a9192-Paper.pdf.
+[21]  K. Swersky,  J. Snoek, R.P. Adams, Multi-task Bayesian optimization,  in: C. Burges,  L. Bottou, M. Welling, Z. Ghahramani, K. Weinberger  (Eds.),
+      Advances  in Neural Information  Processing  Systems,  Vol.  26, Curran  Associates,  Inc., 2013, URL  https://proceedings.neurips.cc/paper/2013/file/
+      f33ba15effa5c10e873bf3842afb46a6-Paper.pdf.
+[22]  S.R. Chowdhury, A. Gopalan, No-regret algorithms for multi-task Bayesian optimization, in: A. Banerjee, K. Fukumizu (Eds.), Proceedings of the 24th
+       International Conference on Artificial Intelligence and Statistics, in: Proceedings of Machine Learning Research, vol. 130, PMLR, 2021, pp. 1873–1881,
+     URL https://proceedings.mlr.press/v130/chowdhury21c.html.
+[23]  A.K. Uhrenholt, B.S. Jensen, Efficient Bayesian optimization for target vector estimation, in: K. Chaudhuri, M. Sugiyama (Eds.), Proceedings of the Twenty-
+      Second International Conference on Artificial Intelligence and Statistics, in: Proceedings of Machine Learning Research, vol. 89, PMLR, 2019, pp. 2661–2670,
+     URL https://proceedings.mlr.press/v89/uhrenholt19a.html.
+[24] W. Maddox, Q. Feng, M. Balandat, Optimizing high-dimensional physics simulations via composite Bayesian optimization, 2021, http://dx.doi.org/10.
+      48550/arXiv.2111.14911, arXiv preprint arXiv:2111.14911.
+[25]  R. Astudillo, P.I. Frazier, Thinking inside the box: A tutorial on grey-box Bayesian optimization, in: Proceedings of the Winter Simulation Conference,
+    WSC ’21, IEEE Press, 2022.
+[26]   I. Char, Y. Chung, W. Neiswanger, K. Kandasamy, A.O. Nelson, M. Boyer, E. Kolemen,  J. Schneider, Offline contextual Bayesian optimization,  in:
+      Advances in Neural Information Processing Systems, Vol. 32, Curran Associates, Inc., 2019, URL https://proceedings.neurips.cc/paper_files/paper/2019/
+      file/7876acb66640bad41f1e1371ef30c180-Paper.pdf.
+[27]  Q. Feng, B. Letham, H. Mao, E. Bakshy, High-dimensional contextual policy search with unknown context rewards using Bayesian optimization, in: H.
+       Larochelle, M. Ranzato, R. Hadsell, M. Balcan, H. Lin (Eds.), Advances in Neural Information Processing Systems, Vol. 33, Curran Associates, Inc., 2020,
+      pp. 22032–22044, URL https://proceedings.neurips.cc/paper_files/paper/2020/file/faff959d885ec0ecf70741a846c34d1d-Paper.pdf.
+[28]  A. Krause, C. Ong, Contextual Gaussian process bandit optimization,  in:  J. Shawe-Taylor, R. Zemel, P.  Bartlett,  F. Pereira, K. Weinberger  (Eds.),
+      Advances  in Neural Information  Processing  Systems,  Vol.  24, Curran  Associates,  Inc., 2011, URL  https://proceedings.neurips.cc/paper/2011/file/
+      f3f1b7fc5a8779a9e618e1f23a7b7860-Paper.pdf.
+[29]  S. Daulton, M. Balandat, E. Bakshy, Differentiable expected hypervolume improvement for parallel multi-objective Bayesian optimization, in: H. Larochelle,
+     M. Ranzato, R. Hadsell, M. Balcan, H. Lin (Eds.), Advances in Neural Information Processing Systems, Vol. 33, Curran Associates, Inc., 2020, pp. 9851–9864,
+     URL https://proceedings.neurips.cc/paper_files/paper/2020/file/6fec24eac8f18ed793f5eaad3dd7977c-Paper.pdf.
+[30] M. Emmerich, K. Giannakoglou, B. Naujoks, Single- and multiobjective evolutionary optimization assisted by Gaussian random field metamodels, IEEE
+       Trans. Evol. Comput. 10 (4) (2006) 421–439, http://dx.doi.org/10.1109/TEVC.2005.859463.
+[31] M.T.M. Emmerich, A.H. Deutz, J.W. Klinkenberg, Hypervolume-based expected improvement: Monotonicity properties and exact computation, in: 2011
+      IEEE Congress of Evolutionary Computation (CEC), 2011, pp. 2147–2154, http://dx.doi.org/10.1109/CEC.2011.5949880.
+[32]  N. Khan, D.E. Goldberg, M. Pelikan, Multi-objective Bayesian optimization algorithm, in: Proceedings of the 4th Annual Conference on Genetic and
+      Evolutionary Computation, GECCO ’02, Morgan Kaufmann Publishers Inc., San Francisco, CA, USA, 2002, p. 684.
+[33]  J. Knowles, ParEGO: a hybrid algorithm with on-line landscape approximation for expensive multiobjective optimization problems, IEEE Trans. Evol.
+      Comput. 10 (1) (2006) 50–66, http://dx.doi.org/10.1109/TEVC.2005.851274.
+[34]  P. Green, E. Cross, K. Worden, Bayesian system identification of dynamical systems using highly informative training data, Mech. Syst. Signal Process.
+     56–57 (2015) 109–122, http://dx.doi.org/10.1016/j.ymssp.2014.10.003, URL https://www.sciencedirect.com/science/article/pii/S0888327014003975.
+[35]  L.G. Crespo, T.C. Slaba, S.P. Kenny, M.W. Swinney, D.P. Giesy, Calibration of a radiation quality model for sparse and uncertain data, Appl. Math. Model.
+     95 (2021) 734–759, http://dx.doi.org/10.1016/j.apm.2021.01.055, URL https://www.sciencedirect.com/science/article/pii/S0307904X21000755.
+[36]  Y. Yang, M. Aziz Bhouri, P. Perdikaris, Bayesian differential programming for robust systems identification under uncertainty, Proc. R. Soc. A 476
+      (2243) (2020) 20200290, http://dx.doi.org/10.1098/rspa.2020.0290, arXiv:https://royalsocietypublishing.org/doi/pdf/10.1098/rspa.2020.0290. URL https:
+      //royalsocietypublishing.org/doi/abs/10.1098/rspa.2020.0290.
+[37]  R. Dandekar, V. Dixit, M. Tarek, A. Garcia-Valadez, C. Rackauckas, Bayesian neural ordinary differential equations, 2020, arXiv preprint arXiv:2012.07244.
+[38]  Z. Wang, B. Wu, K. Garikipati, X. Huan, A perspective on regression and Bayesian approaches for system identification of pattern formation dynamics,
+      Theor. Appl. Mech. Lett. 10 (3) (2020) 188–194, http://dx.doi.org/10.1016/j.taml.2020.01.028, URL https://www.sciencedirect.com/science/article/pii/
+     S2095034920300325.
+[39]  L. Sun, J.-X. Wang, Physics-constrained bayesian neural network for fluid flow reconstruction with sparse and noisy data, Theor. Appl. Mech. Lett. 10 (3)
+      (2020) 161–169, http://dx.doi.org/10.1016/j.taml.2020.01.031, URL https://www.sciencedirect.com/science/article/pii/S2095034920300295.
+[40]  L.G. Crespo, S.P. Kenny, D.P. Giesy, B.K. Stanford, Random variables with moment-matching staircase density functions, Appl. Math. Model. 64 (2018)
+      196–213, http://dx.doi.org/10.1016/j.apm.2018.07.029, URL https://www.sciencedirect.com/science/article/pii/S0307904X18303457.
+[41]  L.G. Crespo, B.K. Colbert, T. Slager, S.P. Kenny, Robust estimation of sliced-exponential distributions, in: 2021 60th IEEE Conference on Decision and
+      Control (CDC), 2021, pp. 6742–6748, http://dx.doi.org/10.1109/CDC45484.2021.9683584.
+[42]  B.K. Colbert, L.G. Crespo, M.M. Peet, A convex optimization approach to improving suboptimal hyperparameters of sliced normal distributions, in: 2020
+      American Control Conference (ACC), 2020, pp. 4478–4483, http://dx.doi.org/10.23919/ACC45564.2020.9147403.
+[43]  L.G. Crespo, B.K. Colbert,  S.P. Kenny, D.P. Giesy, On the quantification of aleatory and epistemic uncertainty using Sliced-Normal  distributions,
+      Systems Control  Lett. 134 (2019) 104560, http://dx.doi.org/10.1016/j.sysconle.2019.104560, URL https://www.sciencedirect.com/science/article/pii/
+     S0167691119301707.
+[44]  P. Wenk, A. Gotovos, S. Bauer, N.S. Gorbach, A. Krause, J.M. Buhmann, Fast Gaussian process based gradient matching for parameter identification
+       in systems of nonlinear ODEs, in: K. Chaudhuri, M. Sugiyama (Eds.), Proceedings of Machine Learning Research, in: Proceedings of Machine Learning
+      Research, vol. 89, PMLR, 2019, pp. 1351–1360, URL http://proceedings.mlr.press/v89/wenk19a.html.
+[45]  R. Nayek, R. Fuentes, K. Worden, E. Cross, On spike-and-slab priors for Bayesian equation discovery of nonlinear dynamical systems via sparse linear
+       regression, Mech. Syst. Signal Process. 161 (2021) 107986, http://dx.doi.org/10.1016/j.ymssp.2021.107986, URL https://www.sciencedirect.com/science/
+      article/pii/S0888327021003812.
+[46]  S.M.  Hirsh,  D.A.  Barajas-Solano,  J.N.  Kutz,  Sparsifying  priors  for  Bayesian  uncertainty  quantification  in  model  discovery,  R.  Soc.  Open
+        Sci. 9 (2) (2022) 211823, http://dx.doi.org/10.1098/rsos.211823, arXiv:https://royalsocietypublishing.org/doi/pdf/10.1098/rsos.211823. URL https://
+      royalsocietypublishing.org/doi/abs/10.1098/rsos.211823.
+
+
+                                                                17
+
+=== PAGE 18 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+[47] M.A. Bhouri, P. Perdikaris, Gaussian processes meet NeuralODEs: a Bayesian framework for learning the dynamics of partially observed systems from
+       scarce and noisy data, Phil. Trans. R. Soc. A 380 (2229) (2022) 20210201, http://dx.doi.org/10.1098/rsta.2021.0201, arXiv:https://royalsocietypublishing.
+      org/doi/pdf/10.1098/rsta.2021.0201. URL https://royalsocietypublishing.org/doi/abs/10.1098/rsta.2021.0201.
+[48]  B. Lakshminarayanan, A. Pritzel, C. Blundell, Simple and scalable predictive uncertainty estimation using deep ensembles, in: Proceedings of the 31st
+       International Conference on Neural Information Processing Systems, NIPS ’17, Curran Associates Inc., Red Hook, NY, USA, 2017, pp. 6405–6416.
+[49]  S. Fort, H. Hu, B. Lakshminarayanan, Deep ensembles: A loss landscape perspective, 2019, http://dx.doi.org/10.48550/arXiv.1912.02757, arXiv preprint
+      arXiv:1912.02757v2.
+[50]  P. Izmailov, D. Podoprikhin, T. Garipov, D. Vetrov, A. Wilson, Averaging weights leads to wider optima and better generalization, in: R. Silva, A. Globerson,
+      A. Globerson (Eds.), 34th Conference on Uncertainty in Artificial Intelligence 2018, UAI 2018, in: 34th Conference on Uncertainty in Artificial Intelligence
+      2018, UAI 2018, Association For Uncertainty in Artificial Intelligence (AUAI), 2018, pp. 876–885.
+[51]   I. Osband, J. Aslanides, A. Cassirer, Randomized prior functions for deep reinforcement learning, 2018, arXiv preprint arXiv:1806.03335.
+[52]  K. Ciosek, V. Fortuin, R. Tomioka, K. Hofmann, R. Turner, Conservative uncertainty estimation by fitting prior networks, in: International Conference on
+      Learning Representations, 2020.
+[53]  D. Eriksson, M. Pearce, J. Gardner, R.D. Turner, M. Poloczek, Scalable global optimization via local Bayesian optimization, in: Advances in Neural Informa-
+       tion Processing Systems, Vol. 32, Curran Associates, Inc., 2019, URL https://proceedings.neurips.cc/paper/2019/file/6c990b7aca7bc7058f5e98ea909e924b-
+       Paper.pdf.
+[54]  Y. Yang, G. Kissas, P. Perdikaris, Scalable uncertainty quantification for deep operator networks using randomized priors, 2022, arXiv preprint arXiv:
+      2203.03048.
+[55]  X. Glorot, Y. Bengio, Understanding the difficulty of training deep feedforward neural networks, in: Proceedings of the Thirteenth International Conference
+     on Artificial Intelligence and Statistics, 2010, pp. 249–256.
+[56]  L. Lu, P. Jin, G. Pang, Z. Zhang, G.E. Karniadakis, Learning nonlinear operators via DeepONet based on the universal approximation theorem of operators,
+      Nat. Mach. Intell. 3 (3) (2021) 218–229, http://dx.doi.org/10.1038/s42256-021-00302-5.
+[57]  J. Bradbury, R. Frostig, P. Hawkins, M.J. Johnson, C. Leary, D. Maclaurin, S. Wanderman-Milne, JAX: composable transformations of Python+ NumPy
+      programs, 2018, Version 0.1 55.
+[58]  K. O’Shea, R. Nash, An introduction to convolutional neural networks, 2015, arXiv preprint arXiv:1511.08458.
+[59]  A. Sherstinsky, Fundamentals of Recurrent Neural Network (RNN) and Long Short-Term Memory (LSTM) network, Physica D 404 (2020) 132306,
+      http://dx.doi.org/10.1016/j.physd.2019.132306, URL https://www.sciencedirect.com/science/article/pii/S0167278919305974.
+[60]  S. Hochreiter,  J. Schmidhuber, Long short-term memory, Neural Comput. 9 (8) (1997) 1735–1780, http://dx.doi.org/10.1162/neco.1997.9.8.1735,
+      arXiv:https://direct.mit.edu/neco/article-pdf/9/8/1735/813796/neco.1997.9.8.1735.pdf.
+[61]  J.R. Quinlan, Induction of decision trees, Mach. Learn. 1 (1986) 81–106, http://dx.doi.org/10.1007/BF00116251.
+[62]  L. Breiman, Random forests, Mach. Learn. 45 (2001) 5–32, http://dx.doi.org/10.1023/A:1010933404324.
+[63]  S. Jiang, H. Chai, J. Gonzalez, R. Garnett, BINOCULARS for efficient, nonmyopic sequential experimental design, 2020, arXiv preprint arXiv:1909.04568v3.
+[64]  S. Jiang, D.R. Jiang, M. Balandat, B. Karrer, J.R. Gardner, R. Garnett, Efficient nonmyopic Bayesian optimization via one-shot multi-step trees, 2020, arXiv
+       preprint arXiv:2006.15779v1.
+[65]  E.H. Lee, D. Eriksson, B. Cheng, M. McCourt, D. Bindel, Efficient rollout strategies for Bayesian optimization, 2020, arXiv preprint arXiv:2002.10539v3.
+[66]  J. Wu, P. Frazier, Practical two-step lookahead Bayesian optimization, in: Advances in Neural Information Processing Systems, 2019.
+[67] M. Poloczek, J. Wang, P. Frazier, Multi-information source optimization, in: I. Guyon, U.V. Luxburg, S. Bengio, H. Wallach, R. Fergus, S. Vishwanathan,
+      R. Garnett (Eds.), Advances in Neural Information Processing Systems, 30, Curran Associates, Inc., 2017, https://proceedings.neurips.cc/paper_files/paper/
+      2017/file/df1f1d20ee86704251795841e6a9405a-Paper.pdf.
+[68]  F. Viana, R. Haftka, Surrogate-based optimization with parallel simulations using the probability of improvement, in: 13th AIAA/ISSMO Multidisciplinary
+      Analysis Optimization Conference, 2010.
+[69]  H.J. Kushner, A new method of locating the maximum point of an arbitrary multipeak curve in the presence of noise, J. Basic Eng. 86 (1) (1964) 97–106,
+      http://dx.doi.org/10.1115/1.3653121, arXiv:https://asmedigitalcollection.asme.org/fluidsengineering/article-pdf/86/1/97/5763745/97_1.pdf.
+[70]  J. Azimi, A. Fern, X. Fern, Batch Bayesian optimization via simulation matching, in: J. Lafferty, C. Williams, J. Shawe-Taylor, R. Zemel, A. Culotta
+       (Eds.), Advances in Neural Information Processing Systems, Vol. 23, Curran Associates, Inc., 2010, URL https://proceedings.neurips.cc/paper/2010/file/
+      e702e51da2c0f5be4dd354bb3e295d37-Paper.pdf.
+[71]  D. Ginsbourger, R. Le Riche, L. Carraro, Kriging is well-suited to parallelize optimization, in: Y. Tenne, C.-K. Goh (Eds.), Computational Intelligence in
+      Expensive Optimization Problems, Springer Berlin Heidelberg, Berlin, Heidelberg, 2010, pp. 131–162, http://dx.doi.org/10.1007/978-3-642-10701-6_6.
+[72]  C. Chevalier, D. Ginsbourger, Fast computation of the multi-points expected improvement with applications in batch selection, in: G. Nicosia, P. Pardalos
+       (Eds.), Learning and Intelligent Optimization, Springer Berlin Heidelberg, Berlin, Heidelberg, 2013, pp. 59–69.
+[73]  B. Shahriari, K. Swersky, Z. Wang, R.P. Adams, N. de Freitas, Taking the human out of the loop: A review of Bayesian optimization, Proc. IEEE 104 (1)
+      (2016) 148–175, http://dx.doi.org/10.1109/JPROC.2015.2494218.
+[74]  N. Srinivas, A. Krause, S. Kakade, M. Seeger, Gaussian process optimization in the bandit setting: No regret and experimental design, in: Proceedings of
+      the 27th International Conference on International Conference on Machine Learning, ICML ’10, Omni Press, Madison, WI, USA, 2010, pp. 1015–1022.
+[75]  E. Contal, D. Buffoni, A. Robicquet, N. Vayatis, Parallel Gaussian process optimization with upper confidence bound and pure exploration, in: H. Blockeel,
+      K. Kersting, S. Nijssen, F. Železný (Eds.), Machine Learning and Knowledge Discovery in Databases, Springer Berlin Heidelberg, Berlin, Heidelberg, 2013,
+      pp. 225–240.
+[76]  T. Desautels, A. Krause, J.W. Burdick, Parallelizing exploration-exploitation tradeoffs in Gaussian process bandit optimization, J. Mach. Learn. Res. 15
+      (119) (2014) 4053–4103, URL http://jmlr.org/papers/v15/desautels14a.html.
+[77]  P. Frazier, W. Powell, S. Dayanik, A knowledge-gradient policy for sequential information collection, SIAM J. Control Optim. 47 (5) (2008) 2410–2439,
+      http://dx.doi.org/10.1137/070693424.
+[78]  J. Wu, P.I. Frazier, The parallel knowledge gradient method for batch Bayesian optimization, in: Proceedings of the 30th International Conference on
+      Neural Information Processing Systems, NIPS ’16, Curran Associates Inc., Red Hook, NY, USA, 2016, pp. 3134–3142.
+[79]  J. Wu, M. Poloczek, A.G. Wilson, P. Frazier, Bayesian optimization with gradients, in:  I. Guyon, U.V. Luxburg, S. Bengio, H. Wallach, R. Fergus, S.
+      Vishwanathan, R. Garnett (Eds.), Advances in Neural Information Processing Systems, Vol. 30, Curran Associates, Inc., 2017, URL https://proceedings.
+      neurips.cc/paper/2017/file/64a08e5f1e6c39faeb90108c430eb120-Paper.pdf.
+[80]  P. Hennig, C. Schuler, Entropy search for information-efficient global optimization, J. Mach. Learn. Res. 13 (2012) 1809–1837.
+[81]  K. Margatina, G. Vernikos, L. Barrault, N. Aletras, Active learning by acquiring contrastive examples, in: Proceedings of the 2021 Conference on Empirical
+     Methods in Natural Language Processing, Association for Computational Linguistics, Online and Punta Cana, Dominican Republic, 2021, pp. 650–663,
+      http://dx.doi.org/10.18653/v1/2021.emnlp-main.51, URL https://aclanthology.org/2021.emnlp-main.51.
+[82]  D.J. Russo, B.V. Roy, A. Kazerouni, I. Osband, Z. Wen, A Tutorial on Thompson Sampling, Now Publishers Inc., Hanover, MA, USA, 2018.
+[83]  A. Blanchard, T. Sapsis, Bayesian optimization with output-weighted optimal sampling, J. Comput. Phys. 425 (2021) 109901.
+[84]  F. Sahli Costabal, P. Perdikaris, E. Kuhl, D.E. Hurtado, Multi-fidelity classification using Gaussian processes: Accelerating the prediction of large-scale
+      computational models, Comput. Methods Appl. Mech. Engrg. 357 (2019) 112602, http://dx.doi.org/10.1016/j.cma.2019.112602, URL https://www.
+      sciencedirect.com/science/article/pii/S0045782519304785.
+
+
+                                                                18
+
+=== PAGE 19 ===
+M.A. Bhouri, M. Joly, R. Yu et al.                                                                Comput. Methods Appl. Mech. Engrg. 417 (2023) 116428
+
+
+[85]  U. Noè, D. Husmeier, On a new improvement-based acquisition function for Bayesian optimization, 2018, arXiv preprint arXiv:1808.06918.
+[86]  S. Zhang, F. Yang, C. Yan, D. Zhou, X. Zeng, An efficient batch-constrained Bayesian optimization approach for analog circuit synthesis via multiobjective
+       acquisition ensemble, IEEE Trans. Comput.-Aided Des. Integr. Circuits Syst. 41 (1) (2022) 1–14, http://dx.doi.org/10.1109/TCAD.2021.3054811.
+[87]  A. Blanchard, T. Sapsis, Informative path planning for anomaly detection in environment exploration and monitoring, 2020, arXiv preprint arXiv:
+      2005.10040.
+[88]  A. Blanchard, T. Sapsis, Output-weighted importance sampling for Bayesian experimental design and uncertainty quantification, 2020, arXiv preprint
+      arXiv:2006.12394.
+[89]  N. Bliznyuk, D. Ruppert, C. Shoemaker, R. Regis, S. Wild, P. Mugunthan, Bayesian calibration and uncertainty analysis for computationally expensive
+      models using optimization and radial basis function approximation, J. Comput. Graph. Statist. 17 (2) (2008) 270–294.
+[90]  D. Zwicker, py-pde: A python package for solving partial differential equations, J. Open Source Softw. 5 (48) (2020) 2158.
+[91]  J. Bradbury, R. Frostig, P. Hawkins, M.J. Johnson, C. Leary, D. Maclaurin, G. Necula, A. Paszke, J. VanderPlas, S. Wanderman-Milne, Q. Zhang, JAX:
+      composable transformations of Python+NumPy programs, 2018, URL http://github.com/google/jax.
+[92]  J.D. Hunter, Matplotlib: A 2D graphics environment, IEEE Ann. Hist. Comput. 9 (03) (2007) 90–95.
+[93]  C.R. Harris, K.J. Millman, S.J. van der Walt, R. Gommers, P. Virtanen, D. Cournapeau, E. Wieser, J. Taylor, S. Berg, N.J. Smith, et al., Array programming
+      with NumPy, Nature 585 (7825) (2020) 357–362.
+
+
+
+
+
+                                                                19

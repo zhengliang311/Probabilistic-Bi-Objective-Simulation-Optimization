@@ -1,0 +1,1881 @@
+
+=== PAGE 1 ===
+               Knowledge Gradient for Multi-Objective Bayesian
+                    Optimization with Decoupled Evaluations
+
+
+                            Jack M. Buckingham1, Sebastian Rojas Gonzalez2, and Juergen Branke1
+
+                                                           1 University of Warwick, Coventry, UK
+                                                    2 Surrogate Modeling Lab, Gent University, Belgium
+2024                          Abstract. Multi-objective Bayesian optimization aims to find the Pareto
+                                       front of trade-offs between a set of expensive objectives while collecting
+                                     as few samples as possible. In some cases, it is possible to evaluate the
+                                      objectives separately, and a different latency or evaluation cost can beOct
+                                     associated with each objective. This decoupling of the objectives presents
+9                               an opportunity to learn the Pareto front faster by avoiding unnecessary,
+                                    expensive evaluations. We propose a scalarization based knowledge gradi-
+                                    ent acquisition function which accounts for the different evaluation costs
+                                         of the objectives. We prove asymptotic consistency of the estimator of the
+                              optimum for an arbitrary, D-dimensional, real compact search space and
+                               show empirically that the algorithm performs comparably with the state
+                                         of the art and significantly outperforms versions which always evaluate
+                                 both objectives.[stat.ML]
+
+                            Keywords: Bayesian optimization · Decoupled objectives.
+
+
+                  1  Introduction
+
+                          Bayesian optimization (BO) is a technique for finding the global maximum of an
+                            expensive-to-evaluate objective function (e.g., high computational or financial
+                              costs) while taking as few samples as possible [11,17]. Data is collected either
+                             sequentially or in batches, and a Bayesian model, usually a Gaussian process
+                         (GP), is used to estimate both the objective function and the uncertainty in
+                           that estimate based on the samples collected so far. An acquisition function
+                                     is then used to trade off between exploring regions of the input space with
+                          high uncertainty and exploiting regions which are already known to contain
+                        good values. In real-world problems, it is common to have multiple competingarXiv:2302.01310v2                              objectives. In such problems there is typically no single best solution and instead
+                           the aim is to find a set of optimal trade-offs, where improving one objective
+                             necessarily means regressing another. This set of optimal trade-offs in design
+                           space is referred to as the Pareto set while its image in objective space is the
+                          Pareto front.
+                        The use of random scalarizations is a popular technique for solving multi-
+                             objective Bayesian optimization problems [21,27]. At each step, a randomly cho-
+                           sen scalarization vector is used to convert the multi-objective problem into a
+                              single objective problem. By varying the scalarization weights throughout the
+
+=== PAGE 2 ===
+2        J. M. Buckingham et al.
+
+
+optimization, different points on the Pareto front can be eventually discovered
+[26]. Instead of using random scalarizations, a more sophisticated approach takes
+expectation over possible scalarizations, meaning all scalarizations are considered
+at each step and no time is wasted on scalarizations corresponding to parts of
+the Pareto front which are already well known [4].
+    Traditionally, multi-objective BO assumes that all objectives will be eval-
+uated at each design vector sampled - so-called coupled evaluations. However,
+in practice this might not always make sense. For example, in turbine design,
+objectives such as efficiency are calculated using computational fluid dynamics,
+while mechanical stresses are calculated using finite element analysis [38]. Simi-
+larly, computing the efficiency of the turbine design may be more expensive than
+computing the cost of a given configuration. In these problems, where we can
+make decoupled evaluations, there are two reasons we may want to evaluate some
+objectives more often than others. Firstly, some objectives may be cheaper or
+faster-to-calculate than others and so it may make sense to evaluate those ob-
+jectives more frequently. Secondly, some objectives may be harder to learn than
+other objectives, and consequently these objectives require more evaluations for
+finding the Pareto front.
+   In this paper, we tackle multi-objective optimization problems where (1)
+objectives can be evaluated separately; (2) objectives share resources (known
+as competitive decoupling); (3) all objectives are expensive to some degree; and
+(4) some objectives are harder-to-learn than others. Our contributions are as
+follows:
+
+ 1. We provide a natural extension of the multi-attribute knowledge-gradient
+    acquisition function [4] to the case where objectives are evaluated separately
+   and have known, constant latencies / costs.
+ 2. We provide a theoretical guarantee that the algorithm will converge to the
+    global optimum for a decision maker with any linear utility function.
+ 3. We present experiments in two classes of bi-objective problems, one where
+    the length scales of the objectives differ and one where the variance of the
+    observation noise differs. Our algorithm is competitive with the state-of-the-
+    art, and we demonstrate for all algorithms that exploiting the decoupling of
+    the objectives improves convergence rate.
+ 4. We demonstrate the importance of taking expectation over scalarizations
+    instead of using a sequence of random scalarizations.
+
+Related Work The optimization of multiple, decoupled objectives with different
+latencies (also referred to as heterogeneous objectives) has received most of its
+attention from the evolutionary algorithms (EAs) community [1,10,9,25,39]. A
+recent review is given in [2]. While EAs are efficient black-box optimizers, they
+tend to be very data-hungry. On the other hand, BO offers data-efficiency on
+top of black-box optimization. For instance, Loka et al. [24] directly incorporate
+evaluation of the cheap objectives into a pair of hypervolume-based acquisition
+functions for BO. Consequently, they are evaluated many times while the acqui-
+sition function is optimized. This is only applicable when the cheap objective is
+extremely cheap, as is the case for an objective with a known analytical formula.
+
+=== PAGE 3 ===
+                          Knowledge Gradient for Decoupled Objectives      3
+
+
+    It is common to consider the case of decoupled objectives in information
+based acquisition functions [19,20,35]. These algorithms attempt to maximize
+mutual information between the Pareto front or Pareto set and the proposed
+observation. Another acquisition function known as the hypervolume knowledge
+gradient (HVKG) [12] chooses the next sample to maximize the increase in the
+hypervolume associated with the posterior mean of the GP surrogate model.
+Both knowledge gradient and information based acquisition functions can natu-
+rally be extended to partial observations such as the case of decoupled objectives.
+
+2  Problem definition
+
+Let f ∗: X →RM be an unknown multi-objective function on a space X ⊂RD,
+whose components can be evaluated separately.3 Let {uλ : λ ∈Λ} be a set of
+monotonic utility functions uλ : RM →R, each representing a possible decision
+maker. Since the utility functions are monotonic, the maximizers will be Pareto
+optimal solutions. We aim to find a finite subset S ⊂X  of Pareto optimal
+solutions such that the expected utility of a random decision maker choosing
+from S is maximized. That is, we solve
+
+            S∗∈  arg max  Eλ∼p(λ) max uλ(f ∗(x))                 (1)
+                    S⊂X, |S|≤NS         x∈S
+for some NS ∈N.
+   Suppose we can make observations of f ∗according to the model
+
+                ym = fm(x)∗  + εm,  εm ∼N(0, σ2m)                   (2)
+where m ∈{1, . . . , M}  is the component of f ∗being evaluated, x ∈X  is
+the input and εm represents observation noise. Suppose further that the costs,
+c1, . . . , cM, of evaluating each objective are constant and known.
+   The problem is to iteratively choose sample locations x1, x2, · · · ∈X and
+objectives m1, m2, · · · ∈{1, . . . , M} to be evaluated, from which approximate
+solutions S1, S2, . . . to Equation (1) can be derived, which converge quickly to
+the optimal expected utility in terms of the total sampling cost, CN = PNn=1 cmn.
+
+3  Background
+
+Bayesian Optimization Bayesian optimization uses two ingredients: a probabilis-
+tic model of the objective and an acquisition function which is maximized to give
+the next sample location.
+   For the probabilistic model, a multi-output GP prior distribution [3] is placed
+on the set of possible objectives, and is typically paired with an observation
+model which assumes additive Gaussian noise
+
+                  y = f(x) + ε,  ε ∼N(0, Σ).                       (3)
+
+ 3 We will use f ∗to denote the unknown, true function and f to denote the Gaussian
+  process (GP) model.
+
+=== PAGE 4 ===
+4        J. M. Buckingham et al.
+
+
+Typically the covariance matrix, Σ, is assumed to be diagonal, meaning the noise
+added to the different objectives is independent.
+   The multi-output GP, f ∼GP(µ, K) is fully characterized by its vector-
+valued mean function µ  : X →RM and positive semi-definite matrix-valued
+covariance function or kernel K  : X × X →RM×M. In this paper, we take
+K to be diagonal-valued which, paired with a diagonal Σ,  is equivalent to
+modeling the objectives with independent, single-output Gaussian processes,
+fm ∼GP(µm, km,m).
+  When conditioned on N observations y1, . . . , yN ∈R at inputs x1, . . . , xN ∈
+X with additive Gaussian noise of variance σ2, the posterior distribution of a
+single-output GP, f ∼GP(µ, k), is another Gaussian process with mean function
+µN : X →R and covariance function kN : X × X →R given by [31]
+
+                                              −1
+           µN(x) = µ(x) + k(x, X) k(X, X) + σ2   y −µ(X)  ,       (4a)
+         kN(x, x′) = k(x, x′) −k(x, X) k(X, X) + σ2 −1k(X, x′).       (4b)
+
+Here we have written X for the matrix formed by stacking the observation lo-
+cations x1, . . . , xN and used the µ(X) ∈RN and k(X, X) ∈RN×N to denote
+batch evaluations. For a full introduction to BO, see [32,14,17].
+
+Multi-Attribute Knowledge Gradient (maKG) The second ingredient of Bayesian
+optimization is the acquisition function. The principle underlying the multi-
+attribute knowledge gradient acquisition function introduced in [4] is that, once
+the evaluation budget has been reached, for a given λ ∈Λ we will recommend
+the input x∗∈X which maximizes the posterior mean of the utility of the GP
+model.
+   More formally, let µN(x′; λ) = EN[uλ(f(x′))] denote the posterior mean of
+the utility of f(x′) under utility function uλ conditioned on the value of f at
+x1, . . . , xN. During the optimization, let x ∈X denote a potential next sample
+location, and let yx ∈RM be the random variable for the observation we might
+make at this location under the model (3). Importantly at this point, we are
+assuming all M objectives are observed. After applying a utility function uλ,
+denote the posterior mean at some other location x′ ∈X as µN+(x′; x, λ) =
+EN [uλ(f(x′)) | yx]. Subtracting the maximum of the current posterior mean of
+f and taking expectation over yx gives the knowledge gradient for utility uλ,
+
+          αKG(x; λ) = EN max µN+(x′; x, λ) −max µN(x′; λ).         (5)
+                            x′∈X                 x′∈X
+
+   One simple BO approach is to randomly select a new parameter λ ∈Λ for the
+utility function uλ, at each iteration and optimize αKG(·, λ). An alternative is
+to instead take expectation over scalarization weights of an acquisition function
+applied to the scalarized objective. This approach was taken in [4] for the multi-
+attribute knowledge gradient. In formulae,
+
+                  αmaKG(x) = Eλ∼p(λ) αKG(x; λ) .                    (6)
+
+=== PAGE 5 ===
+                          Knowledge Gradient for Decoupled Objectives      5
+
+The authors restrict to linear utility functions, uλ(f(x′)) = λ · f(x′). This has
+the advantage that the linear utility function commutes with expectation.
+   Both when using random scalarizations and expectation over scalarizations,
+there is a choice to be made for the distribution p(λ) of λ. Paria et al. [27] use
+this to encode the preferences of the decision maker for learning about different
+areas of the Pareto front. Here we concentrate on the case of linear scalarizations
+where p(λ) is a uniform distribution over the standard simplex in RM.
+
+4  Cost Weighted Multi-Objective Knowledge Gradient
+
+In order to extend maKG to multiple objectives, we need simply observe that
+the multi-output GP can be conditioned on observations of just one coordinate
+of f at a time. In the decoupled setting, we have observations y1,m1, . . . , yN,mN
+with yn,mn = fmn(xn) + εn,mn for each n as in Equation (2).
+   For a given λ ∈Λ, write µN(x′; λ) = EN[uλ(f(x′))] for the posterior mean of
+f conditional on the N observations. Let x ∈X denote a potential next sample
+location, let m ∈{1, . . . , M} be a potential next objective and let yxm = fm(x)+
+εm be the random variable for the corresponding potential observation. Write
+µN+(x′; x, m, λ) = EN[uλ(f(x′)) | yxm] for the posterior mean conditional on yxm
+and the N real observations. Subtracting the maxima of these two functions and
+taking expectation over yxm gives the multi-objective knowledge gradient,
+
+      αMOKG(x, m; λ) = EN max µN+(x′; x, m, λ) −max µN(x′; λ).    (7)
+                             x′∈X                   x′∈X
+
+This is the result for a single utility uλ. Taking expectation over λ ∼p(λ) gives
+              αMOKG(x, m) = Eλ∼p(λ) [αMOKG(x, m; λ)] .               (8)
+
+   In the context of objectives with different evaluation costs, we divide the
+MOKG by the cost to evaluate the proposed objective to give a value-per-unit-
+cost. This is the approach taken by Snoek et al. [33] in the single objective case.
+We obtain our main contribution in this work, the cost-weighted multi-objective
+knowledge gradient (C-MOKG) acquisition function,
+
+                                     1
+               αC-MOKG(x, m; λ, c) =   αMOKG(x, m; λ),              (9a)
+                                cm
+                                       1
+                   αC-MOKG(x, m; c) =   αMOKG(x, m),             (9b)
+                                  cm
+where c is the vector of costs associated with each of the M objectives.
+
+
+4.1   Efficient Calculation and Optimization
+
+We will first present a method for calculating and optimizing C-MOKG in the
+case of random scalarizations using a discrete approximation. We will then use
+this method alongside a quasi-Monte-Carlo approximation to calculate and op-
+timize C-MOKG when taking expectation over scalarizations.
+   As in [4], we now restrict to linear utility functions, uλ(f(x′)) = λ · f(x′) in
+order to exploit the fact that expectation commutes with linear functions.
+
+=== PAGE 6 ===
+6        J. M. Buckingham et al.
+
+
+Discrete Approximation Early work which introduced the knowledge gradient
+[15,16] focused on discrete search spaces. This has inspired a common computa-
+tional strategy for knowledge gradient in low input dimensions [40,28,29], where
+a discrete approximation for the input space, X, is used in the inner optimization,
+while retaining the full continuous space for the proposed next sample location.
+Concretely, let Xdisc be a finite subset approximating X. Then
+
+  αMOKG(x, m; λ) ≈ˆαMOKG(x, m; λ) =
+
+               EN  max  µN+(x′; x, m, λ) − max  µN(x′; λ).  (10)
+                               x′∈Xdisc                        x′∈Xdisc
+
+   Since expectation commutes with linear operators, we can use Equation (4a)
+to write µN+(x′; x, m, λ) as an affine function of the hypothesized observation
+yxm,
+                                             yxm −˜µm(x)     µN+(x′; x, m, λ) = λ · ˜µ(x′) + λ · ˜K:,m(x′, x)                           .      (11)
+                                                   ˜km,m(x, x) + σ2m
+Here, ˜µ and ˜K are the posterior mean and covariance functions of f condi-
+tional on the N observations so far. It is therefore possible to efficiently calculate
+ˆαMOKG(x, m; λ) using Algorithm 2 in [16]. Furthermore, the resulting analyti-
+cal expression is deterministic and its derivatives with respect to the candidate
+input x can be found with automatic differentiation. Therefore, we can use a
+deterministic gradient based optimizer such as multistart L-BFGS-B to find the
+global maximum.
+  We can then optimize C-MOKG over both m and x by optimizing the result
+for every m and choosing the largest. Indeed, writing [M] = {1, . . . , M},
+
+                                        1
+       max ˆαC-MOKG(x, m; λ, c) = max   max ˆαMOKG(x, m; λ).     (12)
+        x∈X                     m∈[M] cm x∈X
+        m∈[M]
+
+  When optimizing knowledge gradient acquisition functions, it is common to
+neglect the second term in Equation (10) which is constant with respect to x.
+However, it is important that we do not neglect this term when performing the
+outer maximization in Equation (12), since the factor 1/cm means that it is no
+longer constant with respect to m.
+
+Quasi-Monte-Carlo The discrete approximation from the previous section is
+sufficient to optimize C-MOKG in the case of a single scalarization. We can
+extend this to a way to optimize C-MOKG with expectation over scalarizations
+using a (quasi-)Monte-Carlo approximation (qMC). Indeed,
+
+                           Q
+             αC-MOKG(x, m) ≈1           X ˆαC-MOKG(x, m; λ(j)).            (13)
+                    Q
+                                    j=1
+
+Here λ(1), . . . , λ(Q) is a qMC sample of size Q. Each term in the sum can be
+calculated using the discretization technique from the previous section and the
+average can be optimized with multistart L-BFGS-B.
+
+=== PAGE 7 ===
+                          Knowledge Gradient for Decoupled Objectives      7
+
+
+4.2  Theoretical Results
+Let Λ ⊂RM denote the standard simplex. The following results hold for C-
+MOKG defined using linear utility functions, uλ(f(x′)) = λ · f(x′) for λ ∈Λ.
+   Our first result establishes that the cost-aware multi-objective knowledge
+gradient is everywhere non-negative. This is a standard result for knowledge-
+gradient acquisition functions and is the reason that we do not need to take the
+positive part inside the expectation as is necessary with expected improvement.
+
+
+Lemma 1. Both forms of the cost-aware multi-objective knowledge gradient are
+non-negative. That is, for all x ∈X, m ∈{1, . . . , M} and all λ ∈Λ,
+
+           αC-MOKG(x, m; λ) ≥0  and  αC-MOKG(x, m) ≥0,
+
+almost surely.
+
+This is a consequence of the maximum of the expectation of a stochastic process
+being at most the expectation of the maximum of that process, and is proved in
+Appendix A.
+   Our main theoretical contribution ensures that when choosing samples with
+C-MOKG using either expectation over scalarizations, or random scalarizations,
+the scalarized objective values associated with the recommendations of the al-
+gorithm will converge to the optimal value. We assume no model mismatch by
+dropping the distinction between f and f ∗. In particular, since we are consid-
+ering f ∗to be a GP here rather than a function, the following result should be
+interpreted as a statement about all possible f ∗together rather than for any
+individual sample.
+   For each N ∈N0 and each preference vector λ ∈Λ, let
+                     x∗N,λ ∈arg max EN[λ · f(x)]                     (14)
+                            x∈X
+
+be a random variable which maximizes the posterior mean of the scalarized ob-
+jective at stage N. Thus, λ·f(x∗1,λ), λ·f(x∗2,λ), . . . is the sequence of (noiseless)
+scalarized objective values we would obtain if we were to use the recommended
+point at each stage of the optimization. The following theorem tells us that
+this sequence converges to the true maximum of the scalarized, hidden objective
+function, λ · f.
+Theorem 2 (Consistency of C-MOKG). Suppose X ⊂RD is compact and
+define the x∗n,λ as in Equation (14). When using C-MOKG with either random
+scalarizations, or expectation over scalarizations, we have
+         ∀λ ∈Λ,  λ · f(x∗N,λ) →max λ · f(x)  as N →∞
+                               x∈X
+
+almost surely and in mean.
+
+   The proof of this result is based on the work by Bect et al. [8]. It proceeds
+by showing that αC-MOKG converges to zero for every choice of λ and uses
+this to prove that the posterior mean converges to the true objective function
+(possibly up to a constant). Theorem 2 then follows easily. We refer the reader
+to Appendix A for the proofs of these results.
+
+=== PAGE 8 ===
+8        J. M. Buckingham et al.
+
+5  Experiments
+
+The two main reasons for evaluating one objective more frequently than another
+are because it is relatively cheap, and because it is harder to learn. Thus, the
+largest improvement is seen when the expensive objectives are easier to learn.
+The experiments on synthetic bi-objective problems in this section demonstrate
+this in two cases, where the cheaper objective is made harder-to-learn using a
+shorter length scale and the presence of observation noise, respectively.
+
+Synthetic Problems We test the algorithm on two families of 100 test problems,
+each with two input dimensions and two objectives. In order to avoid model
+mismatch, the objectives are generated independently as samples from different
+Gaussian processes using a Matérn-5/2 kernel. In the first family of test prob-
+lems, the first objective has a length scale of 0.2 while the second has a length
+scale of 1.8. This difference makes the first objective much harder to learn. In
+this family, no observation noise is added when sampling the problem. In the
+second family of test problems, both objectives have a length scale of 0.4 and the
+first is instead made harder to learn by the inclusion of observation noise. The
+noise added has a standard deviation of 1 which is reasonably large compared
+with the output scale which is also 1. The second objective is noise free. In both
+cases, we pretend that the cost or latency of the first objective is 1, while that
+of the second objective is 10. A full description of the hyper-parameters used to
+generate these test problems can be found in Appendix B.
+
+Bayesian Regret Performance Metric In light of the problem definition in Equa-
+tion (1), the natural metric is a variant of the often used R2 performance met-
+ric for multi-objective optimization [18,37]. This metric assumes a parameter-
+ized utility function with a known distribution of the parameter. We assume
+uλ(f ∗(x)) = λ · f ∗(x) with λ uniformly distributed on the standard simplex.
+The quality of a solution set S is then the expected utility, i.e.,
+
+                  R2(S) = Eλ∼p(λ) max λ · f ∗(x)  .                  (15)
+                                   x∈S
+
+Our algorithm returns a posterior mean prediction for each objective, f as an
+estimate of the true function f ∗. From this, an approximation SN ⊂X of 1000
+points in the predicted Pareto set is derived using NSGA-II [13]. A decision
+maker with a particular utility function defined by λ would select a solution
+x∗N,λ ∈arg maxx∈SN EN[λ · f(x)]. However, as the resulting Pareto front is
+based on predicted values, the selected solution from this Pareto front doesn’t
+necessarily obtain the utility they hoped for. This can be accounted for by only
+recording the true utility of the selected solution, λ · f ∗(x∗N,λ). Subtracting this
+from the maximum possible utility for any solution x ∈X and taking expectation
+over λ gives the Bayesian regret,
+
+          RN = Eλ∼p(λ) max λ · f ∗(x) −λ · f ∗(x∗N,λ)  .            (16)
+                          x∈X
+
+=== PAGE 9 ===
+                          Knowledge Gradient for Decoupled Objectives      9
+
+
+This is similar to the construction of Bayes regret in [27], but allows for a mis-
+match between the model and true function.
+   In practice, we estimate this expectation using a qMC (Sobol’ [34]) sample
+(λ(j))Nλj=1 of size Nλ = 1024. The maximization over x ∈X  is computed by
+first generating an approximation XˆPareto∗     of 1000 points in the Pareto set for f ∗
+using NSGA-II, then selecting the largest. In summary, we compute
+
+                     Nλ
+                    1        X                       max     RN ≈ˆRN =                                         ∗    λ(j) · f ∗(x) −λ(j) · f ∗(x∗N,λ)   .    (17)                         x∈X              Nλ                                              Pareto                        j=1
+
+Hypervolume performance metric The Bayesian regret metric defined using lin-
+ear utility functions only measures performance on the intersection of the Pareto
+front with its convex hull. This could be addressed by using a Pareto compliant
+utility function uλ, but a common alternative is to measure the hypervolume
+enclosed between a reference point and the image of the estimated Pareto set,
+f ∗(SN). The hypervolume is calculated using the Dominated Partitioning im-
+plementation in BoTorch [7,22]. For the reference point, we use the minimum
+in each dimension of 1000 points on the Pareto front generated with NSGA-II,
+minus 1% of the range in the Pareto front in each dimension.
+
+
+5.1  Experimental Details
+
+For each of the two families of test problem, we run the BO 100 times and
+present the mean of the Bayesian regret. Each repeat uses a different, indepen-
+dently sampled instance of the test problem and a different initial sample of six
+points generated from a scrambled Sobol’ sequence [34]. The initial points are
+all evaluated on both objectives.
+  We compare our algorithm against the hypervolume knowledge gradient
+(HVKG) [12] and a modification of the lower bound approximation to the joint
+entropy search (JES-LB) for decoupled objectives [36]. HVKG is state-of-the-
+art for problems of decoupled objectives. While the authors of JES-LB did not
+consider the decoupled case, it has been historically considered in entropy-based
+acquisition functions [19,20,35] and JES-LB is state-of-the-art among these.
+  We further compare to a benchmark algorithm which uses the multi-attribute
+knowledge gradient (maKG) [4]. This always evaluates both objectives but is
+otherwise identical to our algorithm. For both our acquisition function and the
+maKG benchmark, we use a uniform 11 × 11 grid for the discretization Xdisc.
+The expectation over scalarizations in (13) is calculated using a qMC estimate
+using a scrambled Sobol’ sequence of Q = 16 points of dimension D −1, which
+is randomly regenerated at each BO iteration.
+   For the surrogate model, we use a Matérn-5/2 kernel like the test problem,
+however, its hyper-parameters are fitted to the observed data using maximum a
+posteriori estimates. For the first family of test problems, suggestive priors are
+placed on the length scales to hint to the model that the first objective has a
+shorter length scale. As observed previously, the algorithm works best when the
+
+=== PAGE 10 ===
+10       J. M. Buckingham et al.
+
+
+cheaper objectives are harder to learn. If an engineer knows that an objective
+has a shorter length scale or noisier observations, they can incorporate this using
+the prior distribution on the relevant hyper-parameters. Full details of the prior
+distributions used are included in Appendix B. The same hyper-priors are used
+for all acquisition functions compared.
+
+
+5.2  Results
+
+Figure 1 shows the evolution of the mean Bayesian regret over the 100 repeats
+of the experiment in the two families of test problem. The shaded area shows
+a 95% marginal confidence interval in the expected value across the family of
+test problems, calculated as two standard errors in the mean. In both cases, the
+decoupled algorithms outperform the coupled ones because they can save time by
+skipping samples of the slower, easier-to-learn objective. C-MOKG outperforms
+HVKG and JES-LB because it is tailored to decision makers with linear utility
+functions. However, the significant levels of noise used in the second family of
+problems means that convergence is much slower for both algorithms than for
+the first family.
+
+
+
+      0.6                C-MOKG       HVKG-d         JES-LB-d                          C-MOKG       HVKG-d         JES-LB-d
+                     maKG         HVKG-c          JES-LB-c           0.6              maKG         HVKG-c          JES-LB-c
+      0.5
+     regret 0.4                                                                                                                      regret 0.50.4
+      0.3 Expected                                                                                                                                                                              Expected  0.3      Bayesian 0.2                                                                                                                                                              Bayesian 0.2
+      0.1                                                                        0.1
+      0.0                                                                        0.0
+        60     80     100    120    140    160    180    200         50        100       150       200       250       300
+                        Cumulative evaluation cost                                        Cumulative evaluation cost
+
+         (a) Different length scales              (b) Different observation noise
+
+Fig. 1: A comparison of the evolution of the expected Bayesian regret between
+C-MOKG/maKG (blue circles), HVKG (red diamonds) and JES-LB (green tri-
+angles). For HVKG and JES-LB, a suffix of ‘-c’ or ‘-d’ is used to distinguish
+the coupled and decoupled algorithms, respectively. The coupled versions are
+solid while the decoupled versions are dashed. The shaded areas show a 95%
+confidence interval in the expected value across the family of test problems (two
+standard errors around the mean).
+
+
+
+  We used linear utility functions throughout this work. However, it is infor-
+mative to observe that C-MOKG remains competitive when viewed using the
+hypervolume regret metric, as shown in Figure 2. This is of particular note
+because the test problems do not in general have convex Pareto fronts. It is
+well-known that linear scalarizations are not Pareto compliant for non-convex
+Pareto fronts. However, the data collected using C-MOKG can be used to inform
+all parts of the Pareto front, not just the intersection with the convex hull, and
+we believe this to be the explanation for the algorithm’s strong performance.
+
+=== PAGE 11 ===
+                          Knowledge Gradient for Decoupled Objectives     11
+
+
+In Figure 3c we show an example of the C-MOKG algorithm converging to the
+Pareto front.
+
+
+
+      2.5
+                       C-MOKG       HVKG-d         JES-LB-d           1.2                C-MOKG       HVKG-d         JES-LB-d
+                                                                          maKG         HVKG-c          JES-LB-c
+                                                                                  1.0     regret 2.0              maKG         HVKG-c          JES-LB-c             regret
+      1.5                                                                        0.8
+                                                                                  0.6 Expected  1.0                                                                                                                                                        Expected
+                                                                                  0.4        Hypervolume 0.5                                                                                                                                                                                                                         Hypervolume                                                                                  0.2
+      0.0                                                                        0.0
+        50        100       150       200       250       300         50        100       150       200       250       300
+                        Cumulative evaluation cost                                        Cumulative evaluation cost
+
+         (a) Different length scales              (b) Different observation noise
+
+  Fig. 2: Results from the experiments in Figure 1, using hypervolume regret.
+
+
+
+
+
+                True Pareto front
+                Pareto front
+                  of posterior mean
+              Image of Pareto set
+
+ f2 10                         f2 10                         f2 10
+      objective, 98                                                                                                                objective, 98                                                                                                                objective, 98
+
+      7                                  7                                  7    Second                                                                         Second                                                                         Second
+      6                                  6                                  6
+         1.0   0.5  0.0   0.5   1.0   1.5          1.0   0.5  0.0   0.5   1.0   1.5          1.0   0.5  0.0   0.5   1.0   1.5
+                     First objective, f1                                First objective, f1                                First objective, f1
+
+   (a) Initial samples only       (b) 30 BO samples          (c) 70 BO samples
+
+Fig. 3: Convergence of the GP surrogate as samples are collected with C-MOKG.
+
+
+
+
+
+5.3  Comparison to Random Scalarizations
+
+We have claimed throughout that taking expectation over scalarizations is par-
+ticularly beneficial when objectives are evaluated separately. In this section, we
+compare C-MOKG taking expectation over scalarizations (as in [4]), with the
+version which uses random scalarizations (as in ParEGO [21]). To generate the
+random scalarization weights, at each iteration we take the next element from a
+scrambled Sobol’ sequence, which ensures that weights are well spread over the
+simplex.
+   The results in Figure 4 show a big difference between using expectation over
+scalarizations (blue circles) and using random scalarizations (orange triangles) in
+
+=== PAGE 12 ===
+12       J. M. Buckingham et al.
+
+
+                                           0.6                     C-MOKG       C-MOKG (random)
+                                                   maKG        maKG (random)
+                                           0.5
+                                                                   regret 0.4
+                                           0.3                                                                                    Expected                                                                                         Bayesian 0.2
+                                           0.1
+                                           0.0
+                                      60     80     100    120    140    160    180    200
+                                                      Cumulative evaluation cost
+
+Fig. 4: A comparison of the expected Bayesian regret when using random scalar-
+izations (orange triangles) and expectation over scalarizations (blue circles), for
+the first family of test problems. The decoupled C-MOKG (dashed), significantly
+benefits from using expectation over scalarizations.
+
+
+the decoupled case (dashed). The difference is not that large in the coupled case
+when objectives are evaluated together (solid). The reason is probably that some
+of the random scalarizations will overly favor the slow, easy-to-learn objective.
+Therefore, the algorithm wastes time taking samples in order to learn about a
+part of the Pareto front which is already well known. Conversely, the algorithm
+which takes expectation over scalarizations can look at potential improvement
+across the whole Pareto front and sample the faster, harder-to-learn objective
+more often.
+
+6  Conclusion
+
+In this work we have presented an extension of the maKG acquisition function
+to the case of decoupled objectives. We have provided a theoretical guarantee
+for the convergence of the optimization and have experimentally demonstrated
+that it performs as well as other state-of-the-art acquisition functions such as
+HVKG and JES-LB. This is surprising given it relies on linear scalarizations -
+something which we use to keep the numerical approximation computationally
+feasible, and which simplifies the proof of convergence.
+   For future work, we are planning to compare the algorithm with a version
+which uses other utility functions such as (augmented) Chebyshev scalarizations
+to quantify any improvement in convergence obtained by using a Pareto com-
+pliant utility function. It would also be interesting to extend this work to the
+case where the objective costs must be learned, and to combine our method with
+those which tackle variation of the cost over the input space [33,5,23].
+
+Acknowledgments. The first author was supported by the Engineering and Physical
+Sciences Research Council through the Mathematics of Systems II Centre for Doctoral
+Training at the University of Warwick (reference EP/S022244/1). The second author
+was supported by FWO (Belgium) grant number 1216021N and the Belgian Flanders
+AI Research Program (VCCM Core Lab).
+
+Disclosure of Interests. The authors have no competing interests to declare that
+are relevant to the content of this article.
+
+=== PAGE 13 ===
+                          Knowledge Gradient for Decoupled Objectives     13
+
+References
+
+
+ 1. Allmendinger, R., Handl, J., Knowles, J.: Multiobjective optimization: When ob-
+     jectives exhibit non-uniform latencies. European Journal of Operational Research
+    243, 497–513 (6 2015). https://doi.org/10.1016/j.ejor.2014.09.033
+ 2. Allmendinger, R., Knowles, J.: Heterogeneous objectives: State-of-the-art and fu-
+    ture research. arXiv arXiv:2103.15546 (2 2021)
+ 3. Álvarez, M.A., Rosasco, L., Lawrence, N.D.: Kernels for vector-valued functions:
+  A review. Foundations and Trends® in Machine Learning 4(3), 195–266 (2012).
+    https://doi.org/10.1561/2200000036
+ 4. Astudillo, R., Frazier, P.I.: Multi-attribute Bayesian optimization under utility
+    uncertainty. In: NIPS Workshop on Bayesian Optimization. Long Beach, California,
+   USA (December 2017), https://bayesopt.github.io/papers/2017/41.pdf
+ 5. Astudillo, R., Jiang, D., Balandat, M., Bakshy, E., Frazier, P.: Multi-step bud-
+    geted Bayesian optimization with unknown evaluation costs. Advances in Neural
+    Information Processing Systems 34, 20197–20209 (2021)
+ 6. Azaïs, J.M., Wschebor, M.: Level sets and extrema of random processes and fields.
+   John Wiley & Sons (2009)
+ 7. Balandat, M., Karrer, B., Jiang, D., Daulton, S., Letham, B., Wilson, A.G.,
+    Bakshy, E.: Botorch: A framework for efficient monte-carlo Bayesian optimiza-
+     tion. In: Larochelle, H., Ranzato, M., Hadsell, R., Balcan, M., Lin, H. (eds.)
+    Advances in Neural Information Processing Systems. vol. 33, pp. 21524–21538.
+    Curran Associates, Inc. (2020), https://proceedings.neurips.cc/paper/2020/file/
+    f5b1b89d98b7286673128a5fb112cb9a-Paper.pdf
+ 8. Bect, J., Bachoc, F., Ginsbourger, D.: A supermartingale approach to gaussian
+    process based sequential design of experiments. Bernoulli 25 (11 2019). https:
+    //doi.org/10.3150/18-BEJ1074
+ 9. Blank, J., Deb, K.: Handling constrained multi-objective optimization problems
+    with heterogeneous evaluation times: proof-of-principle results. Memetic Comput-
+    ing 14, 135–150 (6 2022). https://doi.org/10.1007/s12293-022-00362-z
+10. Chugh, T., Allmendinger, R., Ojalehto, V., Miettinen, K.: Surrogate-assisted evo-
+    lutionary biobjective optimization for objectives with non-uniform latencies. In:
+    Proceedings of the Genetic and Evolutionary Computation Conference. p. 609–616.
+  GECCO ’18, Association for Computing Machinery, New York, NY, USA (2018).
+    https://doi.org/10.1145/3205455.3205514
+11. Couckuyt, I., Rojas Gonzalez, S., Branke, J.: Bayesian optimization: tutorial. In:
+    Proceedings of the Genetic and Evolutionary Computation Conference Companion.
+    pp. 843–863 (2022)
+12. Daulton, S., Balandat, M., Bakshy, E.: Hypervolume knowledge gradient: A looka-
+    head approach for multi-objective Bayesian optimization with partial information.
+     In: Proceedings of the 40th International Conference on Machine Learning. Pro-
+    ceedings of Machine Learning Research, vol. 202, pp. 7167–7204. PMLR (23–29
+    Jul 2023), https://proceedings.mlr.press/v202/daulton23a.html
+13. Deb, K., Pratap, A., Agarwal, S., Meyarivan, T.: A fast and elitist multiobjec-
+     tive genetic algorithm: NSGA-II. IEEE Transactions on Evolutionary Computation
+    6(2), 182–197 (2002). https://doi.org/10.1109/4235.996017
+14. Frazier, P.I.: Bayesian optimization. In: Recent Advances in Optimization and
+    Modeling of Contemporary Problems, pp. 255–278. INFORMS (10 2018). https:
+    //doi.org/10.1287/educ.2018.0188
+
+=== PAGE 14 ===
+14       J. M. Buckingham et al.
+
+
+15. Frazier, P.I., Powell, W.B., Dayanik, S.: A knowledge-gradient policy for sequential
+    information collection. SIAM Journal on Control and Optimization 47(5), 2410–
+    2439 (2008). https://doi.org/10.1137/070693424
+16. Frazier, P.I., Powell, W.B., Dayanik, S.: The knowledge-gradient policy for cor-
+    related normal beliefs. INFORMS Journal on Computing 21, 599–613 (11 2009).
+    https://doi.org/10.1287/ijoc.1080.0314
+17. Garnett, R.: Bayesian optimization. Cambridge University Press (2023), https:
+    //bayesoptbook.com/
+18. Hansen, M.P., Jaszkiewicz, A.: Evaluating the quality of approximations to the
+    non-dominated set. Tech. rep., Institute of Mathematical Modelling, Technical Uni-
+    versity of Denmark (1994)
+19. Hernandez-Lobato, D., Hernandez-Lobato, J., Shah, A., Adams, R.: Predictive en-
+    tropy search for multi-objective Bayesian optimization. In: Proceedings of The 33rd
+    International Conference on Machine Learning. Proceedings of Machine Learning
+    Research, vol. 48, pp. 1492–1501. PMLR, New York, New York, USA (20–22 Jun
+    2016), https://proceedings.mlr.press/v48/hernandez-lobatoa16.html
+20. Hernández-Lobato, J.M., Gelbart, M.A., Adams, R.P., Hoffman, M.W., Ghahra-
+    mani,  Z.: A general framework  for constrained Bayesian optimization using
+    information-based search. Journal of Machine Learning Research 17(160), 1–53
+    (2016), http://jmlr.org/papers/v17/15-616.html
+21. Knowles, J.: ParEGO: A hybrid algorithm with on-line landscape approximation
+     for expensive multiobjective optimization problems. IEEE Transactions on Evo-
+    lutionary Computation 10, 50–66 (2 2006). https://doi.org/10.1109/TEVC.2005.
+    851274
+22. Lacour, R., Klamroth, K., Fonseca, C.M.: A box decomposition algorithm to
+   compute the hypervolume  indicator. Computers & Operations Research 79,
+    347–360 (2017). https://doi.org/https://doi.org/10.1016/j.cor.2016.06.021, https:
+    //www.sciencedirect.com/science/article/pii/S0305054816301538
+23. Lee, E.H., Eriksson, D., Perrone, V., Seeger, M.: A nonmyopic approach to cost-
+    constrained Bayesian optimization. In: de Campos, C., Maathuis, M.H. (eds.) Pro-
+    ceedings of the Thirty-Seventh Conference on Uncertainty in Artificial Intelligence.
+    Proceedings of Machine Learning Research, vol. 161, pp. 568–577. PMLR (27–30
+    Jul 2021)
+24. Loka, N., Couckuyt,  I., Garbuglia, F., Spina, D., Nieuwenhuyse, I.V., Dhaene,
+    T.: Bi-objective Bayesian optimization of engineering problems with cheap and
+    expensive cost functions. Engineering with Computers (1 2022). https://doi.org/
+    10.1007/s00366-021-01573-7
+25. Mamun, M.M., Singh, H.K., Ray, T.: An approach for computationally expen-
+    sive multi-objective optimization problems with independently evaluable objec-
+     tives. Swarm and Evolutionary Computation 75, 101146 (12 2022). https://doi.
+    org/10.1016/j.swevo.2022.101146
+26. Miettinen, K.: Nonlinear multiobjective optimization, vol. 12. Springer Science &
+    Business Media (1999)
+27. Paria, B., Kandasamy, K., Póczos, B.: A flexible framework for multi-objective
+    Bayesian optimization using random scalarizations. In: Adams, R.P., Gogate, V.
+    (eds.) Proceedings of The 35th Uncertainty in Artificial Intelligence Conference.
+    Proceedings of Machine Learning Research, vol. 115, pp. 766–776. PMLR (22–25
+    Jul 2020), https://proceedings.mlr.press/v115/paria20a.html
+28. Pearce, M., Branke, J.: Bayesian simulation optimization with input uncertainty.
+     In: 2017 Winter Simulation Conference (WSC). pp. 2268–2278. IEEE (12 2017).
+    https://doi.org/10.1109/WSC.2017.8247958
+
+=== PAGE 15 ===
+                          Knowledge Gradient for Decoupled Objectives     15
+
+
+29. Pearce, M., Branke, J.: Continuous multi-task Bayesian optimisation with cor-
+     relation. European Journal of Operational Research 270, 1074–1085 (11 2018).
+    https://doi.org/10.1016/j.ejor.2018.03.017
+30. Pisier,  G.: Martingales  in Banach  Spaces. Cambridge  Studies  in Advanced
+    Mathematics,  Cambridge  University  Press  (2016).  https://doi.org/10.1017/
+   CBO9781316480588
+31. Rasmussen, C.E., Williams, C.K.I.: Gaussian Processes for Machine Learning
+    (Adaptive Computation and Machine Learning). The MIT Press (2006). https:
+    //doi.org/10.5555/1162254
+32. Shahriari, B., Swersky, K., Wang, Z., Adams, R.P., de Freitas, N.: Taking the
+   human out of the loop: A review of Bayesian optimization. Proceedings of the
+   IEEE 104(1), 148–175 (2016). https://doi.org/10.1109/JPROC.2015.2494218
+33. Snoek, J., Larochelle, H., Adams, R.P.: Practical Bayesian optimization of machine
+    learning algorithms. In: Pereira, F., Burges, C., Bottou, L., Weinberger, K. (eds.)
+    Advances in Neural Information Processing Systems. vol. 25. Curran Associates,
+    Inc. (2012)
+34. Sobol’, I.M.: On the distribution of points in a cube and the approximate evaluation
+     of integrals. Zhurnal Vychislitel’noi Matematiki i Matematicheskoi Fiziki 7(4), 784–
+    802 (1967)
+35. Suzuki, S., Takeno, S., Tamura, T., Shitara, K., Karasuyama, M.: Multi-objective
+    Bayesian optimization using Pareto-frontier entropy. In: III, H.D., Singh, A. (eds.)
+    Proceedings of the 37th International Conference on Machine Learning. Proceed-
+    ings of Machine Learning Research, vol. 119, pp. 9279–9288. PMLR (13–18 Jul
+    2020), https://proceedings.mlr.press/v119/suzuki20a.html
+36. Tu,  B.,  Gandy,  A.,  Kantas,  N.,  Shafei,  B.:  Joint  entropy  search  for
+    multi-objective  Bayesian  optimization.  In:  Koyejo,  S., Mohamed,  S., Agar-
+    wal,  A.,  Belgrave,  D.,  Cho,  K.,  Oh,  A.  (eds.)  Advances  in  Neural
+    Information  Processing  Systems.  vol.  35,  pp.  9922–9938.  Curran  Asso-
+     ciates,  Inc. (2022), https://proceedings.neurips.cc/paper_files/paper/2022/file/
+    4086fe59dc3584708468fba0e459f6a7-Paper-Conference.pdf
+37. Tu, B., Kantas, N., Lee, R.M., Shafei, B.: Multi-objective optimisation via the R2
+     utilities. arXiv (2024). https://doi.org/10.48550/arXiv.2305.11774
+38. Van den Braembussche, R.A.: Numerical optimization for advanced turbomachin-
+    ery design. In: Thévenin, D., Janiga, G. (eds.) Optimization and Computational
+    Fluid Dynamics, chap. 6, pp. 147–189. Springer (2008). https://doi.org/10.1007/
+    978-3-540-72153-6
+39. Wang,  X.,  Jin,  Y.,  Schmitt,  S.,  Olhofer,  M.:  Alleviating  search  bias  in
+    Bayesian evolutionary optimization with many heterogeneous objectives. arXiv
+    arxiv:2208.12217 (2022). https://doi.org/10.48550/ARXIV.2208.12217
+40. Wu, J., Frazier, P.: The parallel knowledge gradient method for batch Bayesian
+    optimization.  In:  Lee,  D.,  Sugiyama,  M.,  Luxburg,  U.,  Guyon,   I.,  Gar-
+    nett, R. (eds.) Advances in Neural Information Processing Systems.  vol. 29.
+    Curran Associates, Inc. (2016), https://proceedings.neurips.cc/paper/2016/file/
+    18d10dc6e666eab6de9215ae5b3d54df-Paper.pdf
+
+=== PAGE 16 ===
+16       J. M. Buckingham et al.
+
+A  Theoretical Results
+
+In this appendix we prove theoretical results associated with the cost-weighted
+multi-objective knowledge gradient (C-MOKG). The appendix culminates with
+a proof that, for any scalarization weights, λ, the estimator of the optimum is
+asymptotically consistent. The structure of the proof mostly follows that of Bect
+et al. [8], without as much of the complex machinery. Unfortunately, we cannot
+directly apply the results from [8] because they do not cover multi-objective GP
+models or the case of random scalarizations.
+   Since conditional expectations are only defined up to a null event, we qualify
+the results in this section with ‘almost surely’ (a.s.). The reader should interpret
+most equalities and inequalities in the proofs of these results to hold almost
+surely.
+
+
+A.1   Statistical Model
+
+For the benefit of the reader, we recall the statistical model used. Let f ∼
+GP(µ, K) be a multi-output Gaussian process with compact index set X ⊂RD
+and defined on a probability space (Ω, F, P). here µ  : X →RM  is the mean
+function and K : X × X →RM×M is the covariance function. We assume that
+µ and K are continuous, and further we use the version of f with continuous
+sample paths. Importantly, we do not make a distinction between the GP f and
+the ‘true’ function f ∗.
+   Assume that f can be observed according to a model
+
+                      ym = fm(x) + εm                          (18)
+
+where m ∈[M] = {1, . . . , M} indexes the component of f being evaluated,
+x ∈X  is the input location and εm ∼N(0, σ2m) denotes the observation noise.
+Let c ∈(0, ∞)M be a vector of strictly positive evaluation costs associated
+with each objective. We consider sequentially selected (data-dependent) design
+points and indices x1, m1, x2, m2, . . . and denote the corresponding observations
+by y1,m1, y2,m2, . . .. We write ε1,m1, ε2,m2, . . . for the independent noise terms
+added for each observation.
+   Let Λ = {λ ∈[0, ∞)M  : PMj=1 λj = 1} denote the standard simplex in RM.
+We will prove results for both the case of expectation over scalarizations and of
+random scalarizations. In both cases, we will assume that the probability density
+p(λ) is strictly positive everywhere on Λ. For the algorithm which uses random
+scalarizations, we denote the sequence of scalarization weights by λ1, λ2, . . ..
+For each n ∈N0, denote by Fn = σ({xj, mj, yj,mj, εj,mj}nj=1 ∪{λj}∞j=1), the
+σ-algebra generated by all the information available at time n along with all the
+full sequence of scalarization weights. Of course, while harmless, we only need to
+include the λj in the case of random scalarizations. In a slight change from the
+notation in the main text, we then write En[ · ] for the expectation conditional
+on Fn. In order to cleanly handle both algorithms, when a random scalarization
+weight vector, λ, is present, we shall consider it part of the conditioned variables,
+                         En[ · ] = E[ · | σ(Fn, λ)].
+
+=== PAGE 17 ===
+                          Knowledge Gradient for Decoupled Objectives     17
+
+Then, in order to denote expectation over λ alone, we use Eλ∼p(λ)[ · ].
+   Recall our two C-MOKG acquisition functions from the main text. While our
+definition of En now includes the full sequence of random scalarizations instead
+of just those up to time n, thanks to the causal structure, this does not change
+the formulae,
+
+                        1
+  αnC-MOKG(x, m; λ, c) =     En max µsn+(x′; x, m, λ) −max µsn(x′; λ)   ,
+                    cm      x′∈X                   x′∈X
+                                                                       (19a)
+    αnC-MOKG(x, m; c) = Eλ∼p(λ) [αnC-MOKG(x, m; λ, c)] ,                (19b)
+where µsn(x′; λ) = En[λ · f(x)], µsn+(x′; x, m, λ) = En[λ · f(x′) | yxm] and yxm =
+fm(x) + εm is the hypothesized next observation. Note the superscript s used in
+this appendix, to distinguish the posterior mean of the scalarized GP from the
+posterior mean of the unscalarized GP which will be introduced before Proposi-
+tion 12.
+   Informally, we will assume that the design points x1, x2, . . . and objective
+indices m1, m2, . . . are chosen to maximize the relevant acquisition function at
+each step. However, the knowledge gradient is not continuous everywhere so it
+is not obvious that it attains its maximum. Further, in practice we will never
+perfectly maximize the acquisition function. For these reasons, we assume that
+the design points are chosen only to be approximate maximizers of the acquisition
+functions. That is, we assume that there exists a sequence η = (ηn)∞n=0 of small,
+non-negative real numbers satisfying ηn →0 as n →∞and such that one of
+
+         ∀n ∈N0  αnC-MOKG(xn+1, mn+1 ; λn+1, c)
+                >  sup αnC-MOKG(x, m ; λn+1, c) −ηn,       (20a)
+                         x∈X
+                          m∈[M]
+         ∀n ∈N0  αnC-MOKG(xn+1, mn+1; c)
+                >  sup αnC-MOKG(x, m; c) −ηn,             (20b)
+                         x∈X
+                          m∈[M]
+
+depending on whether we are using random scalarizations or expectation over
+scalarization weights. This is referred to as an η-quasi-SUR sequential design by
+Bect et al. [8]4.
+
+A.2  Convergence of αnC-MOKG to Zero
+
+Definition 3. By analogy with [8], let us set up some notation for the residual
+uncertainty associated with each acquisition function at step n ∈N0,
+
+     ∀λ ∈Λ  Hn(λ) = En max λ · f(x′) −max En[λ · f(x′)],       (21a)
+                            x′∈X            x′∈X
+            Hn = Eλ∼p(λ)[Hn(λ)]                              (21b)
+ 4 Note that in [8], the character ε is used in place of η
+
+=== PAGE 18 ===
+18       J. M. Buckingham et al.
+
+
+Lemma 4. The residual uncertainty in Definition 3 is well defined. That is,
+
+  ∀n ∈N0 ∀λ ∈Λ  Hn(λ) < ∞   a.s.    and    ∀n ∈N0  Hn < ∞   a.s..
+
+Proof. We will consider the first form first. Let λ ∈Λ. Then, since all components
+of λ lie between 0 and 1, we have |λ·f(x′)| ≤∥f(x′)∥1 for all x′ ∈X. Therefore,
+
+           Hn(λ) ≤En max |λ · f(x′)| + max En|λ · f(x′)|
+                          x′∈X             x′∈X
+
+              ≤2En max |λ · f(x′)|
+                           x′∈X
+
+              ≤2En max ∥f(x′)∥1
+                           x′∈X
+
+               M
+            ≤2 X En max |fm(x′)| < ∞.
+                               x′∈X
+                   m=1
+
+The final inequality here follows since each fm has continuous sample paths and
+X is compact. For example, use Theorem 2.9 from [6] and note that for any m and
+any x ∈X, we have En[maxx′∈X |fm(x′)|] ≤2En[maxx′∈X fm(x′)] + En|fm(x)|.
+   To show the same for Hn, we simply take expectation over λ ∼p(Λ). That
+is,
+                       M
+        Hn = Eλ∼p(λ)[Hn(λ)] ≤ X En  sup |fm(x)| < ∞.
+                                      x∈X                             m=1
+                                                                                                      ⊓⊔
+
+Remark 5. Consider the case of random scalarizations. Since xn+1 and mn+1 are
+deterministic after conditioning on Fn,5 we can substitute them directly inside
+the outer expectation in αnC-MOKG(xn+1, mn+1; λn+1, c). Further, for all x′ ∈X,
+µsn+(x′; xn+1, mn+1, λn+1) = µsn+1(x′; λn+1) and we have
+
+  αnC-MOKG(xn+1, mn+1; λn+1, c)
+           1
+    =       En max µsn+1(x′; λn+1) −max µsn(x′; λn+1)
+         cmn+1      x′∈X                  x′∈X
+           1
+    =       En max En+1 [λn+1 · f(x′)] −max En[λn+1 · f(x′)]
+         cmn+1      x′∈X                      x′∈X
+           1
+    =       Hn(λn+1) −En[Hn+1(λn+1)]    a.s.                     (22)
+         cmn+1
+
+We obtain a similar result for the case of average scalarizations, giving
+
+     αnC-MOKG(xn+1, mn+1; c) = Eλ∼p(λ) αnC-MOKG(xn+1, mn+1, λ; c)
+                                 1
+                  =     Hn −En Hn+1      a.s.         (23)
+                                cmn+1
+ 5 Formally, we say that xn+1 and mn+1 are Fn-measurable.
+
+=== PAGE 19 ===
+                          Knowledge Gradient for Decoupled Objectives     19
+
+
+  We begin with three closely related lemmas.
+
+Lemma 1 (Restated from main text).  Both forms of the C-MOKG are
+non-negative. That is, for all n ∈N0, x ∈X, m ∈{1, . . . , M} and all λ ∈Λ,
+   αnC-MOKG(x, m; λ, c) ≥0   a.s.    and    αnC-MOKG(x, m; c) ≥0   a.s..
+Proof. We first prove the result for αnC-MOKG( · , · ; λ, c), which takes the scalar-
+ization weights λ as an argument. Let n ∈N0, x ∈X, m ∈{1, . . . , M} and let
+λ ∈Λ be random. Then, for any x′′ ∈X,
+              max µsn+(x′; x, m, λ) ≥µsn+(x′′; x, m, λ).
+                  x′∈X
+Taking expectation conditional on Fn and λ using En gives
+
+      En max µsn+(x′; x, m, λ) ≥En µsn+(x′′; x, m, λ) = µsn(x′′; λ).
+           x′∈X
+
+Finally, this holds for all x′′ ∈X so certainly holds for the maximum
+
+      En max µsn+(x′; x, m, λ) ≥max µsn(x′; λ)
+           x′∈X                   x′∈X
+  ⇒  αnC-MOKG(x, m; λ, c)
+                   1
+          =     En max µsn+(x′; x, m, λ) −max µsn(x′; λ)  ≥0.
+                cm      x′∈X                   x′∈X
+
+To show the result for αC-MOKG, we simply take expectation to integrate out λ,
+         αnC-MOKG(x, m; c) = Eλ∼p(λ)[αnC-MOKG(x, m; λ, c)] ≥0.
+
+                                                                                                      ⊓⊔
+
+Lemma 6. In both cases, the residual uncertainty is at least the C-MOKG scaled
+by the objective cost. That is, for all n ∈N0, x ∈X, m ∈{1, . . . , M} and all
+λ ∈Λ,
+  cmαnC-MOKG(x, m; λ, c) ≤Hn(λ)    and    cmαnC-MOKG(x, m; c) ≤Hn.
+
+Proof. Let λ ∈Λ. By a very similar argument as was used to show that the
+C-MOKG was non-negative in Lemma 1,
+
+               ∀x′′ ∈X         max λ · f(x′) ≥λ · f(x′′)
+                                 x′∈X
+
+ ⇒  ∀n ∈N0 ∀x′′ ∈X  En max λ · f(x′) yxm ≥En [λ · f(x′′) | yxm]
+                            x′∈X
+                            = µsn+(x′′; x, m, λ)
+
+ ⇒         ∀n ∈N0  En max λ · f(x′) yxm ≥max µsn+(x′; x, m, λ)
+                            x′∈X                 x′∈X
+
+ ⇒         ∀n ∈N0     En max λ · f(x′) ≥En max µsn+(x′; x, m, λ)
+                                x′∈X                x′∈X
+ ⇒         ∀n ∈N0               Hn(λ) ≥cmαnC-MOKG(x, m; λ, c).
+
+=== PAGE 20 ===
+20       J. M. Buckingham et al.
+
+To establish that Hn ≥cmαnC-MOKG(x, m; c), we simply take expectation over
+λ ∼p(Λ).                                                                                         ⊓⊔
+
+Lemma 7. For all λ ∈Λ, the sequence (Hn(λ))n∈N0 is a non-negative super-
+martingale with respect to the filtration (Fn)∞n=0. Similarly, (Hn)n∈N0 is a non-
+negative supermartingale with respect to the same filtration. That is,
+  ∀λ ∈Λ ∀n ∈N0  Hn(λ) ≥0 a.s.    and    Hn(λ) ≥En[Hn+1(λ)] a.s.
+        ∀n ∈N0   Hn ≥0 a.s.    and     Hn ≥En[ Hn+1] a.s.
+
+Proof. Let λ ∈Λ. By Lemmas 1 and 6, for all x ∈X and all m ∈{1, . . . , M},
+ Hn(λ) ≥cmαnC-MOKG(x, m; λ, c) ≥0  and Hn ≥cmαnC-MOKG(x, m; c) ≥0
+
+almost surely. Further, by a similar argument used to prove Lemmas 1 and 6,
+for all n ∈N0,
+              ∀x′′ ∈X      max En+1[λ · f(x′)] ≥En+1[λ · f(x′′)]
+                                      x′
+
+    ⇒  ∀x′′ ∈X  En max En+1[λ · f(x′)] ≥En[λ · f(x′′)]
+                           x′∈X
+
+    ⇒          En max En+1[λ · f(x′)] ≥max En[λ · f(x′)]
+                           x′∈X                  x′∈X
+    ⇒                      En[Hn+1(λ)] ≤Hn(λ).
+
+   Taking expectation over λ ∼p(λ) gives the result for Hn.                      ⊓⊔
+
+   Next, we establish a Lipschitz property of the C-MOKG and residual uncer-
+tainty.
+
+Lemma 8. The C-MOKG and residual uncertainty exhibit the following Lip-
+schitz style properties in λ ∈Λ, which hold almost surely. Let λ, λ′ ∈Λ and
+n ∈N0. Then
+ 1. for all x ∈X and m ∈{1, . . . , M},
+
+     αnC-MOKG(x, m; λ, c) −αnC-MOKG(x, m; λ′, c)
+                  ≤2 ∥λ −λ′∥2 En max ∥f(x′)∥2   ;
+                                 cm              x′∈X
+ 2.
+             |Hn(λ) −Hn(λ′)| ≤2∥λ −λ′∥2 En max ∥f(x′)∥2   .
+                                                x′∈X
+
+Proof. We will begin with the C-MOKG. Let λ, λ′ ∈Λ. Then for all x, x′ ∈X,
+m ∈{1, . . . , M} and n ∈N0,
+   µsn+(x′; x, m, λ) −µsn+(x′; x, m, λ′) = En [(λ −λ′) · f(x′) | yxm]
+                       ≤En h ∥λ −λ′∥2 ∥f(x′)∥2 yxm i
+
+                                                   h                  i                       ≤∥λ −λ′∥2 En  max ∥f(x′′)∥2 yxm
+                                                          x′′∈X
+
+=== PAGE 21 ===
+                          Knowledge Gradient for Decoupled Objectives     21
+
+
+where the second line follows from the Cauchy-Schwarz inequality. We can do
+similarly for µsn(x′; λ), giving
+
+          µsn(x′; λ′) −µsn(x′; λ) ≤∥λ −λ′∥2 En max ∥f(x′′)∥2   .
+                                                     x′′∈X
+
+Hence,
+
+    cm αnC-MOKG(x, m; λ, c) −αnC-MOKG(x, m; λ′, c)
+
+              = En max µsn+(x′; x, m, λ) −max µsn(x′; λ)
+                              x′∈X                   x′∈X
+
+                 −En max µsn+(x′; x, m, λ′) + max µsn(x′; λ′)
+                               x′∈X                    x′∈X
+
+               ≤En max µsn+(x′; x, m, λ) −µsn+(x′; x, m, λ′)
+                              x′∈X
+
+               + max µsn(x′; λ′) −µsn(x′; λ)
+                           x′∈X
+               ≤En ∥λ −λ′∥2 En h max ∥f(x′)∥2 yxm i
+                                           x′∈X
+
+                                        h             i               + ∥λ −λ′∥2 En max ∥f(x′)∥2
+                                         x′∈X
+
+              = 2∥λ −λ′∥2 En max ∥f(x′)∥2   .
+                                        x′∈X
+
+Since this holds with λ and λ′ interchanged, we have established the inequality
+for αnC-MOKG.
+   The proof for the residual uncertainty is similar. Again, let λ, λ′ ∈Λ. Then
+for all n ∈N0,
+
+   Hn(λ)−Hn(λ′)
+
+       = En max λ · f(x′) −max En[λ · f(x′)]
+                  x′∈X            x′∈X
+
+         −En max λ′ · f(x′) + max En[λ′ · f(x′)]
+                    x′∈X             x′∈X
+
+       ≤En x′∈X(λmax  −λ′) · f(x′) + x′∈Xmax En [(λ′ −λ) · f(x′)]
+
+       ≤En max ∥λ −λ′∥2 ∥f(x′)∥2 + max En ∥λ −λ′∥2 ∥f(x′)∥2
+                  x′∈X                      x′∈X
+
+        ≤2∥λ −λ′∥2En max ∥f(x′)∥2   .
+                            x′∈X
+
+Again, this holds with λ and λ′ interchanged, which establishes the inequality
+for Hn.                                                                                             ⊓⊔
+
+=== PAGE 22 ===
+22       J. M. Buckingham et al.
+
+
+  We are now in a position to state and prove the first two main results, which
+show convergence of αnC-MOKG(x, m; λ, c) to zero in a certain sense, both when
+using random scalarizations and expectation over scalarizations.
+
+Theorem 9. Suppose we select samples using C-MOKG with random scalar-
+ization weights λ1, λ2, . . . chosen independently according to distribution p(λ).
+Then,
+
+                                    !
+      ∀λ ∈Λ  P  lim inf    sup   αnC-MOKG(x, m; λ, c) = 0 = 1.
+              n→∞ x∈X, m∈[M]
+
+Remark 10. In fact, it is true that for all λ ∈Λ,
+
+                      sup   αnC-MOKG(x, m; λ, c) →0
+                   x∈X, m∈[M]
+
+as n →∞, almost surely. However, the proof of this will have to wait until
+Corollary 15.
+
+Proof. Let λ ∈Λ. The proof in the single objective case found in [8] rests on the
+fact that we use the same acquisition function at each step of the optimization.
+However, for the multi-objective case with random scalarizations (λn)∞n=1, we are
+effectively changing the acquisition function at each step. The key observation
+which lets us proceed is that, while we will not use the exact weights λ infinitely
+often, we will use weights which are arbitrarily close, infinitely often, and these
+will be similar enough. Formally, we observe that there exists a (random) sub-
+sequence (λ1+nj)∞j=0 with λ1+nj →λ as j →∞almost surely. Without loss of
+generality and for the purpose of slightly easing notation later, we will assume
+n0 = 0. We will first show that supx∈X, m∈[M] αnjC-MOKG(x, m; λ1+nj, c) →0
+almost surely, then use the convergence of the subsequence to assert the same
+when we replace λ1+nj with λ.
+   Inspired by the notation from [8], for each j ∈N0 let
+
+     ∆(1)j+1 = Hnj(λ1+nj) −Hn(j+1)(λ1+n(j+1)),    ∆ (1)j+1 = Enj[∆(1)j+1],
+     ∆(2)j+1 = Hn(j+1)(λ1+n(j+1)) −Hn(j+1)(λ1+nj),  ∆ (2)j+1 = Enj[∆(2)j+1].
+
+The first pair here give the difference between successive terms in the sequence
+(Hnj(λ1+nj))∞j=0 while the second is a correction to ‘undo’ changing λ1+nj.
+Then, since Hn(λ) is a supermartingale (Lemma 7), and applying Equations (22)
+and (20a), we have
+
+        (1)       (2)
+  ∆ j+1 + ∆ j+1 = Hnj(λ1+nj) −Enj[Hn(j+1)(λ1+nj)]
+              ≥Hnj(λ1+nj) −Enj[H1+nj(λ1+nj)]
+                         αnjC-MOKG(x1+nj, m1+nj; λ1+nj, c)          = cm1+nj
+                                        !
+                                     αnjC-MOKG(x, m; λ1+nj, c) −ηnj    .          > cm1+nj     sup
+                          x∈X, m∈[M]
+
+=== PAGE 23 ===
+                          Knowledge Gradient for Decoupled Objectives     23
+
+
+                                                            (1)               (2)
+Therefore, if we can show that almost surely ∆ j →0 and ∆ j →0 as j →∞,
+then we will have almost surely supx∈X, m∈[M] αnjC-MOKG(x, m; λ1+nj, c) →0.
+   For any j ∈N we have Pji=1 ∆(1)i = H0(λ1) −Hnj(λ1+nj). Therefore, since
+each Hnj(λ1+nj) is almost surely non-negative (Lemma 7),
+
+          "  j     (1) #    "  j     #
+  ∀j ∈N E X ∆ i  = E X ∆(1)i
+               i=1             i=1
+                 = E[H0(λ1) −Hnj(λ1+nj)] ≤E[H0(λ1)] < ∞.
+
+
+          (1)
+Thus ∆ j →0 as j →∞almost surely.
+   To show that ∆(2)j →0 almost surely, we will use Lemma 8. Indeed, this
+gives that, for all j,
+
+           ∆(2)j+1 = Hn(j+1)(λ1+n(j+1)) −Hn(j+1)(λ1+nj)
+
+          ≤2 ∥λ1+n(j+1) −λ1+nj∥2 En(j+1) max ∥f(x′)∥2   .
+                                                x′∈X
+
+But En(j+1)[maxx′∈X ∥f(x′)∥2] →E∞[maxx′∈X ∥f(x′)∥2] as j →∞almost
+surely, by Lévy’s zero-one law. Also, by construction, ∥λ1+n(j+1) −λ1+nj∥2 →0
+as j →∞almost surely. Therefore, ∆(2)j →0 almost surely.
+   Whence,
+
+                                          1
+ 0 ≤    sup    αnjC-MOKG(x, m; λ1+nj, c) <        (∆(1)j+1 + ∆(2)j+1) + ηnj →0
+     x∈X, m∈[M]                            cm1+nj
+
+as j →∞almost surely.
+   To show that we can replace the λ1+nj with their limit λ, observe that for
+all j ≥0,
+
+    sup   αnjC-MOKG(x, m; λ, c)
+ x∈X, m∈[M]
+       ≤    sup    αnjC-MOKG(x, m; λ1+nj, c)
+             x∈X, m∈[M]
+        +    sup     αnjC-MOKG(x, m; λ, c) −αnjC-MOKG(x, m; λ1+nj, c)
+               x∈X, m∈[M]
+       ≤    sup    αnjC-MOKG(x, m; λ1+nj, c)
+             x∈X, m∈[M]
+              |           →0{z                }
+
+        + 2 ∥λ −λ1+nj∥2   Enj max ∥f(x′)∥2
+                                     x′∈X
+                  |   →0{z     }
+                                  |        {z∥f(x′)∥2]<∞}                             →E∞[maxx′∈X
+      →0  as j →∞.
+
+=== PAGE 24 ===
+24       J. M. Buckingham et al.
+
+On the penultimate line, we have used that maxx′∈X ∥f(x′)∥2 is L1-integrable
+and thus the conditional expectations, Enj[maxx′∈X ∥f(x′)∥2], converge almost
+surely to E∞[maxx′∈X ∥f(x′)∥2] < ∞by Lévy’s zero-one law.
+   Therefore, the whole upper bound converges to zero and we conclude that
+
+             sup    αnjC-MOKG(x, m; λ, c) →0  as  j →∞   a.s..
+          x∈X, m∈[M]
+
+Hence, lim infn→∞supx∈X, m∈[M] αnC-MOKG(x, m; λ, c) = 0 almost surely, com-
+pleting the proof.                                                                               ⊓⊔
+
+  We also make a similar statement for expectation over scalarization, except
+for this one we can already replace the limit inferior with a true limit.
+
+Theorem 11. Suppose we select samples using C-MOKG with expectation over
+scalarizations. Then, for all preference vectors λ ∈Λ, αnC-MOKG(x, m; λ, c) →0
+as n →∞uniformly in x ∈X and m ∈{1, . . . , M}, almost surely. That is,
+
+                                      !
+   ∀λ ∈Λ  P     sup   αnC-MOKG(x, m; λ, c) →0  as  n →∞ = 1.
+                x∈X, m∈[M]
+
+Proof. The proof in the case of expectation over scalarizations is simpler than
+that of Theorem 9 since we have used the same acquisition function at each step
+of the optimization.
+  We will first prove that αnC-MOKG(x, m; c) →0 uniformly in x ∈X and
+m ∈{1, 2, . . . , M}, almost surely. For each n ∈N0, let us redefine ∆n+1 =
+Hn −Hn+1 and ∆n+1 = En[∆n+1]. As remarked earlier in Equation (23),
+αnC-MOKG(xn+1, mn+1; c) =   1  (Hn −En[Hn+1]). Therefore, using that xn+1                            cmn+1
+and mn+1 were chosen to maximize αnC-MOKG according to Equation (20b),
+
+    1            1
+      ∆n+1 =     Hn −En Hn+1
+  cmn+1        cmn+1
+    = αnC-MOKG(xn+1, mn+1; c) >    sup   αnC-MOKG(x, m; c) −ηn.  (24)
+                                  x∈X, m∈[M]
+
+Our problem is now reduced to showing that ∆n →0 as n →∞. For any n ∈N0
+we have Pnj=1 ∆j = H0 −Hn. Therefore,
+
+              n       n   
+     ∀n ∈N0  E X ∆j   E X ∆j    E[H0 −Hn] ≤E[H0] < ∞                =     =
+                    j=1           j=1
+
+where we used Lemma 7 for the penultimate inequality. Also observe that com-
+bining Equation (24) with Lemma 1 implies
+
+          ∀n ∈N0  ∆n+1 = cmn+1αnC-MOKG(xn+1, mn+1; c) ≥0
+
+=== PAGE 25 ===
+                          Knowledge Gradient for Decoupled Objectives     25
+
+so ∆n+1 →0 as n →∞. Hence,
+
+                                           1
+         0 ≤    sup   αnC-MOKG(x, m; c) <     ∆n+1 + ηn →0
+             x∈X, m∈[M]                   cmn+1
+
+as n →∞almost surely.
+  We will now use this to show that for all λ ∈Λ, αnC-MOKG(x, m; λ, c) →0
+uniformly in x ∈X and m ∈{1, . . . , M}, almost surely. Suppose for contradic-
+tion that this does not hold. Then there exists λ ∈Λ such that with non-zero
+probability
+                 lim sup   sup   αnC-MOKG(x, m; λ, c) > 0.
+            n→∞ x∈X, m∈[M]
+By Lemma 8, for all λ′ ∈Λ, and all x ∈X, m ∈{1, . . . , M} and n ∈N0,
+αnC-MOKG(x, m; λ′, c) ≥αnC-MOKG(x, m; λ, c)−2 ∥λ−λ′∥2 En max ∥f(x′)∥2   .
+                                    cm            x′∈X
+   Now, maxx′∈X ∥f(x′)∥2  is L1-integrable and so En [maxx′∈X ∥f(x′)∥2] →
+E∞[maxx′∈X ∥f(x′)∥2] as n →∞almost surely, by Lévy’s zero-one law. There-
+fore, there exists a random N ∈N0 such that, almost surely, for all n ≥N,
+En [maxx′∈X ∥f(x′)∥2] ≤32E∞[maxx′∈X ∥f(x′)∥2]. That is, we have an upper
+bound on En[maxx′∈X ∥f(x′)∥2] which is independent of n. Thus there exists a
+small L2-ball Bλ ⊂Λ centered on λ with a strictly positive, random radius such
+that for all λ′ ∈Bλ and n ≥N we have
+
+               2
+               ∥λ −λ′∥2 En max ∥f(x′)∥2 < min(Aλ, 1)
+             cm             x′∈X
+where Aλ =  12 lim supn→∞supx∈X, m∈[M] αnC-MOKG(x, m; λ, c) > 0. We have
+taken the minimum with 1 here to cover the case where Aλ = +∞. Thus, for all
+n ≥N and λ′ ∈Bλ, and all x ∈X and m ∈{1, . . . , M},
+        αnC-MOKG(x, m; λ′, c) ≥αnC-MOKG(x, m; λ, c) −min(Aλ, 1).
+
+Since C-MOKG is non-negative (Lemma 1), restricting to Bλ and integrating
+gives a lower bound on the expectation for all x ∈X, m ∈{1, . . . , M} and all
+n ≥N,
+      αnC-MOKG(x, m; c) ≥P(Bλ)(αnC-MOKG(x, m; λ, c) −min(Aλ, 1)).
+
+Then, taking the supremum and limit gives
+
+   lim sup   sup   αnC-MOKG(x, m; c)
+   n→∞ x∈X, m∈[M]
+                                         !
+       ≥P(Bλ)  lim sup   sup   αnC-MOKG(x, m; λ, c) −min(Aλ, 1)
+              n→∞ x∈X, m∈[M]
+      ≥1       lim sup   sup   αnC-MOKG(x, m; λ, c)           2P(Bλ) n→∞ x∈X, m∈[M]
+
+      > 0.
+
+=== PAGE 26 ===
+26       J. M. Buckingham et al.
+
+
+By choice of λ, and because the distribution over Λ is strictly positive, the final
+strict inequality holds with non-zero probability. Hence we have a contradiction
+and so we conclude that for all λ ∈Λ, supx∈X,m∈[M] αnC-MOKG(x, m; λ, c) →0
+as n →∞almost surely.                                                                      ⊓⊔
+
+
+A.3  Convergence to Optimal Recommendations
+
+We have shown that, for each of the two acquisition functions, the limit inferior of
+αnC-MOKG( · , · ; λ, c), is zero almost surely for each λ ∈Λ. In fact, for αnC-MOKG
+we have shown almost sure, uniform convergence to 0. However, our aim is a
+much stronger result.
+   Recall Equation (14) from the main text, which we restate here as Equa-
+tion (25). For each n ∈N0 and each preference vector λ ∈Λ, let
+
+                     x∗n,λ ∈arg max En[λ · f(x)]                     (25)
+                            x∈X
+
+be a random variable which maximizes the posterior mean of the scalarized ob-
+jective at stage n. Thus, assuming no model mismatch, λ·f(x∗1,λ), λ·f(x∗2,λ), . . .
+is the sequence of (noiseless) scalarized objective values we would obtain if we
+were to use the recommended point at each stage of the optimization. Presented
+for the single-objective case as Proposition 4.9 in [8], the next theorem tells us
+that, this sequence converges to the true maximum of the scalarized, hidden
+objective function, λ · f.
+
+Theorem 2 (Restated from main text). Define the x∗n,λ as in Equation (25).
+When using C-MOKG with either random scalarizations, or expectation over
+scalarizations, we have
+
+          ∀λ ∈Λ  λ · f(x∗n,λ) →max λ · f(x)  as  n →∞
+                               x∈X
+
+almost surely and in mean.
+
+   Before showing this, we will first prove an important result establishing al-
+most sure, uniform convergence of the posterior mean and covariance functions
+of the GP surrogate model, regardless of the acquisition function used. This will
+be invaluable in proving Theorem 2.
+   Let F∞= σ(∪∞n=0Fn) be the smallest σ-algebra containing all the Fn and
+let E∞[ · ] = E[ · | F∞] denote expectation conditional on all observations and
+choices. Also, for each n ∈N0 ∪{∞}, define the conditional mean and covariance
+functions of f,
+
+  µn : X →RM,  x 7→En[f(x)],
+ Kn : X × X →RM×M,   (x, x′) 7→En[f(x)f(x′)T ] −En[f(x)]En[f(x′)]T .
+
+Note that these are vector- and matrix-valued stochastic processes.
+
+=== PAGE 27 ===
+                          Knowledge Gradient for Decoupled Objectives     27
+
+Proposition 12. For any choice of query locations (xn, mn)∞n=1, the sequences
+of stochastic processes µn →µ∞and Kn →K∞converge uniformly as n →∞,
+both almost surely and in Lp for all 1 ≤p < ∞. Furthermore, the limits µ∞and
+K∞are continuous.
+
+Proof. Since X is compact, the space C(X, RM) of continuous functions X →RM
+forms a Banach space when equipped with the supremum norm ∥·∥∞. The multi-
+output Gaussian process f has continuous sample paths and so can be viewed
+as a random element of this space. It is also Lp-integrable for any 1 ≤p < ∞.
+Indeed, all moments of supx∈X, m∈[M] |fm(x)| are finite6 and so
+
+                              "               !p #1/p
+    ∥f∥Lp(C(X,RM)) = E [∥f∥p∞]1/p = E      sup    |fm(x)|     < ∞.
+                                      x∈X, m∈[M]
+
+Observe that the conditional means µn = En[f] and µ∞= E∞[f] are continuous
+since Banach spaces are closed under taking conditional expectation (see e.g.
+Proposition 1.10 from [30]). In fact, we have shown that they are a martingale of
+the form in Theorems 1.14 and 1.30 in [30], and so µn →µ∞almost surely and in
+Lp. This is a convergence in the function space C(X, RM) using the supremum
+norm, which is equivalent to saying that the convergence of the processes is
+uniform. That is, µn →µ∞uniformly, both almost surely and in Lp for any
+1 ≤p < ∞.
+  We may use the same argument on the sequence of second moments of f in
+the Banach space C(X × X, RM×M). Let M(2)n (x, x′) = En[f(x)f(x′)T ] denote
+the second moments of f. The process F(2) ∈C(X × X, RM×M) defined by
+F(2)(x, x′) = f(x)f(x′)T is Lp-integrable for all 1 ≤p < ∞since
+
+                                                              p  1/p
+  ∥F(2)∥Lp(C(X×X, RM×M)) = E    sup   |fm(x)fm′(x′)|
+                                  x,x′∈X
+                               m,m′∈[M]
+                                                 2p 1/p
+           = E     sup    |fm(x)|     = ∥f∥2L2p(C(X, RM)) < ∞.
+                       x∈X, m∈[M]
+
+Therefore, we may again apply martingale convergence Theorems 1.14 and 1.30
+from [30] to conclude that M(2)n →M(2)∞almost surely and in Lp, where we have
+written M(2)∞(x, x′) = E∞[f(x)f(x′)T ]. Since
+
+    ∀n ∈N ∪{∞} ∀x, x′ ∈X  Kn(x, x′) = M(2)n (x, x′) −µn(x)µn(x′)T ,
+
+we conclude that Kn →K∞uniformly, both almost surely and in Lp for all 1 ≤
+p < ∞. By the same argument as before, the M(2)n  and M(2)∞are continuous as
+conditional expectations of random elements in the Banach space of continuous
+functions. So the Kn and K∞are also continuous.                                    ⊓⊔
+
+ 6 see for example Equation 2.34 in [6] and view f as an R-valued GP on input space
+  X × [M]
+
+=== PAGE 28 ===
+28       J. M. Buckingham et al.
+
+
+   Our strategy to prove Theorem 2 will be to first show that the limiting
+estimate, µ∞, approximates the objective f up to a constant almost surely.
+That is, we will show that f −µ∞has almost surely constant sample paths. The
+intuition then is that knowledge of µ∞is sufficient to determine the location of
+the maximum of f. To show that f −µ∞has almost surely constant sample
+paths, we will first show that the limiting covariance function, K∞, has almost
+surely constant sample paths.
+
+Lemma 13. The limiting covariance function K∞: X × X →RM×M has al-
+most surely constant sample paths. That is,
+
+          P ∀x, u, x′, u′ ∈X  K∞(u, x) = K∞(u′, x′) = 1.
+
+Proof. This proof makes use of the fact that the scalarizations are linear and
+thus commute with the expectation operator.
+   Let x ∈X, m ∈{1, . . . , M} and λ ∈Λ. For each n ∈N0 and u ∈X let
+
+             Wn,u = En[λ · f(u) | yxm] −En[λ · f(x∗n,λ) | yxm]
+            = λ · En[f(u) | yxm] −λ · En[f(x∗n,λ) | yxm].
+
+Observe that αnC-MOKG(x, m; λ, c) = cm1 En[supx′∈X Wn,x′].
+   Let n ∈N0 and u ∈X. Since supx′∈X Wn,x′ ≥0, we have
+
+                     sup Wn,x′ = sup max(Wn,x′, 0)
+                      x′∈X         x′∈X
+
+     ⇒     0 ≤En[max(Wn,u, 0)] ≤En  sup max(Wn,x′, 0)
+                                            x′∈X
+                       = cmαnC-MOKG(x, m; λ, c).
+
+Applying Theorem 9 or Theorem 11 depending on the acquisition strategy, we
+have almost surely lim infn→∞supx∈X, m∈[M] αnC-MOKG(x, m; λ, c) = 0. There-
+fore, lim infn→∞En[max(Wn,u, 0)] = 0 almost surely. This implies that, almost
+surely,
+                    ∀δ > 0   limn→∞Pn(Wn,uinf      > δ) = 0,                  (26)
+
+a statement closely resembling the definition of convergence in probability. Here,
+the (random) distribution Pn is defined as the conditional expectation of the
+indicator variables. That is, for every event A ∈F, Pn(A) = En[IA]. Writing
+k∞,:,m for the mth column of K∞, we will use Equation (26) to show that
+
+               λ · k∞,:,m(u, x) = λ · k∞,:,m(x, x)                  (27)
+
+almost surely – something made significantly easier by noting that Wn,u is a
+Gaussian variable.
+   Write kn,m,m for the (m, m)th element of Kn.  If kn,m,m(x, x) = 0 then
+kn′,m,m(x, x) = 0 for all n′ ≥n and, by Cauchy-Schwarz, kn′,m′,m(u, x) = 0 for
+all m′ ∈{1, . . . , M} and all n′ ≥n as well. Hence, kn,:,m(u, x)−kn,:,m(x, x) = 0
+
+=== PAGE 29 ===
+                          Knowledge Gradient for Decoupled Objectives     29
+
+
+for all sufficiently large n and so applying Proposition 12 we have established
+Equation (27).
+   So we focus on the event where kn,m,m(x, x) > 0 for all n. Using the formula
+for the conditional mean of a Gaussian process in Equation (4a), we can express
+Wn,u as
+
+
+  Wn,u = λ ·  µn(u) −µn(x∗n,λ)
+
+                              kn,:,m(u, x) −kn,:,m(x∗n,λ, x)         !
+               +                            (yxm −µn,m(x))
+                                 kn,m,m(x, x) + σ2m
+
+where yxm ∼N(µn,m(x), kn,m,m(x, x) + σ2m) is the (random) value observed
+when we sample the mth objective at x. Hence, conditional on Fn, the variable
+Wn,u itself follows a normal distribution with mean and covariance given by
+
+              En[Wn,u] = λ · (µn(u) −µn(x∗n,λ)),
+                       (λ · [kn,:,m(u, x) −kn,:,m(x∗n,λ, x)])2
+            Varn[Wn,u] =                                                           .
+                                  kn,m,m(x, x) + σ2m
+
+Whence, for any δ > 0,
+
+  Pn(Wn,u > δ)
+        pkn,m,m(x, x) + σ2m                    !
+ = 1 −Φ                     −λ · (µn(u) −µn(x∗n,λ))]          |λ · (kn,:,m(u, x) −kn,:,m(x∗n,λ, x))|[δ
+
+
+where Φ is the cumulative density function of a standard normal variable.
+  We have from Proposition 12 that µn →µ∞uniformly as n →∞, almost
+surely. Further, µ∞is continuous and X  is compact. Therefore, there exists a
+negative, random variable a (not depending on n) such that, for sufficiently large
+n, En[Wn,u] = λ · (µn(u) −µn(x∗n,λ)) > a almost surely. For example. take any
+a < min λ · µ∞−max λ · µ∞. Thus,
+
+                p kn,m,m(x, x) + σ2m        !    Pn(Wn,u > δ) ≥1 −Φ                            −a)   .                           |λ · (kn,:,m(u, x) −kn,:,m(x∗n,λ, x))|(δ
+
+By Equation (26), there exists a (random) subsequence (nj)∞j=0 such that the
+probabilities Pnj(Wnj,u > δ) →0 as j →∞. Therefore, on this subsequence,    √
+          knj ,m,m(x,x)+σ2m
+               →∞as j →∞. Since (kn,m,m(x, x))∞n=1 is a|λ·(knj ,:,m(u,x)−knj ,:,m(x∗nj ,λ,x))|
+decreasing sequence, we must then have λ·(knj,:,m(u, x)−knj,:,m(x∗nj,λ, x)) →0
+
+=== PAGE 30 ===
+30       J. M. Buckingham et al.
+
+
+almost surely. This holds for all u, including the case u = x, and so for all u ∈X,
+
+ λ · (knj,:,m(u, x) −knj,:,m(x, x)) =
+
+              λ · (knj,:,m(u, x) −knj,:,m(x∗nj,λ, x))
+
+                 −λ · (knj,:,m(x, x) −knj,:,m(x∗nj,λ, x)) →0
+
+as j →∞almost surely. By Proposition 12, the sequence λ · (kn,:,m(u, x) −
+kn,:,m(x, x)) →λ·(k∞,:,m(u, x)−k∞,:,m(x, x)) as n →∞. We have shown that
+this limit is zero, since the limit of a subsequence is zero. This is Equation (27).
+   Hence, for all u ∈X, λ · k∞,:,m(u, x) = λ · k∞,:,m(x, x). This also holds for
+all λ ∈Λ and m ∈{1, . . . , M}, so K∞(u, x) = K∞(x, x). Furthermore, it holds
+for all x ∈X and so, using the symmetry of K∞in its arguments, we have,
+            ∀x, u, x′, u′ ∈X  P K∞(u, x) = K∞(u′, x′) = 1.
+
+   To extend this to a statement about all choices of x, u ∈X simultaneously,
+observe that X is a compact metric space and thus is separable. That is, it has
+a countable, dense subset X ′ ⊂X. By countable subadditivity of P, we have
+          P ∀x, u, x′, u′ ∈X ′  K∞(u, x) = K∞(u′, x′) = 1.
+
+Then, by continuity of the sample paths of K∞, this extends to all of X,
+          P ∀x, u, x′, u′ ∈X  K∞(u, x) = K∞(u′, x′) = 1.
+
+That is, the sample paths of K∞are almost surely constant.                      ⊓⊔
+
+Lemma 14. If K∞has almost surely constant sample paths then f −µ∞has
+almost surely constant sample paths.
+
+Proof. Let u, x ∈X. Then
+
+  Var∞[(f(u) −µ∞(u)) −(f(x) −µ∞(x))]
+= Var∞[f(u)−f(x)] = K∞(u, u) −K∞(x, u) + K∞(x, x) −K∞(u, x) = 0.
+                        |         0 {za.s.        }  |         0 {za.s.        }
+Noting that E∞[(f(u) −µ∞(u)) −(f(x) −µ∞(x))] = 0 almost surely, we can
+extend this result to the unconditional variance using the law of total variance
+
+   Var[(f(u) −µ∞(u)) −(f(x) −µ∞(x))]
+                                               
+              = E Var∞[(f(u) −µ∞(u)) −(f(x) −µ∞(x))]
+                             |               =0{za.s.                 }
+                                               
+               + Var E∞[(f(u) −µ∞(u)) −(f(x) −µ∞(x))]
+                                 |              =0{za.s.                }
+              = 0.
+
+=== PAGE 31 ===
+                          Knowledge Gradient for Decoupled Objectives     31
+
+Therefore, (f(u)−µ∞(u))−(f(x)−µ∞(x)) is a random vector with zero mean
+and a zero covariance matrix, and so f(u) −µ∞(u) = f(x) −µ∞(x) almost
+surely.
+   For each pair x, u ∈X, this holds with probability 1. To conclude that
+it holds with probability 1 for all x, u ∈X simultaneously, we use the same
+argument as at the end of Lemma 13. For this, we need only observe that X is
+separable and that the sample paths of f and µ∞are continuous.               ⊓⊔
+
+   Having shown that µ∞approximates f up to a constant, we may now
+strengthen Theorem 9. This is not necessary for the proof of Theorem 2, but
+does improve our understanding of the behavior of the MOKG.
+
+Corollary 15. Suppose we select samples using C-MOKG with random scalar-
+ization weights λ1, λ2, . . . chosen independently according to distribution p(λ).
+Then,
+
+                                      !
+   ∀λ ∈Λ  P     sup   αnC-MOKG(x, m; λ, c) →0  as  n →∞ = 1.
+                x∈X, m∈[M]
+
+Proof. Let λ ∈Λ. By Lévy’s zero-one law,
+
+               En h max λ · f(x)i →E∞ h max λ · f(x)i
+                   x∈X               x∈X
+
+as n →∞almost surely. Further, we showed in Proposition 12 that µn →µ∞
+uniformly as n →∞almost surely. Therefore, the residual uncertainty also
+converges,
+
+  Hn(λ) = En max λ · f(x) −max λ · µn(x)
+             x∈X          x∈X
+
+             →E∞ max λ · f(x) −max λ · µ∞(x) = H∞(λ)
+                             x∈X          x∈X
+
+as n →∞almost surely. However, from Lemma 14, the sample paths of f −µ∞
+are almost surely constant and so maxx∈X λ · f(x) = λ · f(x∗∞,λ) almost surely.
+Hence,
+
+     Hn(λ) →H∞(λ) = E∞[λ · f(x∗∞,λ)] −λ · µ∞(x∗∞,λ) = 0   (a.s.).
+
+Finally, we note that by Lemma 6,
+
+             0 ≤    sup   αnC-MOKG(x, m; λ, c) ≤Hn(λ) →0
+                 x∈X, m∈[M]
+
+and so supx∈X, m∈[M] αnC-MOKG(x, m; λ, c) →0 as n →∞almost surely.       ⊓⊔
+
+   Following Lemma 14, we can now also prove Theorem 2.
+
+=== PAGE 32 ===
+32       J. M. Buckingham et al.
+
+
+Proof (Proof of Theorem 2). Let λ ∈Λ. Recall that in Equation (25), for each
+n, we have defined x∗n,λ ∈arg max En[λ · f] to be a random variable which
+maximizes the posterior mean of the scalarized objective at stage n. Similarly,
+let x∗λ ∈arg max λ · f be a random variable maximizing the scalarized objective
+λ · f. Note that these choices are not necessarily unique.
+  We wish to first show that λ·f(x∗n,λ) →λ·f(x∗λ) almost surely. By definition
+of x∗λ, the quantity λ·f(x∗λ)−λ·f(x∗n,λ) is non-negative for each n. Therefore,
+it suffices to prove that, almost surely, lim supn→∞λ · f(x∗λ) −λ · f(x∗n,λ) ≤0.
+   Observe that we may split the limit superior to give
+
+ limn→∞λsup    · f(x∗λ) −λ · f(x∗n,λ)
+   ≤  lim sup λ · f(x∗λ) −λ · µ∞(x∗λ) − λ · f(x∗n,λ) −λ · µ∞(x∗n,λ)
+       n→∞
+     + lim sup λ · µ∞(x∗λ) −λ · µn(x∗λ) − λ · µ∞(x∗n,λ) −λ · µn(x∗n,λ)
+       n→∞
+     + lim sup λ · µn(x∗λ) −λ · µn(x∗n,λ).
+       n→∞
+
+By Lemmas 13 and 14, the sample paths of λ · f −λ · µ∞are almost surely
+constant and so the first line above is almost surely zero. The middle line is also
+almost surely zero since µn →µ∞uniformly almost surely by Proposition 12.
+Finally, the bottom line is at most zero by definition of the x∗n,λ. Therefore
+                     limn→∞λsup    · f(x∗λ) −λ · f(x∗n,λ) ≤0
+
+as desired and we conclude that λ · f(x∗n,λ) →λ · f(x∗λ) almost surely.
+   Convergence in mean follows from the Dominated Convergence Theorem with
+dominating variable supx |λ · f(x)|.                                                       ⊓⊔
+
+=== PAGE 33 ===
+                          Knowledge Gradient for Decoupled Objectives     33
+
+B  Further Experimental Details
+
+
+This section contains further technical details of the experiments described in
+the main text.
+
+
+B.1  Test Problems
+
+Two families of test problem are presented, f ∗: [0, 1]2 →R2. They are generated
+by sampling a GP for each objective for an example). In the first family, the
+objectives differ in their length scale, while in the second family they differ in
+the presence of additive, Gaussian observation noise. Table 1 shows the hyper-
+parameters used for both GPs. Figure 5 and Figure 6 below show examples of a
+test problem from the first and second families respectively.
+  When we sample the GP, we do not know the future locations at which the
+BO algorithm will try to sample it. To get around this, we sample each GP
+at 100 points, distributed over [0, 1]2 using a scrambled, 2-dimensional Sobol’
+sequence. We then use the posterior mean of the GP after conditioning on these
+points, as the test function.
+
+
+
+Table 1: Hyper-parameters for the Gaussian processes used to generate the two
+families of test problem.
+
+
+                                Family 1               Family 2
+
+                        Objective 1 Objective 2 Objective 1 Objective 2
+
+Kernel                 Matérn-5/2 Matérn-5/2 Matérn-5/2 Matérn-5/2
+Isotropic length scale        0.2          1.8          0.4          0.4
+Output scale                1          50          1          1
+Constant mean               0          0          0          0
+Noise standard deviation     0          0          1          0
+
+
+
+
+
+B.2  Surrogate Model
+
+To model the objectives during the Bayesian optimization, we use independent
+GPs for the objectives. We use a Matérn-5/2 kernel and at each step we fit
+the hyper-parameters to the data observed so far using maximum a posteriori
+(MAP) estimates. Before fitting the GP, the observations are standardized to
+have zero mean and unit variance. This is a common trick used for real-world
+problems where the prior distributions must be specified based on the data. The
+reverse transformation is applied when making predictions with the GP.
+
+=== PAGE 34 ===
+34       J. M. Buckingham et al.
+
+              First objective, f1                   1.5         Second objective, f2                9.10               Pareto front          Reference point
+                                                      1.0                                                     8.65 f29
+                                                      0.5                                                     8.20
+                                                      0.0                                                     7.75     8                                                       0.5                                                    7.30        objective,
+                                                       1.0                                                    6.85     7
+                                                       1.5                                                    6.40
+                                                       2.0                                                                                                           5.95     Second 6
+                                                       2.5
+                                                                                                           5.50            0.5      0.0       0.5       1.0       1.5                                                       3.0
+                                                                                                           5.05                        First objective, f1
+
+                       (a) Contours                            (b) Pareto front
+
+Fig. 5: An example from the first set of test problems generated as samples of a
+GP. Panel (a) shows how the first objective is made harder to learn by giving the
+GP a shorter length scale. Panel (b) shows the Pareto front of the test problem.
+
+
+             First objective, f1                   2.0         Second objective, f2                1.54                 Pareto front         Reference point
+                                                     1.6                                                                                                          1.32  f21.6
+                                                     1.2
+                                                                                                          1.10       1.4                                                     0.8
+                                                                                                          0.88
+                                                     0.4                                                                                                                                                                                                                                                                                                                                             objective, 1.2                                                     0.0                                                    0.66
+                                                       0.4                                                   0.44       1.0                                                       0.8                                                   0.22       Second
+                                                       1.2                                                   0.00                    0.5        1.0        1.5        2.0
+                                                       1.6                                                    0.22                         First objective, f1
+
+                       (a) Contours                            (b) Pareto front
+
+Fig. 6: An example from the second set of test problems generated as samples of
+a GP. Panel (a) shows that both objectives have the same length scale. Instead,
+the first objective is made harder-to-learn by adding observation noise when
+sampling. Panel (b) shows the Pareto front of the test problem.
+
+
+Prior mean The prior mean of the GP  is modeled as a constant function.
+Bayesian optimization seeks to sample points with large objective values and
+so fitting the prior mean to this biased sample would introduce a bias to the in-
+ferred value. Therefore, the mean was fitted as part of the MAP estimate on the
+initial six data points, but then held fixed at this value for all future iterations
+while the other hyper-parameters were fitted.
+
+Observation noise The observation model in Equation (2) contains additive
+Gaussian observation noise. The variance for this observation noise is only fitted
+for the first objective in the second family of test problems, since this is the
+only objective where noise is added. In the first family of test problems and for
+the second objective of the second family, the variance of the noise was fixed at
+a negligible value of 10−4. It was not set to zero since this leads to numerical
+instability. Usually experimenters know whether their problem is stochastic or
+deterministic, so we view this as the most natural way to model the objectives.
+
+Prior distributions For the length scales, output scales and observation noise
+variance (where it is fitted), a Gamma prior distribution is used. The Gamma
+
+=== PAGE 35 ===
+                          Knowledge Gradient for Decoupled Objectives     35
+
+
+distribution is parameterized by a shape parameter α and a rate parameter β.
+It is supported on (0, ∞) and has probability density function given by
+
+                             βα
+                            p(z) = Γ(α)zα−1e−βz                        (28)
+
+where Γ is the gamma function.
+   The GP prior mean is modeled as a constant function. A uniform distribution
+across the whole real line is used as an improper prior for this constant. This is
+implemented by simply not adding any contribution from the prior distribution
+on the GP prior mean to the marginal log-likelihood.
+   As explained in the main text, information on which objective has the shorter
+length scale is included in the prior distributions used for the first family of test
+problems. Conversely, the priors on the length scales of the objectives in the
+second problem are identical. Figures 7 and 8 show the prior distributions on
+the length scales used to model the two families of test problems.
+   Prior distributions for all the hyper-parameters are summarized in Tables 2
+and 3.
+
+                                       density 2.52.0                                                                   True length-scale
+                       1.5
+                       1.0                                                              Probability 0.5
+                       0.0
+                       0       2       4       6       8 0       2       4       6       8
+                                        First objective length scale           Second objective length scale
+
+Fig. 7: Prior distributions on the length scales for the surrogate model used for
+the first family of test problems. These encode prior information that the first
+objective has a shorter length scale.
+
+
+                                       density 2.52.0                                                                   True length-scale
+                       1.5
+                       1.0                                                              Probability 0.5
+                       0.0
+                           0.0      0.2      0.4      0.6      0.8    0.0      0.2      0.4      0.6      0.8
+                                        First objective length scale           Second objective length scale
+
+Fig. 8: Prior distributions on the length scales for the surrogate model used for
+the second family of test problems. The same prior is used for both objectives.
+
+=== PAGE 36 ===
+36       J. M. Buckingham et al.
+
+
+Table 2: Prior distributions used for the hyper-parameters of the surrogate model
+for the standardized data in the first family of test problems.
+
+
+                             Objective 1         Objective 2
+
+   Kernel                   Matérn-5/2          Matérn-5/2
+   Isotropic length scale Gamma(α = 3, β = 10) Gamma(α = 3, β = 1.1)
+   Output scale        Gamma(α = 2, β = 0.15) Gamma(α = 2, β = 0.15)
+   Constant mean          No prior         No prior
+   Noise variance            Fixed at 10−4        Fixed at 10−4
+
+
+
+Table 3: Prior distributions used for the hyper-parameters of the surrogate model
+for the standardized data in the second family of test problems.
+
+
+                             Objective 1          Objective 2
+
+  Kernel                    Matérn-5/2          Matérn-5/2
+  Isotropic length scale  Gamma(α = 3, β = 10)  Gamma(α = 3, β = 10)
+  Output scale         Gamma(α = 2, β = 0.15) Gamma(α = 2, β = 0.15)
+  Constant mean           No prior          No prior
+  Noise variance       Gamma(α = 1.1, β = 0.05)    Fixed at 10−4
+
+
+
+B.3  Random Numbers
+
+When comparing C-MOKG to the benchmark algorithm, we tried to keep as
+much as possible the same throughout the experiment. Consequently,
+
+ – the algorithms were tested on the same 100 test problems in each family;
+ – each test problem was assigned a different set of six initial points, which were
+   used for both algorithms;
+ – the same sequence of points were used in the Monte-Carlo approximations
+    to approximate the expectation over λ in both algorithms.

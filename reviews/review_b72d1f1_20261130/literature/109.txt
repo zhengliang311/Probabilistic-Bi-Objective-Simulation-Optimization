@@ -1,0 +1,1109 @@
+
+=== PAGE 1 ===
+This article was downloaded by: [110.53.160.101] On: 13 September 2021, At: 19:45
+Publisher: Institute for Operations Research and the Management Sciences (INFORMS)
+INFORMS is located in Maryland, USA
+
+                INFORMS Journal on Computing
+
+
+                                 Publication details, including instructions for authors and subscription information:
+                                http://pubsonline.informs.org
+
+                    Learning for Constrained Optimization: Identifying
+                   Optimal Active Constraint Sets
+
+                                Sidhant Misra , Line Roald , Yeesian Ng
+
+
+
+
+
+To cite this article:
+Sidhant Misra , Line Roald , Yeesian Ng (2021) Learning for Constrained Optimization: Identifying Optimal Active Constraint
+Sets. INFORMS Journal on Computing
+
+   Published online in Articles in Advance 01 Sep 2021
+
+. https://doi.org/10.1287/ijoc.2020.1037
+
+
+Full terms and conditions of use: https://pubsonline.informs.org/Publications/Librarians-Portal/PubsOnLine-Terms-and-
+Conditions
+
+  This article may be used only for the purposes of research, teaching, and/or private study. Commercial use
+or systematic downloading (by robots or other automatic processes) is prohibited without explicit Publisher
+approval, unless otherwise noted. For more information, contact permissions@informs.org.
+
+  The Publisher does not warrant or guarantee the article’s accuracy, completeness, merchantability, fitness
+for a particular purpose, or non-infringement. Descriptions of, or references to, products or publications, or
+inclusion of an advertisement in this article, neither constitutes nor implies a guarantee, endorsement, or
+support of claims made of that product, publication, or service.
+
+  Copyright © 2021, INFORMS
+
+
+Please scroll down for article—it is on subsequent pages
+
+
+
+
+
+With 12,500 members from nearly 90 countries, INFORMS is the largest international association of operations research (O.R.)
+and analytics professionals and students. INFORMS provides unique networking and learning opportunities for individual
+professionals, and organizations of all types and sizes, to better understand and use O.R. and analytics tools and methods to
+transform strategic visions and achieve better outcomes.
+For more information on INFORMS, its publications, membership, or meetings visit http://www.informs.org
+
+=== PAGE 2 ===
+                                        INFORMS JOURNAL ON COMPUTING
+                                                                                                                             Articles in Advance, pp. 1–18
+http://pubsonline.informs.org/journal/ijoc                                                  ISSN 1091-9856 (print), ISSN 1526-5528 (online)
+
+
+Learning for Constrained Optimization: Identifying Optimal
+Active Constraint Sets
+
+Sidhant Misra,a Line Roald,b Yeesian Ngc
+aApplied Mathematics and Plasma Physics, Los Alamos National Laboratory, Los Alamos, New Mexico 87545; bDepartment of Electrical and
+Computer Engineering, University of Wisconsin, Madison, Wisconsin 53706; cGoogle, Mountain View, California 94043
+Contact: sidhant@lanl.gov,    https://orcid.org/0000-0002-9064-0348 (SM); roald@wisc.edu,    https://orcid.org/0000-0003-4378-7272 (LR);
+ysian@google.com,    https://orcid.org/0000-0002-0361-3887 (YN)
+
+Received: November 28, 2018              Abstract. In many engineered systems, optimization is used for decision making at time
+Revised: April 29, 2019; January 17, 2020;      scales ranging from real-time operation to long-term planning. This process often involves
+August 6, 2020; August 19, 2020             solving similar optimization problems over and over again with slightly modiﬁed input pa-
+Accepted: August 30, 2020                 rameters, often under tight latency requirements. We consider the problem of using the in-
+Published Online in Articles in Advance:     formation available through this repeated solution process to learn important characteristics
+September 1, 2021
+                                     of the optimal solution as a function of the input parameters. Our proposed method is based
+https://doi.org/10.1287/ijoc.2020.1037       on learning relevant sets of active constraints, from which the optimal solution can be ob-
+                                    tained efﬁciently. Using active sets as features preserves information about the physics of
+Copyright: © 2021 INFORMS               the system, enables interpretable results, accounts for relevant safety constraints, and is easy
+                                      to represent and encode. However, the total number of active sets is also very large, as it
+                              grows exponentially with system size. The key contribution of this paper is a streaming al-
+                                gorithm that learns the relevant active sets from training samples consisting of the input pa-
+                                  rameters and the corresponding optimal solution, without any restrictions on the problem
+                                      type, problem structure or probability distribution of the input parameters. The algorithm
+                              comes with theoretical performance guarantees and is shown to converge fast for problem
+                                     instances with a small number of relevant active sets. It can thus be used to establish simul-
+                                   taneously learn the relevant active sets and the practicability of the learning method.
+                              Through case studies in optimal power ﬂow, supply chain planning, and shortest path rout-
+                                        ing, we demonstrate that often only a few active sets are relevant in practice, suggesting that
+                                      active sets provide an appropriate level of abstraction for a learning algorithm to target.
+
+                                                    History: Erwin Pesch, Area Editor for Heuristic Search.
+                                             Funding: This work was supported by the Laboratory Directed Research and Development program at
+                                           the Los Alamos National Laboratory and the Advanced Grid Modeling program under the DOE Of-
+                                      ﬁce of Electricity.
+                                             Supplemental Material: The online appendix is available at https://doi.org/10.1287/ijoc.2020.1037.
+
+Keywords:   learning • active sets
+
+
+1. Introduction                                      the choice of a route to take is made through reoptim-
+The use of optimization methods to improve economic    ization for different origin-destination queries in real
+efﬁciency and enhance system performance is growing    time. The optimization problems exhibit two key
+rapidly in engineering applications. Examples include    features:
+the operation and planning of infrastructure like electric       1. There exists a mathematical model of the physical
+power grids, gas transmission systems, water and heat-    system, including objective function and technical con-
+ing networks, and transportation networks. Many of     straints. For optimization purposes, this model is as-
+these systems operate in highly variable conditions be-   sumed to be fully known except for those input param-
+cause of developments such as renewable energy inte-    eters whose values are obtained in real-time, giving
+gration in power systems and uncertain demand-side     rise to parametric programming problems.
+behavior. In optimal power ﬂow, new optimized set-       2. Constraint satisfaction corresponds to enforcing
+points are obtained by resolving the optimization prob-    operational safety limits and adhering to physical laws
+lems as system conditions (and corresponding system   and is of paramount importance.
+parameters) change. In supply chain planning, deci-     As the optimization problems are solved over and
+sions on the amount  of products  to manufacture    over again in response to changing conditions, we
+and transport are made by reoptimizing in response    build a rich history of input parameters and their cor-
+to dynamic demand changes. In shortest path routing,    responding optimal solutions. However, solving these
+
+
+                                                             1
+
+=== PAGE 3 ===
+                                                                               Misra, Roald, and Ng: Learning for Constrained Optimization
+2                                                          INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS
+
+
+parametric programs in real time for realistically sized   However, the neural networks mostly provide only
+systems can be prohibitively difﬁcult because of the   an approximate model of the physical constraints,
+combination of complex physical laws and tight laten-   which may result in solutions that violate important
+cy requirements. This limits the frequency with which    system constraints. This has prompted a literature on
+the system setpoints can be updated.                      safety problems (Garcia and Fern´andez 2015). Ap-
+  The goal of this paper is to develop a framework    proaches to mitigate those safety concerns include
+that uses machine learning methods to enable these    modifying the exploration procedure by restricting it
+parametric programs to be solved more efﬁciently. In    to a set of safe policies (Moldovan and Abbeel 2012),
+the literature, one approach of learning for optimiza-    reprojecting the decisions made by the neural network
+tion is to train machine learning (ML) models for”    into a known set of safe decisions (Achiam et al. 2017),
+parameter tuning” and” heuristic selection” in solu-   assuming the existence of a mapping that satisﬁes the
+tion algorithms, particularly related to integer pro-    constraints of the problem (Khalil et al. 2017), or in-
+gramming. The solution algorithms depend on a ﬁxed    clude an outer safety loop that overrides potentially
+number of parameters and heuristic rules, and the    unsafe decisions by the neural net (Fisac et al. 2017).
+goal is to learn which of them to use: these can range    Nonetheless, it remains difﬁcult to enforce guarantees
+from strong branching (Alvarez et al. 2017), decompo-   on  behavioral  constraints  in  the  resulting  policy
+sition (Kruber et al. 2017), linearization (Bonami et al.   (Moldovan and Abbeel 2012, Lu et al. 2017, Achiam
+2018), to primal heuristics (Khalil et al. 2017).               et al. 2017) and verify that the resulting neural net-
+  In contrast to these papers, which use learning to   work policy provides a safe policy (Huang et al. 2017).
+improve the solution algorithms, our paper attempts   Approaches that restrict or limit the neural net also
+to learn the solution mapping directly from the vary-   may produce suboptimal solutions.
+ing parameters based on historical realizations of the    A main drawback of these existing learning methods
+parameter values. An intuitive approach to apply ma-   when applied in the context of engineered systems is
+chine learning would be to use data from existing sol-    hence their inability to enforce the constraints in the
+utions and directly learn the optimal solution from    optimization accurately. One important reason for this
+the input data, as illustrated in Figure 1(a). Previous   drawback is that the methods are unable to leverage
+literature on representing the mapping from parame-    pre-existing knowledge about the mathematical form
+ters to optimal solutions in parametric programs often    of the optimization problem. For best results, the learn-
+used reinforcement learning (RL), where the underly-    ing methods used should exploit any known structure
+ing physical constraints of the problem are assumed    of the optimization problem in consideration.
+to be unknown. We refer the reader to Lillicrap et al.      In this paper, we take a different approach to learn-
+(2015), Mnih et al. (2015), and Van Hasselt et al. (2016)    ing the optimal solution. Instead of directly learning
+for examples of this approach using neural networks.    the mapping from the input data to the optimal
+
+
+
+Figure 1. Illustration of Our Approach
+
+
+
+
+
+Notes. (a) General approach for predicting optimal solutions from input parameters. (b) Our approach using active sets as an intermediate step.
+
+=== PAGE 4 ===
+Misra, Roald, and Ng: Learning for Constrained Optimization
+INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS                                                 3
+
+
+solution, we introduce the active set as an intermediate    training samples consisting of the input parameters and
+step in our learning procedure. To the best of our    the corresponding optimal solution, without any as-
+knowledge, this has never been explored before in the    sumptions on the problem structure. The algorithm is
+literature. The optimal active set in an optimization    designed to terminate when a sufﬁcient number of opti-
+problem corresponds to the set of constraints that are   mal active sets have been discovered. The algorithm
+satisﬁed with equality in the corresponding optimal    also allows for the user to set termination criteria that
+solution. Learning the optimal active set arguably con-    provides theoretical performance guarantees. In the
+stitute the right level of abstraction for applying ma-    worst case, the algorithm may require an exponential
+chine learning algorithm to optimization problems for   number of samples. However, we prove that it will ter-
+several reasons:                                      minate fast for so-called low-complexity systems where
+   (i) From an optimization perspective, the optimal ac-    the number of optimal active sets is small. The algo-
+tive set in an optimization problem constitutes the min-    rithm thus simultaneously identiﬁes the optimal active
+imal information required to recover the optimal solu-    sets and establishes the practicability of the active-set-
+tion. All optimization algorithms such as interior point    based learning method, which hinges on only a modest
+methods, active set methods, and the simplex algo-   number of optimal active sets. As soon as the relevant
+rithm can see signiﬁcant speed-up from the knowledge    active sets are identiﬁed, we can use them to predict the
+of the active set at optimality. In some cases, such as in    optimal solution, as outlined in Figure 1(b).
+linear programming (LP), the knowledge of the opti-    A related, but distinct, ﬁeld of study is explicit mod-
+mal active set can simplify the problem to the extent     el predictive control (MPC), which was developed to
+that it can be solved analytically, or in a single iteration.   improve solution times of MPC problems in an online
+   (ii) From a machine learning perspective, using the    setting with time-varying parameters. For parametric
+active sets as features allows us to reduce the dimension   programs with a convex quadratic objective and linear
+of the learning task. Instead of learning a complex mul-    constraints, the parameter space can be partitioned
+tidimensional, continuous-valued mapping from the    into a number of regions (corresponding to different
+input parameters to the optimal solution, the problem    optimal active sets), where the optimal solution in
+is converted to the simpler task of learning the mapping    each region is an afﬁne function of the input parame-
+between the input parameters and a ﬁnite number of     ters. Explicit MPC approaches generally involve an
+active sets, allowing us to exploit the known mathemat-    ofﬂine procedure to identify the full set of regions and
+ical model of the system. Thus, in contrast to the stan-    corresponding optimal solutions (Borrelli et al. 2001;
+dard approach in reinforcement learning, we spend no   Bemporad et al. 2002a, b). They can then be stored in
+effort on learning the mathematical model itself.           sophisticated data structures to reduce memory stor-
+   (iii) From an application perspective, active sets often    age requirements (Geyer et al. 2008, Fuchs et al. 2010,
+correspond to meaningful operational patterns, allow-    Jafargholi et al. 2014). There are also advances in fast
+ing for interpretable models that can assist humans in    search algorithms for the “point location problem” of
+decision making. This point is critical in some engineer-    identifying the corresponding active set for a given
+ing applications, where owing to the high stakes in-    state point based on binary search trees (Johansen and
+volved (such as avoiding black out in power grid), the   Grancharova 2003, Tøndel et  al. 2003, Bayat et  al.
+ﬁnal decision making is frequently performed by expe-    2012) and other data structures (Bayat et al. 2011, Her-
+rienced system operators.                              ceg et al. 2013, Zhang et al. 2016, Zhang and Xiu 2018).
+   (iv) Our intuition tells us that human engineered sys-    Furthermore, Karg and Lucia (2018) propose to design
+tems often admit just a few modes of operation. This is    a deep neural net to speciﬁcally captures the piece-
+borne out in the numerical experiments that we ran on    wise afﬁne structure of the MPC solution manifold,
+the optimal power ﬂow (OPF) problem across a wide   and provides theoretical bounds on the number of
+variety of transmission networks, as well as supply    neurons and layers to enable an exact representation
+chain planning in a multiechelon network. This offers    of the solution.
+signiﬁcant advantage for a machine learning approach    An important difference to our approach is that ex-
+to learn these active sets from data.                             plicit MPC searches through the full parameter space
+  Therefore, a key contribution of this paper is to show   and  is hence limited to low dimensional systems,
+that learning the active set is an efﬁcient and viable ap-   whereas our method uses information about the distri-
+proach in many practical problems, with low number of    bution over the input parameters to only investigate
+relevant active sets. To this end, we propose a statistical    the practically relevant parts of the input space. Fur-
+learning approach that provides probabilistic guaran-    thermore, our approach is more general: explicit MPC
+tees for out-of-sample performance and characterizes     is focused on solving convex quadratic programs,
+the complexity of the task in terms of the number of ac-   whereas the type of problems under consideration in
+tive sets required to produce an optimal solution with    this paper belong to a more general class of problems,
+high probability. The input to the algorithm is a set of   sometimes including nonconvex or integer constraints.
+
+=== PAGE 5 ===
+                                                                               Misra, Roald, and Ng: Learning for Constrained Optimization
+4                                                          INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS
+
+  In the following, we lay down the foundations for a   deﬁnes the set of feasible solutions, and f,g1,:::,gm
+statistical learning approach that provides probabilis-    are functions in x for all ω. We restrict ourselves to a
+tic guarantees  for out-of-sample performance and    set of parameters ω ∈Ω, for which the optimization
+characterizes the complexity of the task in terms of the   problem is actually feasible:
+number of active sets required to produce an optimal                                         Ω  {ω : X(ω) ≠∅}:                 (3)
+solution with high probability. Our main contribu-
+tions in this paper are as follows:                      For any given solution x ∈X(ω), we deﬁne the active
+   (i) Establishing active sets as a natural and effective     set corresponding to x as the set of constraints A that
+means to learn solutions to general parametric optimi-    are binding at x. For a given parameter realization ω,
+zation problems. To the best of our knowledge, this has   we deﬁne the optimal active set A∗(ω) as the active set
+never been explored before in the literature.                 at the optimal solution x∗(ω).1
+   (ii) Developing a streaming algorithm termed Discov-        If we know the optimal set A∗for a given ω ∈Ω, we
+erMass with rigorous performance guarantees to dis-    can solve the following optimization problem
+cover the collection of relevant active sets, without any
+a priori assumptions on problem structure. The algo-                      x∗A∗(ω) ∈argmin f(x,ω)               (4)
+                                                                                                   x∈XA∗(ω)
+rithm serves a dual purpose, as it both learns the rele-
+vant active sets and provides evidence of whether the    based on the reduced set of constraints A∗
+suggested active-set-based learning method is applica-
+ble to a given problem instance.                               XA∗(ω)  {x ∈Rn : gj(x,ω) ≤0  ∀j ∈A∗}:     (5)
+   (iii) Establishing the viability of the active-set ap-
+                                              The solution to (4) will be feasible and optimal for the
+proach across multiple planning problems. We use Dis-
+                                                            original problem (1) but is easier to obtain because we
+coverMass to optimal power ﬂow and supply chain                                                            typically have that |A∗| ≪m. If we have a method to
+planning in settings that are representative of optimi-
+                                       map the uncertain parameters ω to the corresponding
+zation problems solved in practice to demonstrate that                                                     optimal active set A∗, we are thus able to obtain the
+the number of relevant active sets is indeed small and
+                                                     optimal solution efﬁciently.learning them is highly efﬁcient in terms of the number
+                                                     Consider the case where we draw a new sample ω
+of samples required.
+                                               and do not know the optimal active set A∗, but have a
+ We emphasize that this paper does not provide a full
+                                                               collection of possible candidates A1,:::,AN. Then, it isend-to-end learning framework based on learning the
+                                                           possible to obtain the optimal solution by solving theactive set. Although we provide examples for how the
+                                                   reduced problem (4) for each active set and check thediscovered collection of active sets can be used to recov-
+                                                             resulting solutions for feasibility. Because each reduceder the optimal solution for a new realization of the input
+                                                 problem (4) is a relaxation of (1), the solutions will ei-parameters using an ensemble policy or classiﬁcation,
+                                                            ther be optimal or infeasible for the original problem.the development of those frameworks will be consid-
+ered in future work. In this paper, we lay the foundation
+                                                              2.1. Learning the Collection of Relevantfor this future work by showing that methods based on
+                                                        Active Setslearning the active sets are viable for practical problems.
+                                                 Although the collection of all possible active sets is ﬁ-  The remainder of the paper is organized as follows.
+We ﬁrst describe the main idea behind learning active     nite, it is also exponential in the problem size, making it
+sets in Section 2. We then develop a learning algorithm    a potentially complex learning task with high sample
+to identify a collection of active sets from training    complexity. However, in many applications such as in-
+samples in Section 3 and establish theoretical perfor-    frastructure systems that were engineered to accommo-
+mance guarantees. We demonstrate the effectiveness    date particular modes of operation, only a few active
+of our method using an application to power systems     sets are relevant in practice. The learning task at hand
+control in Section 5. Section 6 concludes the paper.        thus becomes to identify those important active sets.
+                                                          In our approach, the important active sets are the ac-
+2. Active Set Learning for Optimization         tive sets that have the highest probability of being op-
+The aim of this paper is to learn decision policies x*(ω)    timal, under a given probability distribution over the
+that returns the optimal solution x∗for parametric pro-    uncertain input parameters ω. Our procedure to dis-
+grams of the form                                     cover the active sets is illustrated in Figure 2. We ﬁrst
+                x∗(ω) ∈argmin f(x,ω),                (1)   draw independent and identically distributed (i.i.d.)
+                             x∈X(ω)                             training samples ωi from the probability distribution
+                                                    over ω. For each sample, we solve the optimizationwhere x denotes the decision variables, ω represent
+                                                problem (1) to obtain the corresponding optimal solu-the uncertain input parameters, and
+                                                           tion and active set Ai, which is now marked as an ob-
+       X(ω)  {x ∈Rn : gj(x,ω) ≤0  ∀j ∈[m]}      (2)                                                             served active set (in color in Figure 2). The collection of
+
+=== PAGE 6 ===
+Misra, Roald, and Ng: Learning for Constrained Optimization
+INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS                                                 5
+
+
+Figure 2. Learning Procedure
+
+
+
+
+
+Notes. Starting from samples (left), we discover the optimal active sets among the set of all possible active sets (center). This provides a collection
+of important active sets, corresponding to those that are likely to be optimal (right).
+
+all active sets A1,:::,AN that were observed during the    experiments to test the performance of our method
+ﬁrst ωi,:::,ωN samples form the set of observed active   and leave classiﬁcation as a topic for future research.
+sets. The still unobserved active sets, marked in gray in    We envision any learning approach based on learning
+Figure 2, are the active sets that were not optimal for    active sets to rely on combining a new realization ω with
+any of our i.i.d. samples ωi.                           one or more observed active sets, as illustrated in Figure 3.
+                                                                                  If the optimal active set corresponds to one of the observed
+2.2. From Active Sets to the Optimal Solution          active sets, then the optimal solution lies within the set of
+The knowledge of the relevant active sets can be used    optimal solutions to the corresponding collection of re-
+to more efﬁciently obtain the optimal solution. We de-    laxed problems (4). On the other hand, if the optimal active
+scribe two possible approaches.                               set of the new sample was previously unobserved, the sol-
+                                                            utions to the all relaxed problems (4) with Ai,:::,AN may
+2.2.1. Ensemble Policy. The ensemble policy obtains    be infeasible. Because this is an undesirable outcome, we
+the optimal solution by solving the reduced problem   would like to bound the probability of these outcomes. A
+(4) in parallel for each relevant active set A and then   main contribution of this paper is to provide a learning al-
+verifying the resulting solution for feasibility in (1).    gorithm that guarantees that the probability of encounter-
+This method is described in detail in Ng et al. (2018),    ing a previously unobserved optimal active set falls below
+and illustrated in Figure 1(b).                          a prespeciﬁed level. We develop a streaming algorithm
+                                                  which draws new samples and observes new optimal ac-
+                                                                  tive sets until the desired performance level can be guaran-2.2.2. Classification. This approach is based on train-
+                                                                 teed. This helps us distinguish between cases where weing a classiﬁer to learn the mapping from the parame-
+ter ω to the corresponding optimal active set. The    have discovered active sets that cover a smaller or larger
+                                                           portion of the feasible space, as illustrated in Figure 4. Thenumber of classes in this classiﬁer is same as the num-
+                                                         algorithm is formalized in Section 3.ber of relevant active sets. Once the optimal active set
+is obtained, the optimal solution can be obtained by
+solving the reduced optimization problem in (4).         3. Algorithm to Learn Relevant
+  Both these approaches are simpler and more efﬁ-      Active Sets
+cient when the number of potential active sets  is    In this section, we describe a streaming algorithm that
+small. In this paper, we use the ensemble policy in our    enables us to learn a collection of active sets whose
+
+
+Figure 3. Prediction Procedure
+
+
+
+
+
+Notes. For a new realization ω (left), we evaluate a candidate solution for one or more observed actives sets (center). If the optimal active set for ω
+corresponds to one of the observed actives sets, we recover the true optimal solution. If not, we may end with an infeasible solution (right).
+
+=== PAGE 7 ===
+                                                                               Misra, Roald, and Ng: Learning for Constrained Optimization
+6                                                          INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS
+
+
+Figure 4. Our Method Makes No Assumptions About the Structure of the Problem or the Probability Distribution We Sample
+From, and It Is Hence Very General
+
+
+
+
+
+Notes. (a) How the samples can arise from different probability distributions. (b) How the active sets we discovered may cover a smaller or larger
+region of the parameter space. In general, we do not know whether what we have observed so far corresponds to a small region (left) or a large
+region (right), and how much of the probability mass is included in the discovered areas. Therefore, an essential part of our learning algorithm is
+to identify when we have discovered “enough” active sets, that is, active sets that cover a sufﬁcient portion of the probability mass in parameter
+space. The active sets may have an arbitrary shape in general, as we make no assumptions on the problem structure.
+
+
+combined probability mass exceeds a user-deﬁned    3.1. Identifying Important Active Sets Through
+safety level α. This safety level is guaranteed with a       Rate of Discovery
+conﬁdence level 1 −δ (where δ is also a user deﬁned   To facilitate our further discussion, we ﬁrst deﬁne ob-
+input). The algorithm draws random samples of the    served and unobserved active sets.
+uncertain input parameters ωi from the distribution                                                           Definition 1. Let B denote the set of all possible active
+Pω(:) and solves the optimization problem (1) to ob-
+                                                                    sets. Let ω1,:::,ωM be M i.i.d. samples drawn from
+tain the corresponding active set Ai. The algorithm                                                       the uncertainty distribution and A1,:::,AM denote the
+continues to draw new samples and identify new ac-
+                                                     optimal active sets corresponding to each ωi. We call
+tive sets Ai until it fulﬁlls a stopping criterion (based on        M
+                                   OM          i 1{Ai} the set of observed active sets andthe active sets observed in a separate set of samples)
+                                      UM  B \ OM the set of unobserved active sets.
+to ensure that sufﬁciently many active sets have been
+discovered. We provide details of the algorithm and      In Figure 2, we enumerate the unique active sets
+theoretical guarantees on its performance later.            A1,:::,A|B| using the superscript to distinguish them
+
+=== PAGE 8 ===
+Misra, Roald, and Ng: Learning for Constrained Optimization
+INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS                                                 7
+
+
+from the subscript indices corresponding to the samples.     sets. Intuitively, if we have already discovered the ac-
+OM corresponds to all the observed (color) Aj, whereas    tive sets that contain most of the mass, then the rate of
+UM contains all the unobserved (white) Aj. Figure 4(b)    discovery is expected to be low because most of the
+shows the corresponding regions in the parameter space,    time we are likely to observe one of the active sets we
+with OM and UM corresponding to the color and white re-   have already observed thus far. The following theo-
+gions, respectively. The streaming algorithm iteratively in-   rem makes this notion rigorous.
+creases the number of samples M until the observed set
+                                             Theorem 1. Let {ωi}∞i 1 be a sequence of i.i.d. observations.OM contains most of the important active sets. A crucial
+                                                  Deﬁne the unobserved set and rate of discovery as in Deﬁni-
+aspect of the algorithm is that knowledge of neither the
+                                                                  tions 1 and 3, respectively, and denote the probability mass
+shape and number of the active sets (color regions in Fig-
+                                                               in the unobserved set by π(UM). Then for any given con-ure 4(b)) nor the number of samples M is required a priori
+                                                                 stants ϵ > 0,γ > 1 and δ ∈(0,1), if the window size satisﬁes
+but is decided on the ﬂy. The algorithm therefore is guar-
+anteed to converge for any system if enough samples are
+available but can also be stopped at any time before termi-       W WM ≥2γ max logM,logM  ,          (9)
+                                                                                      ϵ2
+nation with a lower safety guarantee.
+  Another important aspect of our algorithm is to    with M deﬁned as
+identify important active sets. In the following, we use
+the notion that the importance of an active set or a col-                         γ      γ−11
+lection of active sets corresponds to the probability         M  1 +                        ,             (10)                                                                              δ(γ −1)
+mass contained in it.
+
+Definition 2. The mass of an active set is deﬁned as    then we can bound the difference between the probability
+the probability that it is optimal for (1) under the dis-    mass in the undiscovered set and the rate of discovery by
+tribution Pω(:) on ω. For A ∈B,
+             π(A)  Pω(A  A∗(ω)):               (6)      P π(UM) −RM,W ≤ϵ ∀M ≥1 > 1 −δ:       (11)
+
+For any subset S ⊆B, we deﬁne the mass of S as
+                                              The proof is deferred to the online supplement. Theo-
+π(S)    A∈Sπ(A).
+                                            rem 1 forms the basis of the stopping criterion of our
+  The goal of our algorithm is to ensure that the collec-    streaming algorithm. Notice that the quantity 1 −δ ∈
+tion of active sets OM ⊆B contains sufﬁcient probability    (0,1) represents the conﬁdence level of the algorithm.
+mass, that is, that π(OM) ≥1 −α. To obtain such guaran-    Furthermore, note that Theorem 1 holds for any value
+tees, we compute what we call the rate of discovery RM,W.    ϵ > 0,γ > 1.
+Speciﬁcally, after drawing M samples and observing a col-    We observe that Theorem 1 only depends on the
+lection of active sets OM, we consider a new, separate set    probability distribution of observing the active sets
+of samples (which we refer to as the window) and their    π(Ai) implicitly imposed by the underlying parameter
+corresponding optimal active sets. The rate of discovery    distribution Pω. This problem is closely related to oth-
+quantiﬁes the fraction of samples that correspond to ob-    er problems that have received attention in the litera-
+serving an active set that was not observed among the    ture, for example in the context of language modeling,
+ﬁrst M samples and is formally deﬁned later.             where the probability mass contained in the unob-
+                                                     served set is known as the “missing mass.” Although
+Definition 3. Let W be a positive integer denoting the
+                                       we take a Monte Carlo based approach and use rate ofwindow size. Let ω1,:::,ωM+W be M + W i.i.d. samples
+                                                             discovery as an estimator of the missing mass, the clas-drawn from the uncertainty distribution and let Ai de-
+                                                                  sical paper (Good 1953) proposes another estimator ofnote the optimal active set for ωi. We denote by Xi the
+                                                       the missing mass known as the Good-Turing estima-random variable that encodes whether a “new active
+                                                                    tor. The convergence rates of this estimator has beenset”, that is, an active set not observed within the ﬁrst M
+                                                   analyzed in (McAllester and Schapire 2000) (see theo-samples, was observed in the (M + i)th sample, that is,
+                                               rems 3 and 9) using McDiarmid’s concentration in-
+                 1,    if AM+i ∉{A1}   :::  {AM},                                                         equality (McDiarmid 1989).        Xi                                                 (7)
+                 0,  otherwise:                   A distinguishing feature of our result in Theorem 1
+Then the rate of discovery over the window of size W     is that it is tailored for the streaming algorithm Discov-
+is given by RM,W and is deﬁned as                      erMass that we propose in the next section. Theoreti-
+                    W                              cally, this differs from the results in (McAllester and
+                        1
+              RM,W         Xi:                  (8)    Schapire 2000) because Theorem 1 guarantees the
+            W  i 1                          closeness of the rate of discovery and the missing
+The rate of discovery RM,W is directly related to the   mass for all iterations M ≥1. This allows us to avoid
+probability mass of the undiscovered set UM of active   any a priori assumption on how many samples we
+
+=== PAGE 9 ===
+                                                                               Misra, Roald, and Ng: Learning for Constrained Optimization
+8                                                          INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS
+
+need to discover enough of the underlying mass. We   π(UM) ≤α. Our choice of α hence limits ϵ to be bound-
+remark that it may be possible to prove a result simi-   ed by 0 < ϵ ≤α.
+lar to Theorem 1 for the Good-Turing estimator with     • The hyperparameter γ > 1 can be chosen freely,
+very similar convergence rates.                      and the optimal value will depend on the application.
+  In the following section, we present an algorithm   However, for the practical examples discussed later
+based on Theorem 1 and provide rigorous guarantees   γ ≈2 appears to be a reasonable choice.
+on  its performance based on the rate of discovery
+criterion.                                                         3.2.3. Online Streaming Mature of the Algorithm. At
+                                               any iteration M (starting with M    1) the algorithm
+3.2. Streaming Algorithm for Learning Important     DiscoverMass uses the M samples to compute the set
+    Active Sets                                         of observed active sets OM, and sets aside an addition-
+We develop a streaming algorithm called Discover-     al window of WM independent samples to estimate
+Mass to discover important active sets.                   the rate of discovery. If the rate of discovery is too
+                                                         high, the algorithm continues to the next iteration
+3.2.1. Goal of the Algorithm. Given access to a (poten-  M ←M + 1, where a new sample AM+1 is added to the
+tially inﬁnite) stream of samples, DiscoverMass aims at    set of observed active sets OM+1 ←OM  {AM+1}, and
+constructing a collection OM of important active sets    the rate of discovery is recomputed based on the next
+with sufﬁcient probability mass. The exact quantiﬁca-    independent window of WM+1 samples.
+tion of the probability and the behavior of the algorithm    A naïve approach to evaluate the rate of discovery
+is speciﬁed by the input parameters described next.           is to draw a fresh batch of WM+1 samples in each itera-
+                                                                 tion. However, each sample involves a potentially ex-
+3.2.2. Input Parameters. DiscoverMass take as inputs    pensive operation of solving an optimization problem.
+four user-deﬁned parameters: the performance speci-    Therefore, being able to reuse samples between itera-
+ﬁcation parameters α,δ and the hyperparameters γ,ϵ.     tions signiﬁcantly reduces the required computational
+  • The main input parameter is α, which represents     effort.
+the limit on the undiscovered mass. When choosing α,     To take advantage of this fact, the DiscoverMass algo-
+the user requires that the algorithm returns a collection    rithm considers a stream of samples. After initially draw-
+of active sets OM that contains mass of at least 1 −α.       ing M + WM samples in the ﬁrst iteration with M   1,
+  • The parameter δ determines the conﬁdence level    subsequent iterations move the ﬁrst sample from the
+1 −δ, that is, the collection OM must satisfy P(π(OM) ≥   window (i.e., sample number M + 1) into to the set of
+1 −α) ≥1 −δ.                                       observed samples and adds samples to the end of the
+  • The quantity ϵ represents an upper bound on the   window. As a result, when moving from iteration M to
+difference between the true undiscovered mass π(UM)    iteration M + 1, we only need to draw an additional 1 +
+and the rate of discovery RM,W. Although Theorem 1   WM+1 −WM samples, instead of the much larger 1 +
+holds for any ϵ > 0 and RM,W ≥0, our algorithm re-   WM+1 samples in the naïve approach. This streaming
+quires an upper bound on the unobserved mass    nature is illustrated in Figure 5.
+
+
+Figure 5. Streaming Nature of the Algorithm
+
+
+
+
+
+Notes. At iteration M, the ﬁrst M samples are used to observe optimal active sets A∗and the following WM samples in the window are used calcu-
+late the rate of discovery (each sample is represented with a box and with the corresponding optimal set inside). At iteration M + 1, sample M +
+1 with optimal active set A∗M+1 is shifted from the window to the collection of observed sets. To maintain an appropriate window length, WM+1 −
+(WM −1) samples are added to the end of the window.
+
+=== PAGE 10 ===
+Misra, Roald, and Ng: Learning for Constrained Optimization
+INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS                                                 9
+
+
+                                                below away from zero and DiscoverMass will termi-Algorithm 1 (DiscoverMass)
+                                                       nate ﬁnitely with probability one.)  Data: Performance requirements: α,δ Hyperpara-
+                                                           In practice, if there is a limited budget on computa-  meters: ϵ,γ
+                                                               tional resources, we can run DiscoverMass with a max-  Compute the parameter
+                                                               1               imum iteration limit Mlimit. This might result in an early
+                      γ       γ −1
+       M  1 + ⌈                  ⌉;                   termination of the algorithm before the stopping criteri-
+                        δ(γ −1)                                              on RM,WM < α −ϵ is reached. In such cases, we can still
+   Initialize the iteration count M   1, the stream S   ∅,    obtain useful information regarding the probability
+  the observed set O  ∅and window size W0   0;       mass of the unobserved set using Theorem 1 and pro-
+  repeat                                              vide the guarantee P π(UMlimit) −RMlimit,W ≤ϵ > 1 −δ:
+       Calculate  window   size  WM  ⌈2γ=ϵ2max
+                                                              3.3. Low-Complexity Systems      {logM,logM}⌉;
+                                                Although Theorem 2 guarantees that the algorithm
+     Draw 1 + WM −WM−1 samples from Pω given
+                                                      DiscoverMass will almost always succeed in ﬁnding
+     by ω(M−1)+WM−1+1,:::,ωM+WM;
+                                                       the desired amount of mass, it gives no guarantees on
+      Solve the optimization problem (1) for each                                                       the number of steps M the algorithm needs to discov-
+     new sample to obtain the optimal active sets                                                           er this mass. In fact, the number of steps is highly de-
+      A(M−1)+WM−1+1,:::,AM+WM;                                                 pendent on the properties of the system and can vary
+     Add new samples to the end of the stream:         signiﬁcantly across systems. For example in a system
+         S ←{S, A(M−1)+WM−1+1, : : : , AM+WM};        where there are 2N active sets all of which are equally
+                                                        probable, that is, Pω(Ai)  2−N for all i ∈[2N], then it is
+      Update O to contain all active sets observed in
+                       M                        clear that discovering (1 −α) fraction of the mass re-
+       the ﬁrst M samples: O ←      i 1 Ai;                  quires at least M > (1 −α)2N samples. However, for
+     Compute rate of discovery RM,WM as described   some systems, which we refer to as low-complexity
+       in (8) using the stream S;                                                       systems, it is possible to discover a large fraction of
+      Update M ←M + 1;                              the mass quickly. Fortunately, many practical systems
+  until RM,WM < α −ϵ;                                             fall within this category. In Section 5, we found that
+  return O,M,WM,RM,WM                       many practical systems can be described as low com-
+                                                                 plexity because it is possible to discover a large frac-
+  DiscoverMass terminates with a set of observed ac-
+                                                           tion of the mass quickly. We quantify this intuition
+tive sets O that has at least 1 −α of the mass with high
+                                                   with the following deﬁnition.
+probability 1 −δ. The following theorem guarantees
+that with the stopping criterion described above, Dis-    Definition 4. We say that a system is a low-complexity
+coverMass indeed succeeds in meeting the require-    system with parameters α0 and K0 if there are at most
+ments imposed by the input parameters.               K0 active sets that contain at least 1 −α0 fraction of the
+                                                    mass.  More  precisely,  there  exists  active  sets
+Theorem 2.  If the algorithm DiscoverMass is used with                                  K0
+                                                                                                                                                                                          j 1π Aij > 1 −α0.input parameters α,δ,ϵ,γ, then with probability at least    Ai1,:::,AiK0 such that
+1 −δ the algorithm will terminate having discovered active     The next theorem guarantees that for low-complexity
+sets with mass at least π(O) ≥1 −α.                         systems the algorithm terminates within a few iterations.
+
+  The proof of Theorem 2 can be found in the online   Theorem 3. Suppose that we run the algorithm Discover
+appendix. A key advantage of DiscoverMass sup-    Mass(α,ϵ,δ,γ) on a low-complexity system with parame-
+ported by Theorem 2 is that it makes absolutely no a     ters (α0,K0) with α > α0. Then with probability at least 1 −
+priori assumption regarding the underlying distribu-    δ −δ0  the algorithm terminates in  less  iterations than
+tion of active sets or the structure of our problem. This  M                                                                                 1  K0 log2 + log1=δ0 .                                                                       α−α0
+makes DiscoverMass a rigorous tool to quantify the un-
+                                                 The proof of Theorem 3 is found in the online appen-known underlying distribution.
+                                                               dix. From Theorem 3, we see that the sample complexi-
+                                                           ty of discovering active sets with sufﬁcient mass for3.2.4. On Finite Termination and Maximum Iterations
+                                                     low-complexity systems scales at most linearly withLimit. The algorithm DiscoverMass as stated does not
+                                                         the number of underlying important active sets K0.impose any maximum iteration limit and relies on a
+stopping criterion for termination. Regardless, the al-
+gorithm is guaranteed to terminate after ﬁnitely many    4. Hyper-Parameter Tuning for
+iterations. (This is because the total number of active     DiscoverMass
+sets is at most 2m and therefore ﬁnite. As a result, the    In the algorithm DiscoverMass, 0 < ϵ < α and γ > 1 are
+smallest probability of any active set is bounded from    hyperparameters  that can be tuned. Varying  the
+
+=== PAGE 11 ===
+                                                                               Misra, Roald, and Ng: Learning for Constrained Optimization
+10                                                        INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS
+
+
+Figure 6.  Effects of Hyperparameter Tuning on Window Size
+
+
+
+
+
+Notes. (Left) Dependence on the initial window size on the choice of the hyperparameter γ for different values of the hyperparameter ϵ. (Right)
+Growth of the window size across iterations M  1 −800 for different values of the hyperparameter γ.
+
+hyper-parameter γ results in different values for the    a given value of γ, the window size remains constant
+window size WM and minimum M, whereas changing    for M ≤M, and then increases rapidly. In our experi-
+ϵ inﬂuences both the stopping criterion RM,W and the    ments, we choose to set γ   2, which leads to M  201
+size of the window W. We note that there is a tradeoff   and an initial window size W1   13,259. Although the
+in the choice of both of those parameters. If γ is cho-     initial window size is larger than for other values of
+sen such that M is low, the initial window size is   γ   2:5 or γ   3:5 (as illustrated in Figure 6), the total
+smaller, but will rapidly start increasing as soon as   number of samples M + WM is lower for γ   2:0 if the
+M > M. Decreasing the value for ϵ leads to a steep in-    algorithm requires M > 69 iterations until termination.
+crease in the window size but increases the threshold     As we see, choosing the optimal ϵ and γ requires in-
+for the rate of discovery RmaxM,W  α −ϵ (i.e., allows for    formation about how we will satisfy RM,W and how
+termination at a higher empirical violation probabili-   many iterations M the algorithm will require. This is
+ty). Ideally, we would like to guarantee the probabilis-    not known a priori and will be application speciﬁc.
+tic performance required by the deﬁnition of α,δ by    For the applications considered in this paper, we ob-
+the lowest possible total number of samples M + WM.     served that γ   2:0 is a good choice, and we chose ϵ
+  To demonstrate these tradeoffs and provide guid-    0:04 when we had α   0:05 to reduce the initial num-
+ance in how to choose the hyper-parameters ϵ and γ,    ber of samples. This appears to have been a good
+we ﬁrst evaluate the initial window size W1 for differ-    choice for a range of considered systems. This sensi-
+ent values of ϵ and γ with δ   0:01. These represent the     tivity is also explored for the supply chain optimiza-
+samples that we need to evaluate in the ﬁrst iteration    tion problem in Section 5.2.
+of the algorithm. The results are shown in Figure 6
+(left). We observe that for values of γ close to one the    5. Case Studies
+window size approaches inﬁnity, whereas γ ≈4 seems    In this section, we present three applications of our
+to minimize the initial window size. The number in-    learning algorithm. The ﬁrst section is dedicated to
+creases sharply with increasing values of ϵ due to the    the DC optimal power ﬂow problem in power sys-
+1 dependence.                                     tems operation and is investigated in the greatest de-ϵ2
+  From these observations, it may be easy to conclude     tail. The subsequent sections investigate a problem in
+that we should choose γ ≈4 and ϵ as large as possible.    supply chain optimization and the shortest path rout-
+However, although a larger number of ϵ will decrease    ing problem, respectively. The code used for the ex-
+the initial window size, we will need to run the algo-    periments along with the exact data and results can be
+rithm for more iterations as the stopping criterion   found at (Ng et al. 2020).
+RM,W < α −ϵ is less likely to be satisﬁed.
+  Furthermore, when choosing γ, it is also important    5.1. Optimal Power Flow
+to consider the effect on the minimum M. To illustrate  We ﬁrst test our learning framework on the DC opti-
+this dependency, we show the window size WM for   mal power ﬂow (OPF) problem, an optimization prob-
+iterations M  1 −800 in Figure 6. We observe that for   lem widely used in electricity market clearing and
+
+=== PAGE 12 ===
+Misra, Roald, and Ng: Learning for Constrained Optimization
+INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS                                                11
+
+operation and planning of electric transmission grids.    samples and remains constant as long as M ≤M  201
+For real-time operation, the reaction of generators to    samples. We run the algorithm until termination or
+ﬂuctuations in renewable energy must be calculated    until M  10,000. To assess how accurately we capture
+reliably within a short period of time, so it is an exam-    the probability of the undiscovered active sets, we run
+ple with high practical relevance that is subject to   an out-of-sample test with 14,000 samples. Note that ϵ
+stringent limits on computational time. A simple ver-   and γ are hyperparameters that can be tuned, leading
+sion of the DC OPF can be stated as follows:               to different minimum window size and M. For details
+                                                   about the choice of parameters and their effects, we  ρ(ω) ∈argmin c⊤p,                             (12a)
+             p∈Rn                                              refer the reader to Section 4.
+                                                 The procedure is implemented in Julia v0.6 (Bezanson
+                 s:t: e⊤(p −d + ω)   0,                (12b)
+                                                                 et al. 2017), using JuMP v0.17 (Dunning et al. 2017),
+                 pmin ≤p ≤pmax,                  (12c)    PowerModels.jl v0.5 (Coffrin et al. 2018), and OPFRe-
+                          f min ≤M(Hp −d + ω) ≤f max:    (12d)     course.jl (Ng et al. 2018).
+Here, decisions p ∈Rn are made on the active power gen-                                                                   5.1.2. Numerical Results. Table 1 lists the simulation
+eration at each generator. The aim is to provide power at                                                               results for the 15 different networks with sizes ranging
+minimum generation cost c⊤p to a set of loads d ∈Rv                                                 from 3 to 1,951 nodes. For each network, we report the
+with random real-time variations ω. The solution is sub-                                             number of iterations to termination M, the number of
+ject to a total power balance constraint (12b), as well as                                                             active sets KM discovered within the ﬁrst M samples,
+limits both on the minimum and maximum power gener-                                              and the window size WM required to guarantee a conﬁ-
+ation pmin,pmax ∈Rn at each generator (12c) and the mini-                                                   dence of α < 0:05. In addition, we list the rate of discov-
+mum and maximum admissible ﬂow f min,f max ∈Rm on                                                       ery RM,W at termination and the out-of-sample rate of
+transmission lines (12d). The topology of the network is    discovery ROoS, which is evaluated based on the data
+encoded in the matrix H ∈Rv×n mapping the power from     set of 14,000 different samples. All results are included
+each generator to their corresponding bus, and the matrix    for both the normal and uniform distributed parame-
+of power transfer distribution factors M ∈Rm×v (Christie     ters, and the system is sorted based on the number of
+et al. 2000). Here e is the vector of ones.                       active sets. The choice of input parameters leads to a
+                                          minimum window size WM ≥13,259 samples and re-
+5.1.1. Test Setup. We test our algorithm by running ex-   mains constant as long as M ≤M  201 samples.
+tensive simulations across a variety of networks (Grigg
+et al. 1999, Li and Bo 2010, Lesieutre et al. 2011, Price     5.1.2.1. Low-Complexity Systems. We observe that
+and Goodin 2011, Birchﬁeld et al. 2017) from the IEEE    for most systems, the learning algorithm performs
+PES PGLib-OPF v17.08 benchmark library (IEEE PES    well. Most systems have a relatively low number of
+Task Force 2017). We report general results for 15 dif-    relevant active sets (<10), and terminate after less than
+ferent test cases, varying in size from 3 to 1,951 buses.      200 samples while the window size  is  still WM
+  For each system, we consider two different distribu-    WM,min   13,259. System size is not a determining fac-
+tions for the uncertain load deviations ω. First, we as-    tor for the number of relevant active sets, with even
+sume a multivariate normal distribution, where ω is de-    the largest systems case1888_rte and case1951_rte ex-
+ﬁned as random vector of independent, zero mean    hibiting a low number of relevant active sets. This val-
+variables with standard deviations σ  0:03d and zero    idates the intuition that many engineered systems (at
+correlation between loads. Second, we assume that    least arising in these standard power systems bench-
+each entry ωi follows a uniform distribution with sup-   mark cases) can be considered low complexity as de-
+port  ωi ∈[−3σ, + 3σ]   [−0:09d,0:09d]. The uniform   ﬁned in Section 3.3. Comparing M and KM in Table 1,
+distribution is intentionally designed to spread the   we see a strong correlation between the number of ac-
+probability mass more evenly across a larger region,    tive sets required to cover the necessary probability
+thus enabling us to compare cases with a different   mass KM and the samples till termination M. This is in
+number of relevant active sets and different probabili-   agreement with the sample complexity derived in
+ty mass in each active set. Our method is able to han-   Theorem 3. The fact that most systems are low com-
+dle any distribution, as long as a sufﬁcient number of    plexity suggests that our proposed method for param-
+training samples is available.                              eterizing and learning an optimal policy based on ac-
+  The algorithm DiscoverMass has four input param-    tive  sets might be  effective in a wide variety of
+eters: α, δ, ϵ, γ. We set the maximum mass of the un-    settings arising in engineered systems.
+discovered bases α   0:05 and the conﬁdence level     Taking a closer look at the results, we observe that
+δ   0:01. The remaining parameters are set to ϵ   0:04    the primary factor affecting the number of samples till
+and γ   2. Together, this implies the stopping criterion    termination  is not the number of important active
+RM,W ≤0:01. The minimum window size WM ≥13,259     sets, but the existence of active sets with small but not
+
+=== PAGE 13 ===
+                                                                               Misra, Roald, and Ng: Learning for Constrained Optimization
+12                                                        INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS
+
+
+Table 1. Outcome of the Learning Algorithm for Different Systems for Normal and Uniformly Distributed Parameters,
+Sorted by the Number of Discovered Active Sets
+
+                                        Uniform distribution                             Gaussian distribution
+
+                        Ncon    KM    M    WM      RM,W      ROoS    KM    M    WM      RM,W      ROoS
+
+Low complexity
+  case3_lmbd           12        1         1     13259      0.0         0.0           1         1     13259      0.0         0.0
+  case5_pjm             22        1         1     13259      0.0         0.0           1         1     13259      0.0         0.0
+  case14_ieee            50        1         1     13259      0.0         0.0           1         1     13259      0.0         0.0
+  case30_ieee            94        1         1     13259      0.0         0.0           1         1     13259      0.0         0.0
+  case39_epri          112        2         2     13259     0.0008     0.0001        2         2     13259      0.0         0.0
+  case118_ieee          480        2         4     13259     0.0019     0.0016        2        33     13259      0.0         0.0
+  case57_ieee           174        3        46     13259      0.0         0.0           2         2     13259     0.0003     0.0004
+  case1888_rte         5656        3        10     13259      0.0         0.0           3         6     13259      0.0         0.0
+  case1951_rte         5974       11        63     13259     0.0084     0.0106        5        47     13259     0.0069     0.0057
+  case24_ieee_rts       142       11        64     13259     0.0048     0.0056        9      1391     18095     0.0090     0.0081
+  case162_ieee_dtc      592       17       192     13259     0.0085     0.008         7        91     13259     0.0054     0.0076
+
+High complexity
+  case73_ieee_rts       438      114      4886     21236     0.0083     0.0074       19      1258     17844     0.0084     0.0071
+  case300_ieee          960      173      3687     20532     0.0094     0.0182       20       610     16034     0.0076     0.0121
+  case200_pserc        588      187      3467     20378     0.0099     0.0203      163      2602     19661     0.0099     0.0151
+  case240_pserc       1182     5641     10000     23026     0.4595     0.4469     1910     10000     23026     0.1099     0.1136
+
+Notes. The number in the case name indicates the number of buses in the system. Ncon, number of inequality constraints; KM, number of active
+sets; M, number of iterations until termination; WM, window size; RM,W, rate of discovery; ROoS, out-of-sample rate of discovery (empirical
+probability of unobserved active sets).
+
+insigniﬁcant probability mass (for example, many ac-    requires more samples M before termination. With the
+tive  sets  with  probability  mass  in  the  range    probability mass spread more evenly across the prob-
+0.001–0.01). The cumulative probability mass of those     ability space, there are a larger number of active sets
+active sets is high enough to exceed the stopping crite-    with signiﬁcant probability mass and fewer active sets
+rion RM,W ≤0:01, but because of the low probability of    with high probability mass (for the multivariate nor-
+each individual active set, a large number of samples    mal, there is a concentration of mass in active sets
+are required to discover them all.                          closer to the forecasted value). However, for systems
+                                                                like case24_ieee_rts, the uniform distribution appears
+5.1.2.2. High-Complexity  Systems. The  outliers  in    to encourage earlier termination because of a faster ex-
+this analysis are cases such as case24_ieee_rts, case73_    ploration rate.
+ieee_rts, case200_pserc, and case240_pserc. For case240_
+pserc, the algorithm does not terminate until we reach     5.1.2.4. Out-of-Sample Rate of Discovery. The out-
+the upper limit of M   10,000, and the rate of discovery    of-sample rate of discovery ROoS indicates the empiri-
+remains above RM,W ≥0:45 even after the discovery of    cal probability of encountering a previously unob-
+5,641 active sets. We believe that this performance deﬁ-    served active set after the algorithm has terminated
+ciency is due to atypical system characteristics. The two   and essentially represents an empirical probability of
+systems case200_pserc and case240_pserc, are the result     failure. Our algorithm guarantees that the true proba-
+of power grid models that have been subjected to net-     bility mass of the undiscovererd set will remain below
+work reduction, hence altering the properties of the    the speciﬁed threshold α. We observe that the empiri-
+systems relative to the other, more typical systems.    cal probability ROoS is consistently well below this
+Similarly, case24_ieee_rts and case73_ieee_rts are spe-    threshold, indicating that our algorithm is providing
+cial in that they have a large number of generators rela-    conservative results. The statement in Theorem 1 pro-
+tive to the number of nodes, and case73_ieee_rts con-    vides upper bounds on the mass of the undiscovered
+sists of three identical areas. Because of the nature of    set that are universal in nature and are guaranteed to
+their construction, these instances are useful adversari-   work for any optimization problem and uncertainty,
+al systems for analyzing the performance of the learn-    without prespecifying the number of samples M. This
+ing algorithm.                                           universal  nature  of  the  theorem  is  attained by
+                                                     guaranteeing that the rate of discovery remains close
+5.1.2.3. Influence  of Parameter  Distribution. From    to the actual mass of the undiscovered set for all itera-
+the results in Table 1, we observe that the uniform dis-    tions and all distributions, which leads to conservative
+tribution typically discovers a larger number of active     results. On the other hand, both the observed empiri-
+sets compared with  the normal  distribution and    cal rate of discovery RM,W and the out of sample rate
+
+=== PAGE 14 ===
+Misra, Roald, and Ng: Learning for Constrained Optimization
+INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS                                                13
+
+of discovery ROoS are much less conservative  esti-    occurring active sets over both the ﬁrst M samples and
+mates of the mass of the undiscovered set.                the window WM. We show the resulting empirical
+                                                          probability of failure, evaluated on the 14,000 test
+5.1.2.5. Out-of-Sample  Prediction Performance. To    samples, for ensemble policies with a maximum of 5,
+assess the prediction performance of our method, we    10, and 100 active sets (denoted POS5, POS10, and
+compare the learning algorithm against a full optimi-    POS100, respectively).
+zation approach. In this benchmark approach, Prob-     The empirical probabilities of success are shown in
+lem (1) is solved for each realization of ω using stan-    Table 2. For the case where we include all active sets in
+dard optimization methods. This approach has higher    the ensemble policy, we observe that the probability of
+computational requirements, but produces optimal    success P(p∗) is always higher than 1 −α, as is consis-
+solutions with probability one. By comparison, our    tent with the theoretical guarantees. When we consider
+learning-based method uses the identiﬁed collection    a limited number of active sets X that is smaller than
+of KM active sets and the ensemble policy from Section    the number of discovered active sets KM, the probabili-
+2.2 to recover an optimal solution. When the number    ty of success is reduced, although it still remains high
+of active sets KM is limited, this method has better    for many systems. For example, for all low complexity
+computational efﬁciency but also a nonzero probabili-    systems, 10 active sets is sufﬁcient to achieve a proba-
+ty of failure (i.e., a nonzero probability of returning in-     bility of success higher than 0.95. The empirical proba-
+feasible solutions). The performance is evaluated by     bility of success grows with X and reaches its maxi-
+generating solutions using both the benchmark opti-  mum at X  KM, beyond which further increases in X
+mization problem and the ensemble policy for 14,000    will not have any additional beneﬁt.
+samples. When the ensemble policy includes all the
+discovered active sets KM, the method is theoretically     5.1.2.6. Convergence and Early Termination. To ex-
+guaranteed to provide optimal solutions with proba-   amine cases of early termination and slow conver-
+bility of at least 1 −α   0:95. We denote the empirical    gence, we  looked  at  the  convergence  results  for
+probability of success for this case by P(p∗).2              case1951_rte and case200_pserc, respectively. Figure 7
+  Although the theoretical guarantees are only valid   shows the number of discovered active sets KM and the
+for the case where all KM active sets are taken into    rate of discovery RM,W for each iteration M. The low-
+consideration in the ensemble policy, it is also possible    complexity system case1951_rte terminates after M
+to form ensemble policies based on a subset of the dis-    47 iterations with KM  5 active sets and RM,W   0:0069,
+covered active sets. Therefore, we also considered en-   whereas the high-complexity system case200_pserc re-
+semble policies that are based on the most frequently    quires M   2602 iterations to terminate with KM   163
+
+
+
+Table 2. Empirical Probability of Success for Each System, with Different Numbers of Active Sets Considered in the
+Ensemble Policy
+
+                                  Uniform distribution                                  Gaussian distribution
+
+               KM   KMW     P(p∗)    POS5     POS10    POS100   KM   KMW     P(p∗)    POS5    POS10    POS100
+
+Low complexity
+  case3_lmbd           1        1    1.0        1.0        1.0           1.0          1       1    1.0        1.0        1.0        1.0
+  case5_pjm            1        1    1.0        1.0        1.0           1.0          1       1    1.0        1.0        1.0        1.0
+  case14_ieee           1        1    1.0        1.0        1.0           1.0          1       1    1.0        1.0        1.0        1.0
+  case30_ieee           1        1    1.0        1.0        1.0           1.0          1       1    1.0        1.0        1.0        1.0
+  case39_epri           2        3    0.9999    1.0        1.0           1.0          2       2    1.0        1.0        1.0        1.0
+  case118_ieee          2        4    0.9984    1.0        1.0           1.0          2       2    1.0        1.0        1.0        1.0
+  case57_ieee           3        3    1.0        1.0        1.0           1.0          2       3    0.9996    1.0        1.0        1.0
+  case1888_rte          3        3    1.0        1.0        1.0           1.0          3       3    1.0        1.0        1.0        1.0
+  case1951_rte         11       19    0.9894    0.9024    0.9881       1.0          5      10    0.9943    0.9943    0.9999     1.0
+  case24_ieee_rts       11       21    0.9944    0.7303    0.9934       1.0          9      10    0.9919    0.9345    1.0        1.0
+  case162_ieee_dtc      17       33    0.992     0.8658    0.9577       1.0          7      14    0.9924    0.9795    0.9982     1.0
+
+High complexity
+  case73_ieee_rts      114      148    0.9926    0.4539    0.612       0.9924      19      25    0.9929    0.9925    0.9996     1.0
+  case300_ieee        173      328    0.9818    0.5775    0.718071    0.971       20      58    0.9879    0.9046    0.9675     1.0
+  case200_pserc       187      320    0.9797    0.5052    0.6507      0.9628     163     229    0.9849    0.3515    0.4975    0.9561
+  case240_pserc      5641    14365    0.5531    0.0427    0.0709      0.2381    1910    3764    0.8864    0.2749    0.3585    0.6622
+
+Notes. The systems (and their order in the table) are the same as in Table 1. KM and KMW, number of discovered active sets within the ﬁrst M and
+ﬁrst M + WM samples, respectively; P(p∗), empirical probability of success with all KM discovered active sets; POSX, empirical probability of
+success with an ensemble policy based on the X most frequently occurring active sets among all M + WM samples, with X   {5,10,100}.
+
+=== PAGE 15 ===
+                                                                               Misra, Roald, and Ng: Learning for Constrained Optimization
+14                                                        INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS
+
+
+Figure 7. Convergence Behavior for case1951_rte and case200_pserc
+
+
+
+
+
+active sets and RM,W   0:0099. (Although the choice of    product i at plant j is listed in table 4 in Tsiakis et al.
+performance threshold α and hyperparameter ϵ re-    (2001). The unit handling costs (including labor or oth-
+quires RM,W to be less than the threshold of α −ϵ, it is    er operating costs) c(1)im and c(2)ik  (of product i at ware-
+also possible to terminate the algorithm before we   house m and distribution center k respectively) are
+reach this threshold. Speciﬁcally, at each iteration, we     listed in table 5 of Tsiakis et al. (2001). The warehouse
+have access to a given set collection of ¯KM active sets.   and distribution centers are assumed to have maxi-
+Given this collection, we can obtain an upper bound on  mum material handling capacities of h(2) and h(3) re-
+probability mass of the undiscovered active sets  ¯α,    spectively. For transportation, the 14 products are ag-
+which is given by ¯α  RM,W + ϵ. This allows us to termi-    gregated into the three families shown in table 6 of
+nate the algorithm at any iteration, and still have per-    Tsiakis et al. (2001). The unit costs of transportation
+formance guarantees.)                               from plants to warehouses, warehouses to distribution
+                                                               centers, and distribution centers to customer zones are
+5.2. Supply Chain Optimization                   shown in tables 7–9 of Tsiakis et al. (2001), respectively.
+Our second application example is a problem in supply    We solve the steady-state formulation given as
+chain optimization, where we treat the demand as un-                                              min      c(0)ij  pij +      c(1)im      q(1)ijm +      c(2)ik       q(2)imk
+certain. For this case study, we only consider one test                         i, j                 i, m             j                 i, k             j
+case adapted from Tsiakis et al. (2001) and investigate
+                                             +       t(1)ijmq(1)ijm +        t(2)imkq(2)imk +      t(3)ikl q(3)ikl ,the effect of the different choices of hyper-parameters.
+                                                                                                                                            i, j, m                  i, m, k                   i, k, l
+5.2.1. Problem Formulation. We follow the case study           s:t: pij         q(1)ijm   ∀i, j,
+by Tsiakis et al. (2001) of three manufacturing plants              m
+producing 14 different types of products across the                           q(1)ijm         q(2)imk   ∀i, m,
+United Kingdom, Spain, and Italy. Product demands are                                        j             k
+such that Europe can be divided into 18 customer zones                           q(2)imk         q(3)ikl    ∀i, k,
+across 16 different countries. The 15 distribution centers              m                    l
+are each in a different country and are supplied by six                           q(3)ikl     dil   ∀i, l,
+warehouses. We are interested in the operational aspects                         k
+of minimizing transportation costs after a network has                            ρijepij ≤rje   ∀j, e,
+been determined. Therefore, we ignore the upfront ﬁxed                                        i
+costs of building the infrastructure and assume a fully                           q(2)imk ≤h(2)  ∀m,
+connected supply chain network. All parameter values                                  i, k
+follow the tables from Tsiakis et al. (2001).
+                                                                                                     q(3)ikl ≤h(3)   ∀k,  The maximum production capacity pmaxij   of plant  j                                  i, l
+with respect to product i is given in table 2 of Tsiakis
+                                                              0 ≤pij ≤pmaxij     ∀i, j,et al. (2001). The production of product i at plant j uses
+shared equipment resource e at a rate of ρije indicated                       q(1)ijm ≥0   ∀i, j, m,
+in table 3 in Tsiakis et al. (2001). The total rate of avail-
+ability rje of resource e at plant  j (in hours of useful                       q(2)imk ≥0   ∀i, m, k,
+operation per week) is in the last column of table 3 of
+                                                                                                 q(3)ikl ≥0   ∀i, k, l:Tsiakis et al. (2001). The unit production cost c(0)ij  of
+
+=== PAGE 16 ===
+Misra, Roald, and Ng: Learning for Constrained Optimization
+INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS                                                15
+
+  This corresponds to a linear optimization problem    Table 3. Number of Iterations M, Window Size WM, and
+with 5,334 variables and 5,934 linear constraints (in-   Number of Active Sets KM at Termination of the
+                                                       DiscoverMass Algorithm for Different Values of γcluding nonnegativity on the variables).
+
+                                                       γ         M          WM            KM
+5.2.2. Uncertainty Modeling. To incorporate uncertain-
+ty, we independently generate demand  dil for each     1.5               558                 21,948                33
+                                                                             2.0               422                 15,535                31
+product i at each zone l from a heterogeneous Poisson
+                                                                             2.5               415                 19,254                30
+distribution, with mean values for each product and     3.0               221                 20,465                27
+customer zone shown in table 11 in Tsiakis et  al.     3.5               221                 23,838                27
+(2001). Although we only consider uncertainties in                                                                           Note. For the supply chain optimization problem with ϵ   0:04, δ
+product demand in this case, other uncertainties (e.g.,     0:01 and α   0:05.
+in unit production and transportation costs) can be
+handled in a similar manner.                                                        Regardless of the number of samples required, the
+                                            number of active sets observed at termination has
+5.2.3. Numerical Results. To demonstrate the effects                                                 been consistently small. This observation bodes well
+of varying the hyper-parameter values, we ran the                                                   with domain experts who develop a good sense of the
+DiscoverMass algorithm on the problem with the                                                           constraints that are likely to be important based on
+same set of parameter values as the optimal power                                                              their experience over the years, and use them as a ba-
+ﬂow experiments for α   0:05, δ   0:01, and ϵ   0:04, but                                                                    sis for arriving at heuristic solutions under time pres-
+for varying values of γ in the range from 1.2 to 3.0 to                                                            sure. Intuitively, because of comparative advantages
+show how it affects the total number of samples M +                                                            that different regions might have (e.g., through wages,
+WM needed at termination. Figure 8 shows the total                                                              taxes, and duties) on the costs of handling and trans-
+number of samples for each γ, whereas Table 3 lists the                                                       porting products, it makes sense for just a few strate-
+number of iterations M, the number of discovered active                                                            gic arrangements to be economic in practice.
+sets KM, and the window length for each value of γ.
+  From Figure 8, we observe that the minimizing val-
+ue of γ for this example is around 1.9. The number of    5.3. Shortest Path Routing
+active sets discovered KM and the number of iterations    In this section, we discuss a shortest path routing
+M has been observed to be small across the values of    problem. The section does not include numerical com-
+γ, as seen in Table 3. Although M and KM decreases    putations but serves as a theoretically interesting ex-
+with increasing values of γ, the increase in window   ample because theoretical arguments based on opti-
+size WM dominates at higher values of γ, thereby af-    mality can be used to show that only a small number
+fecting the total number of samples required.             of active sets are relevant.
+
+Figure 8. Total Number of Samples M + WM Needed at Termination of the DiscoverMass Algorithm for Varying Values of γ
+
+
+
+
+
+Note. For the supply chain optimization problem with ϵ   0:04, δ   0:01, and α   0:05.
+
+=== PAGE 17 ===
+                                                                               Misra, Roald, and Ng: Learning for Constrained Optimization
+16                                                        INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS
+
+5.3.1. Problem Formulation. We consider a shortest   As before, each active set here corresponds to sub-
+path routing problem on a directed graph G  (V,E),    graphs where a subset of the edges have been re-
+with costs  cij ≥0 deﬁned on each edge (i,j) ∈E. The   moved. In the case of the shortest tree problem (14),
+shortest path routing problem of travelling from a    the subgraph corresponds to the shortest path tree
+source s to destination t can be formulated as            rooted at s (see Remark 1). Because there is only one
+                                                  unique path between pairs of nodes in a tree, the min          cij fij,                                  (13a)
+       f    (i,j)∈E                                                shortest path for a s-t query is easily reconstructed
+                                                                                                                                                              ⎧⎪⎪⎪⎪⎪⎨ 1      if i   t                 from the shortest path tree rooted at s. By solving it
+   s:t:             fji −            fij   −1   if i   s      ∀i ∈V,       for each node s ∈V, we have |V| trees from which we
+                                                  can reconstruct all shortest paths.          j:(j,i)∈E       j:(i,j)∈E                       ⎪⎪⎪⎪⎪⎩ 0    otherwise
+                                                   Given a distribution P(s,t) on the source-destination
+                                                 (13b)                                                                 pairs, we can run DiscoverMass to ﬁnd the important ac-
+               fij ≥0   ∀(i,j) ∈E:                          (13c)    tive sets with sufﬁcient probability mass. In light of the
+                                                      previous discussion, the active sets at optimality onlyWe refer the interested reader to Krarup and Rørbech
+                                               depend on the source s, and therefore, the algorithm is(2004) and references therein for an overview of solv-
+                                                             affected only by the marginal distribution of s given bying it through linear optimization.
+                                                         P(s)     t∈VP(s,t). In networks where |V|  is not too  As the only inequalities are on the nonnegativity
+                                                                 large, we can simply store the spanning trees (corre-constraints, active constraints correspond to ﬂow vari-
+                                                  sponding to the nonactive constraints at optimum) forables being set to 0. If we remove the subset of the
+                                                     each vertex i ∈V. When the size of |V| is prohibitivelyedges that correspond to the optimal active set from
+                                                                 large, DiscoverMass automatically identiﬁes a smallerthe graph, the remaining subgraph contains the short-
+                                             number of important active sets. Furthermore, becauseest path.
+                                                         the number of active sets is at most |V|, which may be
+                                                            large but still linear in the size of the system (≪2|V|),5.3.2. Active Set Identification. We consider a setting
+                                        we can use the low-complexity system characterizationwhere the vector of costs c is ﬁxed but the source and
+                                                            in Theorem 3 to conclude that DiscoverMass will termi-destination pairs (s, t) are changing. This corresponds to
+                                                        nate in O(|V|) iterations with high probability.varying the right-hand side of the linear equality con-
+straints in (13). The parameter set in this case is ﬁnite   Remark 1. We wish to emphasize that the active set of
+with cardinality O(|V|2). To place this case within our    constraints correspond to edges that have been re-
+setting, we can assume that the source-destination pairs   moved. It is the edges corresponding to nonactive con-
+are chosen at random from the set of all possible pairs ac-     straints that form the shortest path (respectively, tree).
+cording to some given distribution. In this case, the num-
+                                            Remark 2. There has been related work by Thomsen
+ber of possible optimal active sets to (13) is equal to the
+                                                                et al. (2012) on caching the results of shortest paths fornumber of possible parameter values, that is, O(|V|2).
+                                                           location services for faster retrieval that does node-
+  There is a related problem where the number of opti-
+                                                          pair frequency counting. By contrast, we do frequency
+mal active sets is O(|V|), from which we can reconstruct
+                                                     counting at the level of shortest-path trees and allow
+the shortest path efﬁciently. The intuition for it comes
+                                                            for generalization to other classes of optimization
+from observing that the shortest paths from s to each
+                                                     problems.destination in V \{s} often shares the same set of edges.
+By Bellman’s principle of optimality, every shortest   Remark 3. It can be argued that the reduction (in com-
+path from s to t that goes through  i is made by the    plexity of possible optimal active sets) from O(2|V|) to
+shortest path from s to i followed by the shortest path    O(|V|2) comes from our knowledge of the unique
+from i to t. Therefore, the union of all such paths will    queries that can be made in the data. The subsequent
+form a spanning tree rooted in s, which can be found by    reduction from O(|V|2) to O(|V|) demonstrates the
+solving the following linear optimization:                scope for potential improvements by incorporating in-
+                                                     formation about the structure of optimal solutions. min          cij fij,                                   (14a)
+        f    (i,j)∈E
+                                                   6. Conclusion                        1          if i ∈V\{s}
+    s:t:            fji −            fij                     ∀i ∈V,   We present an approach to learn the mapping from a set
+           j:(j,i)∈E       j:(i,j)∈E     1−|V|   if i   s                  of uncertain input parameters to the optimal solution
+                                                   (14b)    for parametric programs. Our target application is engi-
+                                                    neered systems, where optimization problems used in
+              fij ≥0  ∀(i,j) ∈E:                             (14c)                                                          operational  decision  making  are  typically  solved
+
+=== PAGE 18 ===
+Misra, Roald, and Ng: Learning for Constrained Optimization
+INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS                                                17
+
+repeatedly, but with varying input parameters. Our ap-        IEEE Conf. Decision Control, vol. 2 (IEEE, New York), 1187–
+proach is based on learning the active sets of constraints         1192.
+                                                                            Christie RD, Wollenberg BF, Wangensteen  I (2000) Transmission
+at the optimal solution, and in particular devising an al-                                                            management in the deregulated environment. Proc. IEEE 88(2):
+gorithm which uses the distribution over the input pa-         170–195.
+rameters to identify the most important active sets that     Coffrin C, Bent R, Sundar K, Ng Y, Lubin M (2018) Powermodels.jl:
+are likely to be optimal. By relying on active sets, we are      An open-source framework for exploring power ﬂow formula-
+able to exploit the knowledge of the exact mathematical           tions. Proc. Power Systems Comput. Conf. (IEEE, New York) 1–8.
+                                                          Dunning I, Huchette J, Lubin M (2017) JuMP: A modeling language
+model of the optimization problem and reliably enforce
+                                                                                  for mathematical optimization. SIAM Rev. 59(2):295–320.
+constraints, which is critical in safety relevant systems.                                                                          Fisac JF, Akametalu AK, Zeilinger MN, Kaynama S, Gillula J, Tom-
+The viability of learning active sets and the performance           lin CJ (2018) A general safety framework for learning-based
+of our approach is validated using a series of experi-          control in uncertain robotic systems. IEEE Trans. Automatic Con-
+ments based on optimization problems used in electric            trol 64(7): 2737–2752.
+grid operation, supply chain optimization and shortest    Fuchs AN, Jones C, Morari M (2010) Optimized decision trees for
+                                                                          point location in polytopic data sets-application to explicit mpc.
+path routing. The prediction step in this paper used the
+                                                                                   Proc. Amer. Control Conf. (IEEE, New York), 5507–5512.
+so-called ensemble policy. In future work, we will ex-     Garcia J, Fern´andez F (2015) A comprehensive survey on safe rein-
+plore classiﬁcation and ranking algorithms to learn the         forcement learning. J. Machine Learn. Res. 16(1):1437–1480.
+mapping between the realization of the uncertain pa-    Geyer T, Torrisi FD, Morari M (2008) Optimal complexity reduction
+rameter onto the optimal active set. Further topics of ex-          of polyhedral piecewise afﬁne systems. Automatica J. IFAC 44(7):
+                                                                          1728–1740.ploration include application to long-term planning and
+                                                     Good IJ (1953) The population frequencies of species and the esti-
+multistage optimization problems.                                                                   mation of population parameters. Biometrika 40(3-4):237–264.
+                                                                Grigg C, Wong P, Albrecht P, Allan R, Bhavaraju M, Billinton R,
+Endnotes                                                 Chen Q, et al (1999) The IEEE Reliability Test System-1996. A
+1 When there are multiple optimal solutions, the degeneracy can be          report prepared by the reliability test system task force of the
+handled by using any consistent tie-breaking rule, such that the          application of probability methods subcommittee. IEEE Trans.
+same realization ω will always be mapped to the same optimal ac-         Power Systems 14(3):1010–1020.
+tive set.                                                       Herceg M, Mariethoz S, Morari M (2013) Evaluation of piecewise af-
+2                                                             ﬁne control law via graph traversal. Proc. Eur. Control Conf.
+  It should be noted that the empirical probability of success is
+                                                                            (IEEE, New York), 3083–3088.
+closely related to the out-of-sample rate of discovery. Specifically,
+                                                     Huang X, Kwiatkowska M, Wang S, Wu M (2017) Safety veriﬁcation
+P(p∗)  1 −ROoS.
+                                                                             of deep neural networks. Proc. Internat. Conf. Computer Aided
+                                                                                 Veriﬁcation (Springer, Berlin), 3–29.
+                                                            IEEE PES Task Force (2017) PGLib optimal power ﬂow benchmarks.
+References
+                                                                    Accessed October 4, 2017, https://github.com/power-grid-lib/
+Achiam J, Held D, Tamar A, Abbeel P (2017) Constrained policy op-
+                                                                                 pglib-opf.
+     timization. Proc. Internat. Conf. Machine Learn. “(PMLR)”, 22–31.
+                                                                            Jafargholi M, Peyrl H, Zanarini A, Herceg M, Mari´ethoz S (2014)
+Alvarez AM, Louveaux Q, Wehenkel L (2017) A machine learning-
+                                                                            Accelerating space traversal methods for explicit model predic-
+    based approximation of strong branching. INFORMS J. Comput.
+                                                                                    tive control via space partitioning trees. Proc. Eur. Control Conf.
+     29(1):185–195.
+                                                                            (IEEE, New York), 103–108.
+Bayat F, Johansen TA, Jalali AA (2011) Using hash tables to manage
+                                                                 Johansen TA, Grancharova A (2003) Approximate  explicit con-
+    the time-storage complexity in a point location problem: Appli-
+                                                                              strained linear model predictive control via orthogonal search     cation to explicit model predictive control. Automatica  J. IFAC
+                                                                                           tree. IEEE Trans. Automated Control 48(5):810–815.     47(3):571–577.
+                                                            Karg B, Lucia S (2020) Efﬁcient representation and approximation ofBayat F, Johansen TA, Jalali AA (2012) Flexible piecewise function
+                                                              model predictive control laws via deep learning. IEEE Trans.    evaluation methods based on truncated binary search trees and
+                                                                                 Cybernetics 50(9):3866–3878.     lattice representation in explicit mpc. IEEE Trans. Control Sys-
+                                                                          Khalil EB, Dilkina B, Nemhauser GL, Ahmed S, Shao Y (2017)    tems Tech. 20(3):632–640.
+Bemporad A, Borrelli F, Morari M (2002a) Model predictive control         Learning to run heuristics in tree search. Proc. 26th Internat.
+    based on  linear programming—The  explicit  solution. IEEE           Joint Conf. Artiﬁcial Intelligence (AAAI Press, Palo Alto, CA),
+     Trans. Automatic Control 47(12):1974–1985.                               659–666.
+Bemporad A, Morari M, Dua V, Pistikopoulos EN (2002b) The ex-    Krarup J, Rørbech MN (2004) LP formulations of the shortest path
+      plicit linear quadratic regulator for constrained systems. Auto-          tree problem. 4OR 2(4):259–274.
+     matica J. IFAC 38(1):3–20.                                      Kruber M, L¨ubbecke ME, Parmentier A (2017) Learning when to
+Bezanson J, Edelman A, Karpinski S, Shah VB (2017) Julia: A fresh         use a decomposition. Proc. Internat. Conf. AI OR Techniques Con-
+    approach to numerical computing. SIAM Rev. 59(1):65–98.                  straint Programming Combin. Optim. Problems (Springer, Berlin),
+Birchﬁeld AB, Xu T, Gegner KM, Shetye KS, Overbye TJ (2017) Grid         202–210.
+     structural characteristics as validation criteria for synthetic net-     Lesieutre BC, Molzahn DK, Borden AR, DeMarco CL (2011) Exam-
+    works. IEEE Trans. Power Systems 32(4):3258–3265.                       ining the limits of the application of semideﬁnite programming
+Bonami P, Lodi A, Zarpellon G (2018) Learning a classiﬁcation of          to power ﬂow problems. Proc. 49th Allerton Conf (IEEE, New
+    mixed-integer quadratic programming problems. Proc. Internat.          York), 1492–1499.
+     Conf.  Integration  Constraint Programming  Artiﬁcial  Intelligence     Li F, Bo R (2010) Small test systems for power system economic
+    Oper. Res. (Springer, Berlin), 595–604.                                      studies. Proc. IEEE PES General Meeting (IEEE, New York), 1–4.
+Borrelli L, Baotic T, Bemporad A, Morari T (2001) Efﬁcient on-line      Lillicrap TP, Hunt JJ, Pritzel A, Heess N, Erez T, Tassa Y, Silver D,
+    computation  of  constrained  optimal  control.  Proc.  40th           et  al.  (2019) Continuous  control with deep  reinforcement
+
+=== PAGE 19 ===
+                                                                               Misra, Roald, and Ng: Learning for Constrained Optimization
+18                                                        INFORMS Journal on Computing, Articles in Advance, pp. 1–18, © 2021 INFORMS
+
+
+     learning.  Preprint, submitted  July  5,  https://arxiv.org/abs/   Ng Y, Misra S, Roald LA, Backhaus S (2018) Statistical learning
+     1509.02971.                                                                 for DC optimal power ﬂow. Proc. Power Systems Comput. Conf.
+Lu T, Zinkevich M, Boutilier C, Roy B, Schuurmans D (2017) Safe         (IEEE, New York), 1–7.
+    exploration for identifying linear systems via robust optimiza-     Price JE, Goodin J (2011) Reduced network modeling of WECC as a
+     tion. Preprint, submitted November 30, https://arxiv.org/abs/        market design prototype. Proc. IEEE PES General Meeting (IEEE,
+     1711.11165.                                       New York), 1–6.
+McAllester DA, Schapire RE (2000) On the convergence rate of    Thomsen JR, Yiu ML, Jensen CS (2012) Effective caching of shortest
+                                                                        paths for location-based services. Proc. ACM SIGMOD Internat.    Good-Turing estimators. Proc. 13th Annual Conf. Comput. Learn.
+                                                                                Conf. Management Data (ACM, New York), 313–324.    Theory (Morgan Kaufmann Publishers Inc., San Francisco, CA),
+                                                               Tøndel P, Johansen TA, Bemporad A (2003) Evaluation of piecewise
+     1–6.
+                                                                     afﬁne control via binary search tree. Automatica J. IFAC 39(5):
+McDiarmid C (1989) On the method of bounded differences. Surveys
+                                                                          945–950.
+     in Combin., 1989: Invited Papers Twelfth British Combin. Conf.
+                                                                          Tsiakis P, Shah N, Pantelides CC (2001) Design of multi-echelon
+    (Cambridge University Press, Cambridge, UK), 148–188.                                                                    supply chain networks under demand  uncertainty.  Indust.
+Mnih V, Kavukcuoglu K, Silver D, Rusu AA, Veness J, Bellemare                                                                           Engrg. Chemistry Res. 40(16):3585–3604.
+   MG, Graves A, et al (2015) Human-level control through deep                                                      Van Hasselt H, Guez A, Silver D (2016) Deep Reinforcement Learning
+    reinforcement learning. Nature 518(7540):529.                            with Double q-Learning, vol. 16 (AAAI, Palo Alto, CA).
+Moldovan TM, Abbeel P (2012) Safe exploration in markov decision    Zhang  J, Xiu X (2018) Kd tree-based approach for point location
+     processes. Proc. 29th Internat. Conf. Machine Learn. (Omnipress),        problem in explicit model predictive control.  J. Franklin Inst.
+    1451–1458.                                                              355(13):5431–5451.
+Ng Y, Roald LA, Misra S (2020) Github repository for identifying opti-    Zhang J, Xiu X, Xie Z, Hu B (2016) Using a two-level structure to
+    mal active constraints. Accessed August 5, 2020, https://github.       manage the point location problem in explicit model predictive
+    com/yeesian/MLforOpt.                                                    control. Asian J. Control 18(3):1075–1086.

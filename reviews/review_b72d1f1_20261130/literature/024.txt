@@ -1,0 +1,838 @@
+
+=== PAGE 1 ===
+                Scalable Bayesian Optimization Using Deep Neural Networks
+
+
+
+          Jasper Snoek∗                                                    JSNOEK@SEAS.HARVARD.EDU
+        Oren Rippel†∗                                                          RIPPEL@MATH.MIT.EDU
+         Kevin Swersky§                                                KSWERSKY@CS.TORONTO.EDU
+        Ryan Kiros§                                                        RKIROS@CS.TORONTO.EDU
+         Nadathur Satish‡                                     NADATHUR.RAJAGOPALAN.SATISH@INTEL.COM
+        Narayanan Sundaram‡                                     NARAYANAN.SUNDARAM@INTEL.COM
+        Md. Mostofa Ali Patwary‡                                      MOSTOFA.ALI.PATWARY@INTEL.COM
+         Prabhat⋆                                                             PRABHAT@LBL.GOV
+        Ryan P. Adams∗                                                     RPA@SEAS.HARVARD.EDU2015           ∗Harvard University, School of Engineering and Applied Sciences
+           †Massachusetts Institute of Technology, Department of Mathematics
+            §University of Toronto, Department of Computer ScienceJul
+             ‡Intel Labs, Parallel Computing Lab
+                   Lawrence Berkeley National Laboratory13    ⋆NERSC,
+
+                         Abstract                         1. Introduction
+
+              Bayesian optimization is an effective methodol-         Recently, the ﬁeld of machine learning has seen unprece-
+             ogy for the global optimization of functions with         dented growth due to a new wealth of data, increases in
+               expensive evaluations. It relies on querying a dis-         computational power, new algorithms, and a plethora of
+                 tribution over functions deﬁned by a relatively         exciting new applications. As researchers tackle more am-[stat.ML]              cheap surrogate model. An accurate model for          bitious problems, the models they use are also becoming
+                  this distribution over functions is critical to the       more sophisticated. However, the growing complexity of
+                effectiveness of the approach, and is typically ﬁt        machine learning models inevitably comes with the intro-
+               using Gaussian processes (GPs). However, since         duction of additional hyperparameters. These range from
+            GPs scale cubically with the number of obser-         design decisions such as the shape of a neural network
+                 vations, it has been challenging to handle objec-          architecture, to optimization parameters such as learning
+                 tives whose optimization requires many evalua-           rates, to regularization hyperparameters such as weight de-
+                  tions, and as such, massively parallelizing the op-          cay. Proper setting of these hyperparameters is critical for
+                 timization.                                         performance on difﬁcult problems.
+                In this work, we explore the use of neural net-                                                                There are many methods for optimizing over hyperparame-
+             works as an alternative to GPs to model dis-                                                                                     ter settings, ranging from simplistic procedures like grid or
+                 tributions over functions.  We show that per-                                                          random search (Bergstra & Bengio, 2012), to more sophis-
+              forming adaptive basis function regression with a                                                                              ticated model-based approaches using random forests (Hut-
+                neural network as the parametric form performs                                                                                     ter et al., 2011) or Gaussian processes (Snoek et al., 2012).arXiv:1502.05700v2         competitively with state-of-the-art GP-based ap-                                                                 Bayesian optimization is a natural framework for model-
+               proaches, but scales linearly with the number                                                                 based global optimization of noisy, expensive black-box
+                of data rather than cubically. This allows us to                                                                           functions. It offers a principled approach to modeling un-
+               achieve a previously intractable degree of paral-                                                                                 certainty, which allows exploration and exploitation to be
+                 lelism, which we apply to large scale hyperpa-                                                                           naturally balanced during the search.  Perhaps the most
+               rameter optimization, rapidly ﬁnding competitive                                                        commonly used model for Bayesian optimization is the
+             models on benchmark object recognition tasks                                                                 Gaussian process (GP) due to its simplicity and ﬂexibility
+               using convolutional networks, and image caption                                                                             in terms of conditioning and inference.
+               generation using neural language models.
+                                                              However, a major drawback of GP-based Bayesian opti-
+                              nd                                     mization is that inference time grows cubically in the num-
+           Proceedings of the 32    International Conference on Machine
+                                                                      ber of observations, as  it necessitates the inversion of a           Learning, Lille, France, 2015. JMLR: W&CP volume 37. Copy-
+             right 2015 by the author(s).                                  dense covariance matrix. For problems with a very small
+
+=== PAGE 2 ===
+                               Scalable Bayesian Optimization Using Deep Neural Networks
+
+number of hyperparameters, this has not been an issue, as    of interest.  Conditioned on a prior over the functional
+the minimum is often discovered before the cubic scaling    form and a set of N observations of input-target pairs
+renders further evaluations prohibitive. As the complex-  D = {(xn, yn)}Nn=1, the relatively cheap posterior over
+ity of machine learning models grows, however, the size    functions is then queried to reason about where to seek the
+of the search space grows as well, along with the number    optimum of the expensive function of interest. The promise
+of hyperparameter conﬁgurations that need to be evaluated    of a new experiment is quantiﬁed using an acquisition func-
+before a solution of sufﬁcient quality is found. Fortunately,     tion, which, applied to the posterior mean and variance,
+as models have grown in complexity, computation has be-    expresses a trade-off between exploration and exploitation.
+come signiﬁcantly more accessible and it is now possible    Bayesian optimization proceeds by performing a proxy op-
+to train many models in parallel. A natural solution to    timization over this acquisition function in order to deter-
+the hyperparameter search problem is to therefore combine    mine the next input to evaluate.
+large-scale parallelism with a scalable Bayesian optimiza-
+                                                       Recent innovation has resulted in signiﬁcant progress in
+tion method. The cubic scaling of the GP, however, has
+                                                       Bayesian optimization, including elegant theoretical re-
+made it infeasible to pursue this approach.
+                                                                     sults (Srinivas et al., 2010; Bull, 2011; de Freitas et al.,
+The goal of this work is to develop a method for scaling    2012), multitask and transfer optimization (Krause & Ong,
+Bayesian optimization, while still maintaining its desirable    2011; Swersky et  al., 2013; Bardenet et  al., 2013) and
+ﬂexibility and characterization of uncertainty. To that end,    the application to diverse tasks such as sensor set selec-
+we propose the use of neural networks to learn an adaptive     tion (Garnett et al., 2010), the tuning of adaptive Monte
+set of basis functions for Bayesian linear regression. We re-    Carlo (Mahendran et al., 2012) and robotic gait control (Ca-
+fer to this approach as Deep Networks for Global Optimiza-    landra et al., 2014b).
+tion (DNGO). Unlike a standard Gaussian process, DNGO
+                                                                Typically, GPs have been used to construct the distribu-
+scales linearly with the number of function evaluations—
+                                                                 tion over functions used in Bayesian optimization, due to
+which, in the case of hyperparameter optimization, corre-
+                                                                     their ﬂexibility, well-calibrated uncertainty, and analytic
+sponds to the number of models trained—and is amenable
+                                                               properties (Jones, 2001; Osborne et  al., 2009).  Recent
+to stochastic gradient training. Although it may seem that
+                                                 work has sought to improve the performance of the GP ap-
+we are merely moving the problem of setting the hyper-
+                                                        proach through accommodating higher dimensional prob-
+parameters of the model being tuned to setting them for
+                                                      lems (Wang et al., 2013; Djolonga et al., 2013), input non-
+the tuner itself, we show that for a suitable set of design
+                                                                     stationarities (Snoek et al., 2014) and initialization through
+choices it is possible to create a robust, scalable, and effec-
+                                                           meta-learning (Feurer et al., 2015). Random forests, which
+tive Bayesian optimization system that generalizes across
+                                                               scale linearly with the data, have also been used success-
+many global optimization problems.
+                                                                   fully for algorithm conﬁguration by Hutter et al. (2011)
+We demonstrate the effectiveness of DNGO on a number    with empirical estimates of model uncertainty.
+of difﬁcult problems, including benchmark problems for
+                                               More speciﬁcally, Bayesian optimization seeks to solve the
+Bayesian optimization, convolutional neural networks for
+                                                         minimization problem
+object recognition, and multi-modal neural language mod-
+els for image caption generation. We ﬁnd hyperparameter             x⋆= argmin f(x) ,                 (1)
+settings that achieve competitive with state-of-the-art re-                        x∈X
+sults of 6.37% and 27.4% on CIFAR-10 and CIFAR-100    where we take X  to be a compact subset of RK.  In
+respectively, and BLEU scores of 25.1 and 26.7 on the Mi-    our work, we build upon the standard GP-based approach
+crosoft COCO 2014 dataset using a single model and a 3-    of Jones (2001) which uses a GP surrogate and the ex-
+model ensemble.                                           pected improvement acquisition function (Mockus et al.,
+                                                           1978).   For the surrogate model hyperparameters Θ,
+2. Background and Related Work                        let σ2(x; Θ) = Σ(x, x; Θ) be the marginal predictive vari-
+                                                       ance of the probabilistic model, µ(x; D, Θ) be the predic-
+2.1. Bayesian Optimization                                      tive mean, and deﬁne
+
+Bayesian optimization is a well-established strategy for the                          f(xbest) −µ(x; D, Θ)
+                                                              γ(x) =                                   ,          (2)
+global optimization of noisy, expensive black-box func-                           σ(x; D, Θ)
+tions (Mockus et al., 1978). For an in-depth review, see
+                                                    where f(xbest) is the lowest observed value. The expectedLizotte (2008), Brochu et al. (2010) and Osborne et al.
+                                                    improvement criterion is deﬁned as(2009). Bayesian optimization relies on the construction
+of a probabilistic model that deﬁnes a distribution over        aEI(x; D, Θ) =                                     (3)
+objective functions from the input space to the objective
+                                                             σ(x; D, Θ) [γ(x)Φ(γ(x)) + N(γ(x); 0, 1)]  .
+
+=== PAGE 3 ===
+                               Scalable Bayesian Optimization Using Deep Neural Networks
+
+Here Φ(·) is the cumulative distribution function of a stan-     statistical technique which scales linearly in the number
+dard normal, and N(·; 0, 1) is the density of a standard nor-    of observations, and cubically in the basis function dimen-
+mal.  Note that numerous alternate acquisition functions     sionality. This allows us to explicitly trade off evaluation
+and combinations thereof have been proposed (Kushner,    time and model capacity. As such, we form the basis using
+1964; Srinivas et al., 2010; Hoffman et al., 2011), which    the very ﬂexible and powerful non-linear functions deﬁned
+could be used without affecting the analytic properties of    by the neural network.
+our approach.
+                                                                     First of all, without loss of generality and assuming com-
+                                                             pact support for each input dimension, we scale the in-
+2.2. Bayesian Neural Networks                                                           put space to the unit hypercube. We denote by φ(·) =
+The application of Bayesian methods to neural networks     [φ1(·), . . . , φD(·)]T the vector of outputs from the last
+has a rich history in machine learning (MacKay, 1992; Hin-    hidden layer of the network, trained on inputs and tar-
+ton & van Camp, 1993; Buntine & Weigend, 1991; Neal,    gets D := {(xn, yn)}Nn=1 ⊂RK × R. We take these to
+1995; De Freitas, 2003). The goal of Bayesian neural net-    be our set of basis functions.  In addition, deﬁne Φ to
+works is to uncover the full posterior distribution over the    be the design matrix arising from the data and this basis,
+network weights in order to capture uncertainty, to act as    where Φnd = φd(xn) is the output design matrix, and y
+a regularizer, and to provide a framework for model com-    the stacked target vector.
+parison. The full posterior is, however, intractable for most                                                     These basis functions are parameterized via the weights
+forms of neural networks, necessitating expensive approx-                                                     and biases of the deep neural network, and these param-
+imate inference or Markov chain Monte Carlo simulation.                                                                   eters are trained via backpropagation and stochastic gradi-
+More recently, full or approximate Bayesian inference has                                                              ent descent with momentum. In this training phase, a linear
+been considered for small pieces of the overall architecture.                                                           output layer is also ﬁt. This procedure can be viewed as a
+For example, in similar spirit to this work, L´azaro-Gredilla                                            maximum a posteriori (MAP) estimate of all parameters
+& Figueiras-Vidal (2010); Hinton & Salakhutdinov (2008)                                                                 in the network. Once this “basis function neural network”
+and Calandra et al. (2014a) considered inference over just                                                         has been trained, we replace the MAP-parameterized out-
+the last layer of a neural network. Alternatively, variational                                                           put layer with a Bayesian linear regressor that captures un-
+approaches are developed in Kingma & Welling (2014);                                                                 certainty in the weights. See Section 3.1.2 for a more elab-
+Rezende et al. (2014) and Mnih & Gregor (2014), where                                                               orate explanation of this choice.
+a neural network is used in a variational approximation to
+the posterior distribution over the latent variables of a di-   The predictive mean µ(x; Θ) and variance σ2(x; Θ) of the
+rected generative neural network.                        model are then given by (see Bishop, 2006)
+
+                                                                µ(x; D, Θ) = mTφ(x) + η(x) ,            (4)
+3. Adaptive Basis Regression with Deep                                                                                        1
+  Neural Networks                                          σ2(x; D, Θ) = φ(x)TK−1φ(x) +          (5)                                                                              β
+
+A key limitation of GP-based Bayesian optimization is that                                                    where
+the computational cost of the technique scales cubically in
+the number of observations, limiting the applicability of the        m = βK−1ΦT ˜y ∈RD                  (6)
+approach to objectives that require a relatively small num-
+                                   K = βΦT Φ + Iα ∈RD×D.            (7)
+ber of observations to optimize. In this work, we aim to
+replace the GP traditionally used in Bayesian optimization
+with a model that scales in a less dramatic fashion, but re-    Here, η(x) is a prior mean function which is described in
+tains most of the GP’s desirable properties such as ﬂexi-    Section 3.1.3, and ˜y = y −η(x). In addition, α, β ∈Θ
+bility and well-calibrated uncertainty. Bayesian neural net-    are regression model hyperparameters. We integrate out α
+works are a natural consideration, not least because of the    and β using slice sampling (Neal, 2000) according to the
+theoretical relationship between Gaussian processes and    methodology of Snoek et al. (2012) over the marginal like-
+inﬁnite Bayesian neural networks (Neal, 1995; Williams,     lihood, which is given by
+1996). However, deploying these at a large scale is very                                          D     Ncomputationally expensive.                                    log p(y | X, α, β) =    log α +    log β −N log(2π)
+                                                                      2        2        2
+As such, we take a pragmatic approach and add a Bayesian       −β ||˜y −Φm||2 −α mTm −1 log |K| .  (8)
+linear regressor to the last hidden layer of a deep neural              2              2        2
+network, marginalizing only the output weights of the net
+while using a point estimate for the remaining parameters.      It is clear that the computational bottleneck of this proce-
+This results in adaptive basis regression, a well-established    dure is the inversion of K. However, note that the size of
+
+=== PAGE 4 ===
+                                Scalable Bayesian Optimization Using Deep Neural Networks
+
+                                                              the Spearmint (Snoek et al., 2014) package to minimize the
+  6000                                                   average relative loss on a series of benchmark global op-
+         DNGO (Neural Network)                     timization problems. We tuned a global learning rate, mo-
+  5000       Spearmint (GP)                        mentum, layer sizes, ℓ2 normalization penalties for each set
+                                                             of weights and dropout rates (Hinton et al., 2012) for each
+  4000                                                                     layer. Interestingly, the optimal conﬁguration featured noIteration
+                                                         dropout and very modest ℓ2 normalization. We suspect that
+per 3000                                                     dropout, despite having an approximate correction term,
+                                                          causes noise in the predicted mean resulting in a loss of pre-
+  2000
+                                                                   cision. The optimizer instead preferred to restrict capacitySeconds
+                                                              via a small number of hidden units. Namely, the optimal
+  1000
+                                                                 architecture is a deep and narrow network with 3 hidden
+                                                                layers and approximately 50 hidden units per layer. We use
+     0
+      0        500      1000      1500      2000        the same architecture throughout our empirical evaluation,
+                Number of Observations                  and this architecture is illustrated in Figure 2(d).
+
+Figure 1. The time per suggested experiment for our method com-    3.1.2. MARGINAL LIKELIHOOD VS MAP ESTIMATE
+pared to the state-of-the-art GP based approach from Snoek et al.
+                                                 The standard empirical Bayesian approach to adaptive ba-(2014) on the six dimensional Hartmann function. We ran each
+algorithm on the same 32 core system with 80GB of RAM ﬁve     sis regression is to maximize the marginal likelihood with
+times and plot the mean and standard deviation.                    respect to the parameters of the basis (see Equation 8), thus
+                                                             taking the model uncertainty into account.  However, in
+                                                              the context of our method, this requires evaluating the gra-
+this matrix grows with the output dimensionality D, rather     dient of the marginal likelihood, which requires inverting
+than the number of observations N as in the GP case. This    a D × D matrix on each update of stochastic gradient de-
+allows us to scale to signiﬁcantly more observations than     scent. As this makes the optimization of the net signiﬁ-
+with the GP as demonstrated in Figure 1.                      cantly slower, we take a pragmatic approach and optimize
+                                                              the basis using a point estimate and apply the Bayesian
+3.1. Model details                                               linear regression layer post-hoc. We found that both ap-
+                                                         proaches gave qualitatively and empirically similar results,
+3.1.1. NETWORK ARCHITECTURE                       and as such we in practice employ the more efﬁcient one.
+
+A natural concern with the use of deep networks is that
+                                                             3.1.3. QUADRATIC PRIORthey often require signiﬁcant effort to tune and tailor to spe-
+ciﬁc problems. One can consider adjusting the architecture   One of the advantages of Bayesian optimization is that it
+and tuning the hyperparameters of the neural network as    provides natural avenues for incorporating prior informa-
+itself a difﬁcult hyperparameter optimization problem. An     tion about the objective function and search space. For ex-
+additional challenge is that we aim to create an approach    ample, when choosing the boundaries of the search space,
+that generalizes across optimization problems. We found    a typical assumption has been that the optimal solution lies
+that design decisions such as the type of activation function    somewhere in the interior of the input space. However, by
+used signiﬁcantly altered the performance of the Bayesian    the curse of dimensionality, most of the volume of the space
+optimization routine. For example, in Figure 2 we see that     lies very close to its boundaries.  Therefore, we select a
+the commonly used rectiﬁed linear (ReLU) function can   mean function η(x) (see Equation 4) to reﬂect our subjec-
+lead to very poor estimates of uncertainty, which causes     tive prior beliefs that the function is coarsely approximated
+the Bayesian optimization routine to explore excessively.    by a convex quadratic function centered in the bounded
+Since the bounded tanh function results in smooth func-    search region, i.e.,
+tions with realistic variance, we use this nonlinearity in this
+work; however, if the smoothness assumption needs to be                                                                η(x) = λ + (x −c)T Λ(x −c)           (9)
+relaxed, a combination of rectiﬁed linear functions with a
+tanh function only on the last layer can also be used in order
+                                                    where c is the center of the quadratic, λ is an offset and Λ
+to bound the basis.
+                                                         a diagonal scaling matrix. We place a Gaussian prior with
+In order to tune any remaining hyperparameters, such as the   mean 0.5 (the center of the unit hypercube) on c, horse-
+width of the hidden layers and the amount of regulariza-    shoe (Carvalho et al., 2009) priors on the diagonal elements
+tion, we used GP-based Bayesian optimization. For each   Λkk ∀k ∈{1, . . . , K} and integrate out b, λ and c using
+of one to four layers we ran Bayesian optimization using     slice sampling over the marginal likelihood.
+
+=== PAGE 5 ===
+                               Scalable Bayesian Optimization Using Deep Neural Networks
+
+
+
+                                                                                                                                                         y
+
+    1.5                                                                      1.5                                                           3
+
+    1.0                                                                      1.0
+                                                                                                                              2                                                  TanH
+
+    0.5                                                                      0.5
+                                                                                                                              1
+    0.0                                                                      0.0                                                                                            TanH
+    0.5                                                                      0.5                                                           0
+
+    1.0                                                                      1.0                                                            1
+                                                                                                                                          TanH
+    1.5                                                                      1.5                                                            2
+
+    2.0                                                                      2.0
+                                                                                                                              3
+                                                                                                                                                    x
+    2.50.0         0.2         0.4         0.6         0.8         1.0        2.50.0         0.2         0.4         0.6         0.8         1.0         0.0         0.2         0.4         0.6         0.8
+             (a) TanH Units                    (b) ReLU + TanH Units                     (c) ReLU Units                        (d)
+
+
+Figure 2. A comparison of the predictive mean and uncertainty learned by the model when using 2(a) only tanh, 2(c) only rectiﬁed linear
+(ReLU) activation functions or 2(b) ReLU’s but a tanh on the last hidden layer. The shaded regions correspond to standard deviation
+envelopes around the mean. The choice of activation function signiﬁcantly modiﬁes the basis functions learned by the model. Although
+the ReLU, which is the standard for deep neural networks, is highly ﬂexible, we found that its unbounded activation can lead to extremely
+large uncertainty estimates. Subﬁgure 2(d) illustrates the overall architecture of the DNGO model. Dashed lines correspond to weights
+that are marginalized.
+
+
+The horseshoe is a so-called one-group prior for inducing     integrating out the output layer weights:
+sparsity and is a somewhat unusual choice for the weights
+of a regression model. Here we choose it because it 1) has
+                                                              P[c = 1 | x, D, Ψ] =support only on the positive reals, leading to convex func-
+tions, and 2) it has a large spike at zero with a heavy tail, re-          Z                                          (10)                                                  P [c = 1 | x, D, w, Ψ] P(w; Ψ)dw .
+sulting in strong shrinkage for small values while preserv-         w
+ing large ones. This last effect is important for handling
+model misspeciﬁcation as it allows the quadratic effect to
+disappear and become a simple offset if necessary.            In this case, we use a Laplace approximation to the pos-
+                                                                           terior.  For noisy constraints we perform Bayesian lo-
+3.2. Incorporating input space constraints                     gistic regression, using a logistic likelihood function for
+                                         P [c = 1 | x, D, w, Ψ].  For noiseless constraints, we re-
+Many problems of interest have complex, possibly un-
+                                                            place the logistic function with a step function.
+known bounds, or exhibit undeﬁned behavior in some re-
+gions of the input space. These regions can be character-
+                                                                   3.3. Parallel Bayesian Optimization
+ized as constraints on the search space. Recent work (Gel-
+bart et al., 2014; Snoek, 2013; Gramacy & Lee, 2010) has    Obtaining a closed form expression for the joint acquisi-
+developed approaches for modeling unknown constraints in     tion function across multiple inputs is intractable in gen-
+GP-based Bayesian optimization by learning a constraint     eral (Ginsbourger & Riche, 2010). However, a successful
+classiﬁer and then discounting expected improvement by   Monte Carlo strategy for parallelizing Bayesian optimiza-
+the probability of constraint violation.                          tion was developed in Snoek et al. (2012). The idea is to
+                                                           marginalize over the possible outcomes of currently run-More speciﬁcally, deﬁne cn ∈{0, 1} to be a binary in-
+                                                         ning experiments when making a decision about a new ex-dicator of the validity of input xn.   Also, denote the
+                                                         periment to run. Following this strategy, we use the pos-sets of valid and invalid inputs as V = {(xn, yn) | cn = 1}
+                                                                      terior predictive distribution given by Equations 4 and 5 toand I = {(xn, yn) | cn = 0},  respectively.   Note  that
+                                                            generate a set of fantasy outcomes for each running experi-D := V ∪I. Lastly, let Ψ be the collection of constraint
+                                                   ment which we then use to augment the existing dataset. Byhyperparameters.  The modiﬁed expected improvement
+                                                          averaging over sets of fantasies, we can perform approxi-function can be written as
+                                                    mate marginalization when computing EI for a candidate
+                                                                  point. We note that this same idea works with the constraint
+ aCEI(x; D, Θ, Ψ) = aEI(x; V, Θ)P [c = 1 | x, D, Ψ]  .     network, where instead of computing marginalized EI, we
+                                                   would compute the marginalized probability of violating a
+                                                                  constraint.
+
+In this work, to model the constraint surface, we similarly    To  that  end,  given  currently  running  jobs  with  in-
+replace the Gaussian process with the adaptive basis model,    puts  {xj}Jj=1,  the  marginalized  acquisition  function
+
+=== PAGE 6 ===
+                               Scalable Bayesian Optimization Using Deep Neural Networks
+
+
+       Experiment         # Evals    SMAC        TPE           Spearmint      DNGO
+
+       Branin (0.398)          200    0.655 ± 0.27    0.526 ± 0.13     0.398 ± 0.00   0.398 ± 0.00
+       Hartmann6 (-3.322)     200  −2.977 ± 0.11  −2.823 ± 0.18  −3.3166 ± 0.02  −3.319 ± 0.00
+        Logistic Regression     100        8.6 ± 0.9        8.2 ± 0.6       6.88 ± 0.0    6.89 ± 0.04
+     LDA (On grid)          50    1269.6 ± 2.9    1271.5 ± 3.5     1266.2 ± 0.1   1266.2 ± 0.0
+     SVM (On grid)         100     24.1 ± 0.1       24.2 ± 0.0       24.1 ± 0.1     24.1 ± 0.1
+
+
+
+Table 1. Evaluation of DNGO on global optimization benchmark problems versus scalable (TPE, SMAC) and non-scalable (Spearmint)
+Bayesian optimization methods. All problems are minimization problems. For each problem, each method was run 10 times to produce
+error bars.
+
+
+aMCEI(·; D, Θ, Ψ) is given by                               Method                Test BLEU
+aMCEI(x; D, {xj}Jj=1, Θ, Ψ) =                            Human Expert LBL            24.3
+                                                                    Regularized LSTM            24.3
+     Z
+         aCEI(x; D ∪{(xj, yj)}Jj=1, Θ, Ψ)                            Soft-Attention LSTM          24.3
+                                                           10 LSTM ensemble            24.4
+    × P {cj, yj}Jj=1 | D, {x}Jj=1 dy1...dyndc1...dcn .              Hard-Attention LSTM         25.0
+
+                                                                     Single LBL                25.1
+When this strategy is applied to a GP, the cost of comput-                                                           2 LBL ensemble             25.9
+ing EI for a candidate point becomes cubic in the size of the                                                           3 LBL ensemble             26.7
+augmented dataset. This restricts both the number of run-
+ning experiments that can be tolerated, as well as the num-     Table 2. Image caption generation results using BLEU-4 on the
+ber of fantasy sets used for marginalization. With DNGO     Microsoft COCO 2014 test set.  Regularized and ensembled
+it is possible to scale both of these up to accommodate a   LSTM results are reported in Zaremba et al. (2015). The baseline
+                                             LBL tuned by a human expert and the Soft and Hard Attentionmuch higher degree of parallelism.
+                                                          models are reported in Xu et al. (2015). We see that ensembling
+Finally, following the approach of Snoek et al. (2012) we     our top models resulting from the optimization further improves
+integrate out the hyperparameters of the model to obtain     results signiﬁcantly. We noticed that there were distinct multiple
+our ﬁnal integrated acquisition function. For each iteration     local optima in the hyperparameter space, which may explain the
+of the optimization routine we pick the next input, x∗, to     dramatic improvement from ensembling a small subset of models.
+evaluate according to
+
+      x∗= argmax aMCEI(x; D, {xj}Jj=1) ,     (11)    To demonstrate the effectiveness of our approach, we com-
+                x
+                                                           pare DNGO to these scalable model-based optimization
+where                                                             variants, as well as the input-warped Gaussian process
+  aMCEI(x; D, {xj}Jj=1) =                            method of Snoek et al. (2014) on the benchmark set of con-
+       Z                                         (12)    tinuous problems from the HPOLib package (Eggensperger
+           aMCEI(x; D, {xj}Jj=1, Θ, Ψ) dΘdΨ.             et al., 2013). As Table 1 shows, DNGO signiﬁcantly out-
+                                                        performs SMAC and TPE, and is competitive with the
+                                                       Gaussian process approach. This shows that, despite vast
+4. Experiments
+                                                     improvements in scalability, DNGO retains the statistical
+4.1. HPOLib Benchmarks                                 efﬁciency of the Gaussian process method in terms of the
+                                                  number of evaluations required to ﬁnd the minimum.
+In the  literature, there exist several other methods for
+model-based optimization. Among these, the most popular
+                                                                   4.2. Image Caption Generation
+variants in machine learning are the random forest-based
+SMAC procedure (Hutter et al., 2011) and the tree Parzen    In this experiment, we explore the effectiveness of DNGO
+estimator (TPE) (Bergstra et al., 2011). These are faster to    on a practical and expensive problem where highly paral-
+ﬁt than a Gaussian process and scale more gracefully with     lel evaluation is necessary to make progress in a reason-
+large datasets, but this comes at the cost of a more heuristic    able amount of time. We consider the task of image cap-
+treatment of uncertainty. By contrast, DNGO provides a     tion generation using multi-modal neural language models.
+balance between scalability and the Bayesian marginaliza-    Speciﬁcally, we optimize the hyperparameters of the log-
+tion of model parameters and hyperparameters.                 bilinear model (LBL) from Kiros et al. (2014) to maximize
+
+=== PAGE 7 ===
+                               Scalable Bayesian Optimization Using Deep Neural Networks
+
+
+
+
+
+         (a) “A person riding a wave in the ocean.”                  (b) “A bird sitting on top of a ﬁeld.”         (c) “A horse is riding
+                                                                                                      a horse.”
+
+Figure 3. Sample test images and generated captions from the best LBL model on the COCO 2014 dataset. The ﬁrst two captions
+sensibly describe the contents of their respective images, while the third is offensively inaccurate.
+
+
+the BLEU score of a validation set from the recently re-         Layer type       # Filters  Window   Stride
+leased COCO dataset (Lin et al., 2014). In our experiments,                                                                     Convolution           96     3 × 3
+each evaluation of this model took an average of 26.6 hours.
+                                                                     Convolution           96     3 × 3
+We optimize learning parameters such as learning rate,        Max pooling                  3 × 3       2
+momentum and batch size; regularization parameters like
+                                                                     Convolution          192     3 × 3
+dropout and weight decay for word and image representa-
+tions; and architectural parameters such as the context size,           Convolution          192     3 × 3
+whether to use the additive or multiplicative version, the           Convolution          192     3 × 3
+size of the word embeddings and the multi-modal represen-        Max pooling                  3 × 3       2
+tation size 1. The ﬁnal parameter is the number of factors,
+                                                                     Convolution          192     3 × 3
+which is only relevant for the multiplicative model. This
+                                                                     Convolution          192     1 × 1adds an interesting challenge, since it is only relevant for
+half of the hyperparameter space. This gives a total of 11           Convolution       10/100     1 × 1
+hyperparameters. Even though this number seems small,          Global averaging               6 × 6
+this problem offers a number of challenges which render                                                                Softmax
+its optimization quite difﬁcult.  For example, in order to
+not lose any generality, we choose broad box constraints
+for the hyperparameters; this, however, renders most of the     Table 3. Our convolutional neural network architecture.  This
+volume of the model space infeasible.  In addition, quite     choice was chosen to be maximally generic. Each convolution
+a few of the hyperparameters are categorical, which intro-     layer is followed by a ReLU nonlinearity.
+duces severe non-stationarities in the objective surface.
+
+Nevertheless, one of the advantages of a scalable method is
+the ability to highly parallelize hyperparameter optimiza-    the test set. This is remarkable, as the LBL is a relatively
+tion. In this way, high quality settings can be found after    simple approach. Ensembling this top model with the sec-
+only a few sequential steps. To test DNGO in this scenario,    ond and third best (under the validation metric) LBL mod-
+we optimize the log-bilinear model with up to 800 parallel     els resulted in a test-set BLEU score 2 of 26.7, signiﬁcantly
+evaluations.                                              outperforming the LSTM-based approaches. We noticed
+                                                                   that there were distinct multiple local optima in the hyper-Running between 300 and 800 experiments in parallel (de-
+                                                         parameter space, which may explain the dramatic improve-termined by cluster availability), we proposed and evalu-
+                                                   ment from ensembling a small number of models. We showated approximately 2500 experiments—the equivalent of
+                                                                   qualitative examples of generated captions on test imagesover 2700 CPU days—in less than one week. Using the
+                                                                 in Figure 3. Further ﬁgures showing the BLEU score as aBLEU-4 metric, we optimized the validation set perfor-
+                                                             function of the iteration of Bayesian optimization are pro-mance and the best LBL model found by DNGO out-
+                                                         vided in the supplementary.performs recently proposed models using LSTM recurrent
+neural networks (Zaremba et al., 2015; Xu et al., 2015) on                                                    2We have veriﬁed that our BLEU score evaluation is consistent
+                                                                   across reported results. We used a beam search decoding for our    1Details are provided in the supplementary material.
+                                                                                 test predictions with the LBL model.
+
+=== PAGE 8 ===
+                               Scalable Bayesian Optimization Using Deep Neural Networks
+
+   Method           CIFAR-10  CIFAR-100                 1.0
+                                                                                             Current best
+    Maxout               9.38%      38.57%                 0.9
+    DropConnect           9.32%        N/A
+                                                                                           0.8
+    Network in network      8.81%      35.68%                                                                                                                                   error
+    Deeply supervised       7.97%      34.57%                 0.7
+   ALL-CNN             7.25%      33.71%
+                                                                                           0.6
+    Tuned CNN          6.37%      27.4%
+                                                                                           0.5                                                                                                                                                                                                                                                                     Validation
+Table 4. We use our algorithm to optimize validation set error as           0.4
+a function of various hyperparameters of a convolutional neural
+network. We report the test errors of the models with the optimal           0.3
+hyperparameter conﬁgurations, as compared to current state-of-            0           50          100         150         200
+                                                                                        Iteration #
+the-art results.
+                                                                 Figure 4. Validation errors on CIFAR-100 corresponding to dif-
+                                                                        ferent hyperparameter conﬁgurations as evaluated over time.
+                                                           These are represented as a planar histogram, where the shade of4.3. Deep Convolutional Neural Networks
+                                                             each bin indicates the total count within it. The current best vali-
+Finally, we use DNGO on a pair of highly competitive     dation error discovered is traced in black. This projection demon-
+deep learning visual object recognition benchmark prob-     strates the exploration-versus-exploitation paradigm of Bayesian
+lems. We tune the hyperparameters of a deep convolutional     optimization, in which the algorithm trades off visiting unex-
+                                                                  plored parts of the space, and focusing on parts which showneural network on the CIFAR-10 and CIFAR-100 datasets.
+                                                                 promise.
+Our approach is to establish a single, generic architecture,
+and specialize it to various tasks via individualized hyper-
+parameter tuning. As such, for both datasets, we employed
+the same generic architecture inspired by the conﬁguration     that the parallelized automated hyperparameter tuning pro-
+proposed in Springenberg et al. (2014), which was shown    cedure obtains models that are highly competitive with the
+to attain strong classiﬁcation results. This architecture is     state-of-the-art in just a few sequential steps.
+detailed in Table 5.
+                                   A comprehensive overview of the setup, the architecture,
+For this architecture, we tuned the momentum, learning    the tuning and the optimum conﬁguration can be found in
+rate, ℓ2 weight decay coefﬁcients, dropout rates, standard    the supplementary material.
+deviations of the random i.i.d. Gaussian weight initializa-
+tions, and corruption bounds for various data augmenta-
+                                                        5. Conclusion
+tions:  global perturbations of hue, saturation and value,
+random scalings, input pixel dropout and random horizon-    In this paper, we introduced deep networks for global op-
+tal reﬂections. We optimized these over a validation set of     timization, or DNGO, which enables efﬁcient optimization
+10,000 examples drawn from the training set, running each    of noisy, expensive black-box functions. While this model
+network for 200 epochs. See Figure 4 for a visualization of    maintains desirable properties of the GP such as tractabil-
+the hyperparameter tuning procedure.                             ity and principled management of uncertainty,  it greatly
+                                                             R          improves its scalability from cubic to linear as a functionWe performed the optimization on a cluster of Intel ⃝Xeon
+    TM                                                        of the number of observations. We demonstrate that while
+Phi   coprocessors, with 40 jobs running in parallel using
+                                                                      this model allows efﬁcient computation, its performance is
+a kernel library that has been highly optimized for efﬁcient
+                               R            TM                       nevertheless competitive with existing state-of-the-art ap-computation on the Intel⃝Xeon Phi   coprocessor3. For
+                                                         proaches for Bayesian optimization. We demonstrate em-
+the optimal hyperparameter conﬁguration found, we ran a
+                                                                    pirically that it is especially well suited to massively paral-
+ﬁnal experiment for 350 epochs on the entire training set,
+                                                                            lel hyperparameter optimization.
+and report its result.
+                                                    While adaptive basis regression with neural networks pro-
+Our  optimal  models  for CIFAR-10  and CIFAR-100
+                                                            vides one approach to the enhancement of scalability, other
+achieved test errors of 6.37% and 27.4% respectively. A
+                                                     models may also present promise.  One promising line
+comparison to published state-of-the-art results (Goodfel-
+                                                             of work, for example by Nickson et al. (2014), is to in-
+low et al., 2013; Wan et al., 2013; Lin et al., 2013; Lee et al.,
+                                                           troduce a similar methodology by instead employing the
+2014; Springenberg et al., 2014) is given in Table 4. We see
+                                                             sparse Gaussian process as the underlying probabilistic
+   3Available     at   https://github.com/orippel/    model (Snelson & Ghahramani, 2005; Titsias, 2009; Hens-
+micmat                                      man et al., 2013).
+
+=== PAGE 9 ===
+                               Scalable Bayesian Optimization Using Deep Neural Networks
+
+6. Acknowledgements                                 de Freitas, N., Smola, A. J., and Zoghi, M.  Exponential regret
+                                                             bounds for Gaussian process bandits with deterministic obser-
+This work was supported by the Director, Ofﬁce of Science, Of-        vations. In ICML, 2012.
+ﬁce of Advanced Scientiﬁc Computing Research, Applied Math-
+ematics program of the U.S. Department of Energy under Con-     Djolonga, J., Krause, A., and Cevher, V. High dimensional Gaus-
+tract No. DE-AC02-05CH11231. This work used resources of the        sian process bandits. In Advances in Neural Information Pro-
+National Energy Research Scientiﬁc Computing Center, which is       cessing Systems, 2013.
+supported by the Ofﬁce of Science of the U.S. Department of En-
+ergy under Contract No. DE-AC02-05CH11231. We would like     Eggensperger, K., Feurer, M., Hutter, F., Bergstra, J., Snoek, J.,
+to acknowledge the NERSC systems staff, in particular Helen He       Hoos, H., and Leyton-Brown, K. Towards an empirical founda-
+and Harvey Wasserman, for providing us with generous access to        tion for assessing Bayesian optimization of hyperparameters.
+the Babbage Xeon Phi testbed.                                         In NIPS Workshop on Bayesian Optimization in Theory and
+                                                                         Practice, 2013.
+The image caption generation computations in this paper were run
+on the Odyssey cluster supported by the FAS Division of Science,     Feurer, M., Springenberg, T., and Hutter, F. Initializing Bayesian
+Research Computing Group at Harvard University. We would like       hyperparameter optimization via meta-learning. In AAAI Con-
+to acknowledge the FASRC staff and in particular James Cuff for        ference on Artiﬁcial Intelligence, 2015.
+providing generous access to Odyssey.
+                                                                     Garnett, R., Osborne, M. A., and Roberts, S. J. Bayesian opti-
+Jasper Snoek is a fellow in the Harvard Center for Research on                                                                   mization for sensor set selection. In International Conference
+Computation and Society. Kevin Swersky is the recipient of an      on Information Processing in Sensor Networks, 2010.
+Ontario Graduate Scholarship (OGS). This work was partially
+funded by NSF IIS-1421780, the Natural Sciences and Engineer-     Gelbart, M. A., Snoek, J., and Adams, R. P. Bayesian optimiza-
+ing Research Council of Canada (NSERC) and the Canadian In-        tion with unknown constraints. In Uncertainty in Artiﬁcial In-
+stitute for Advanced Research (CIFAR).                                   telligence, 2014.
+
+                                                                 Ginsbourger,  D. and  Riche,  R.  L.    Dealing  with  asyn-
+References                                                         chronicity  in  parallel Gaussian process based  global op-
+                                                                           timization.  http://hal.archives-ouvertes.fr/
+Bardenet, R., Brendel, M., K´egl, B., and Sebag, M. Collaborative
+                                                   hal-00507632, 2010.
+  hyperparameter tuning. In ICML, 2013.
+                                                               Goodfellow, I. J., Warde-Farley, D., Mirza, M., Courville, A. C.,
+Bergstra, J. and Bengio, Y. Random search for hyper-parameter
+                                                             and Bengio, Y. Maxout networks. In ICML, 2013.
+   optimization. Journal of Machine Learning Research, 13:281–
+   305, 2012.                                                           Gramacy, R. B. and Lee, H. K. H. Optimization under unknown
+                                                                            constraints, 2010. arXiv:1004.4027.Bergstra, J. S., Bardenet, R., Bengio, Y., and K´egl, B. Algorithms
+   for hyper-parameter optimization. In Advances in Neural In-                                                        Hensman, J., Fusi, N., and Lawrence, N. Gaussian processes for
+   formation Processing Systems. 2011.                                                                     big data. In Uncertainty in Artiﬁcial Intelligence, 2013.
+Bishop, C. M.   Pattern Recognition and Machine Learning.
+                                                                 Hinton, G. E. and van Camp, D. Keeping neural networks simple
+   Springer-Verlag New York, Inc., 2006.                                                          by minimizing the description length of the weights. In ACM
+                                                                Conference on Computational Learning Theory, 1993.Brochu, E., Brochu, T., and de Freitas, N. A Bayesian interac-
+   tive optimization approach to procedural animation design. In
+                                                                 Hinton, G. E. and Salakhutdinov, R.  Using deep belief nets
+  ACM SIGGRAPH/Eurographics Symposium on Computer An-
+                                                                           to learn covariance kernels for Gaussian processes.  In Ad-
+   imation, 2010.
+                                                                vances in neural information processing systems, pp. 1249–
+Bull, A. D. Convergence rates of efﬁcient global optimization al-       1256, 2008.
+   gorithms. Journal of Machine Learning Research, (3-4):2879–
+                                                                 Hinton, G. E., Srivastava, N., Krizhevsky, A., Sutskever,  I.,  2904, 2011.
+                                                             and Salakhutdinov, R.  Improving neural networks by pre-
+Buntine, W. L. and Weigend, A. S. Bayesian back-propagation.       venting co-adaptation of feature detectors.   arXiv preprint
+  Complex systems, 5(6):603–643, 1991.                             arXiv:1207.0580, 2012.
+
+Calandra,  R.,  Peters,  J., Rasmussen, C. E., and Deisenroth,    Hoffman, M., Brochu, E., and de Freitas, N. Portfolio allocation
+  M. P.  Manifold Gaussian processes for regression.  preprint        for Bayesian optimization. In Uncertainty in Artiﬁcial Intelli-
+   arXiv:1402.5876, 2014a.                                          gence, 2011.
+
+Calandra, R., Peters, J., Seyfarth, A., and Deisenroth, M. P. An     Hutter, F., Hoos, H. H., and Leyton-Brown, K. Sequential model-
+   experimental evaluation of Bayesian optimization on bipedal       based optimization for general algorithm conﬁguration.  In
+   locomotion. In International Conference on Robotics and Au-       Learning and Intelligent Optimization 5, 2011.
+   tomation, 2014b.
+                                                                    Jones, D. R. A taxonomy of global optimization methods based on
+Carvalho, C. M., Polson, N. G., and Scott, J. G. Handling sparsity       response surfaces. Journal of Global Optimization, 21, 2001.
+   via the horseshoe. In Artiﬁcial Intelligence and Statistics, 2009.
+                                                         Kingma, D.  P. and Welling, M.   Auto-encoding variational
+De Freitas, J. F.  Bayesian methods for neural networks. PhD       Bayes. In International Conference on Learning Representa-
+   thesis, Trinity College, University of Cambridge, 2003.                tions, 2014.
+
+=== PAGE 10 ===
+                               Scalable Bayesian Optimization Using Deep Neural Networks
+
+
+Kiros, R., Salakhutdinov, R., and Zemel, R. S. Multimodal neural    Snoek, J., Larochelle, H., and Adams, R. P.  Practical Bayesian
+  language models. In ICML, 2014.                                  optimization of machine learning algorithms. In Advances in
+                                                               Neural Information Processing Systems, 2012.
+Krause, A. and Ong, C. S. Contextual Gaussian process bandit
+   optimization.  In Advances in Neural Information Processing    Snoek, J., Swersky, K., Zemel, R. S., and Adams, R. P.  Input
+   Systems, 2011.                                                warping for Bayesian optimization of non-stationary functions.
+                                                                      In ICML, 2014.
+Kushner, H. J. A new method for locating the maximum point of
+  an arbitrary multipeak curve in the presence of noise. Journal                                                                 Springenberg, J. T., Dosovitskiy, A., Brox, T., and Riedmiller,
+   of Basic Engineering, 86, 1964.                                                   M. A. Striving for simplicity: The all convolutional net. CoRR,
+                                                                   abs/1412.6806, 2014.  URL http://arxiv.org/abs/L´azaro-Gredilla, M. and Figueiras-Vidal, A. R. Marginalized neu-
+                                                    1412.6806.   ral network mixtures for large-scale regression.  Neural Net-
+   works, IEEE Transactions on, 21(8):1345–1351, 2010.
+                                                                         Srinivas, N., Krause, A., Kakade, S., and Seeger, M. Gaussian
+Lee, C.-Y., Xie, S., Gallagher, P., Zhang, Z., and Tu, Z. Deeply       process optimization in the bandit setting: no regret and exper-
+   supervised nets. In Deep Learning and Representation Learn-       imental design. In ICML, 2010.
+   ing Workshop, NIPS, 2014.
+                                                              Swersky, K., Snoek, J., and Adams, R. P.  Multi-task Bayesian
+Lin, M., Chen, Q., and Yan, S.  Network in network.  CoRR,        optimization.  In Advances in Neural Information Processing
+   abs/1312.4400, 2013.  URL http://arxiv.org/abs/       Systems, 2013.
+  1312.4400.
+                                                                              Titsias, M. K. Variational learning of inducing variables in sparse
+Lin, T.-Y., Maire, M., Belongie, S., Hays, J., Perona, P., Ramanan,       Gaussian processes. In International Conference on Artiﬁcial
+   D., Doll´ar, P., and Zitnick, C. L. Microsoft COCO: Common        Intelligence and Statistics, pp. 567–574, 2009.
+   objects in context.  In ECCV 2014, pp. 740–755. Springer,
+  2014.                                                Wan, L., Zeiler, M. D., Zhang, S., LeCun, Y., and Fergus, R. Reg-
+                                                                           ularization of neural networks using dropconnect.  In ICML,
+Lizotte, D. Practical Bayesian Optimization. PhD thesis, Univer-       2013.
+   sity of Alberta, Edmonton, Alberta, 2008.
+                                                       Wang, Z., Zoghi, M., Hutter, F., Matheson, D., and de Freitas, N.
+MacKay, D. J. A practical Bayesian framework for backpropaga-                                                                Bayesian optimization in high dimensions via random embed-
+   tion networks. Neural computation, 4(3):448–472, 1992.                                                                         dings. In IJCAI, 2013.
+
+Mahendran, N., Wang, Z., Hamze, F., and de Freitas, N. Adaptive
+                                                                 Williams, C. K. I. Computing with inﬁnite networks. In Advances MCMC with Bayesian optimization. In Artiﬁcial Intelligence
+                                                                           in Neural Information Processing Systems, 1996.  and Statistics, 2012.
+
+Mnih, A. and Gregor, K. Neural variational inference and learning    Xu, K., Ba, J., Kiros, R., Cho, K., Courville, A., Salakhutdinov,
+   in belief networks. In ICML, 2014.                                    R., Zemel, R., and Bengio, Y. Show, attend and tell: Neural
+                                                            image caption generation with visual attention. arXiv preprint
+Mockus,  J., Tiesis, V., and Zilinskas, A.  The application of       arXiv:1502.03044v2, 2015.
+  Bayesian methods for seeking the extremum. Towards Global
+   Optimization, 2, 1978.                                      Zaremba, W., Sutskever, I., and Vinyals, O. Recurrent neural net-
+                                                         work regularization. arXiv preprint arXiv:1207.0580, 2015.
+Neal, R. Slice sampling. Annals of Statistics, 31:705–767, 2000.
+
+Neal, R. M. Bayesian learning for neural networks. PhD thesis,
+   University of Toronto, 1995.                       Supplementary Material
+
+Nickson, T., Osborne, M. A., Reece, S., and Roberts, S.  Au-
+                                           A. Convolutional neural network experiment  tomated machine learning using stochastic algorithm tuning.
+  NIPS Workshop on Bayesian Optimization, 2014.               speciﬁcations
+
+Osborne, M. A., Garnett, R., and Roberts, S. J.  Gaussian pro-     In this section we elaborate on the details of the network archi-
+   cesses for global optimization. In Learning and Intelligent Op-     tecture, training and the meta-optimization. In the following sub-
+   timization, 2009.                                                  sections we elaborate on the hyperparametrization scheme. The
+                                                                        priors on the hyperparameters as well as their optimal conﬁgura-
+Rezende, D. J., Mohamed, S., and Wierstra, D. Stochastic back-     tions for the two datasets can be found in Table 6.
+   propagation and variational inference in deep latent Gaussian
+  models. In ICML, 2014.
+                                                           A.1. Architecture
+Snelson, E. and Ghahramani, Z. Sparse Gaussian processes using
+                                                      The model architecture is speciﬁed in Table 5.   pseudo-inputs. In Advances in Neural Information Processing
+   Systems, pp. 1257–1264, 2005.
+                                                           A.2. Data augmentation
+Snoek, J.  Bayesian Optimization and Semiparametric Models
+   with Applications to Assistive Technology. PhD thesis, Uni-   We corrupt each input in a number of ways. Below we describe
+   versity of Toronto, Toronto, Canada, 2013.                      our parametrization of these corruptions.
+
+=== PAGE 11 ===
+                               Scalable Bayesian Optimization Using Deep Neural Networks
+
+     Layer type       # Filters  Window   Stride           ﬁcient W. We apply dropout on the outputs of the max pooling
+                                                                           layers, and tune these rates D1, D2 separately.
+      Convolution           96     3 × 3
+
+      Convolution           96     3 × 3
+                                                           A.4. Testing procedure
+    Max pooling                  3 × 3       2
+                                           We evaluate the performance of the learned model by averag-
+      Convolution          192     3 × 3                    ing its log-probability predictions on 100 samples drawn from
+      Convolution          192     3 × 3                     the input corruption distribution, with masks drawn from the unit
+                                                               dropout distribution.
+      Convolution          192     3 × 3
+
+    Max pooling                  3 × 3       2
+                                              B. Additional ﬁgures for image caption
+      Convolution          192     3 × 3
+                                                 generation
+      Convolution          192     1 × 1
+                                                                   In Figures 5(a) and 5(b) we provide some additional visualization
+      Convolution       10/100     1 × 1                                                                   of the results from the image caption generation experiments from
+      Global averaging               6 × 6                    Section 4.2 to highlight the behavior of the Bayesian optimization
+                                                                         routine. Both ﬁgures show the validation BLEU-4 Score on MS
+      Softmax                                        COCO corresponding to different hyperparameter conﬁgurations
+                                                                   as evaluated over iterations of the optimization procedure. In Fig-
+                                                                  ure 5(a), these are represented as a planar histogram, where the
+Table 5. Our convolutional neural network architecture.  This    shade of each bin indicates the total count within it. The current
+choice was chosen to be maximally generic. Each convolution     best validation score discovered is traced in black. Figure 5(b)
+layer is followed by a ReLU nonlinearity.                       shows a scatter plot of the validation score of all the experiments
+                                                                        in the order in which they ﬁnished. Validation scores of 0 cor-
+                                                              respond to constraint violations. These ﬁgures demonstrate the
+HSV  We shift the hue, saturation and value ﬁelds of each input     exploration-versus-exploitation paradigm of Bayesian Optimiza-
+                                                                              tion, in which the algorithm trades off visiting unexplored partsby global constants bH ∼U(−BH, BH), bS ∼U(−BS, BS),
+bV ∼U(−BV , BV ). Similarly, we globally stretch the saturation     of the space, and focusing on parts which show promise.
+and value ﬁelds by global constants aS ∼U(   1    , 1 + AS),                                     1+AS
+aV ∼U(            1    , 1 + AV ).                           C. Multimodal neural language model        1+AV
+                                             hyperparameters
+Scalings  Each   input    is   scaled   by   some    factor
+s ∼U( 1+S1   , 1 + S).                                         C.1. Description of the hyperparameters
+
+                                           We optimize a total of 11 hyperparameters of the log-bilinear
+Translations  We crop each input to size 27 × 27, where the    model (LBL). Below we explain what these hyperparameters refer
+window is chosen randomly and uniformly.                               to.
+
+Horizontal reﬂections  Each input is reﬂected horizontally   Model  The LBL model has two variants, an additive model
+with a probability of 0.5.                                     where the image features are incorporated via an additive bias
+                                                                   term, and a multiplicative that uses a factored weight tensor to
+Pixel dropout  Each input element is dropped independently     control the interaction between modalities.
+and identically with some random probability D0.
+                                                    Context size  The goal of the LBL is to predict the next word
+                                                                given a sequence of words. The context size dictates the number
+A.3. Initialization and training procedure                                                                   of words in this sequence.
+We initialize the weights of each convolution layer m with i.i.d
+zero-mean Gaussians with standard deviation √Fmσ  where Fm is    Learning rate, momentum, batch size  These are opti-
+the number of parameters per ﬁlter for that layer. We chose this     mization parameters used during stochastic gradient learning of
+parametrization to produce activations whose variances are invari-     the LBL model parameters. The optimization over learning rate
+ant to ﬁlter dimensionality. We use the same standard deviation      is carried out in log-space, but the proposed learning rate is expo-
+for all layers but the input, for which we dedicate its own hyper-     nentiated before being passed to the training procedure.
+parameter σI as it oftentimes varies in scale from deeper layers in
+the network.                                       Hidden layer size  This controls the size of the joint hidden
+                                                                     representation for words and images.
+We train the model using the standard stochastic gradient descent
+and momentum optimizer. We use minibatch size of 128, and                                              Embedding size  Words are represented by feature embed-
+tune the momentum and learning rate, which we parametrize as                                                                 dings rather than one-hot vectors. This is the dimensionality of
+1 −0.1M and 0.1L respectively. We anneal the learning rate by                                                                     the embedding.
+a factor of 0.1 at epochs 130 and 190. We terminate the training
+after 200 epochs.
+                                                 Dropout A  regularization  parameter  that  determines  the
+We regularize the weights of all layers with weight decay coef-    amount of dropout to be added to the hidden layer.
+
+=== PAGE 12 ===
+                               Scalable Bayesian Optimization Using Deep Neural Networks
+
+
+
+
+                                                         25
+
+
+    25
+
+    20                                                                                                                                          Score 20
+  Score
+    15                                                    15
+  BLEU-4                                                                                                                                                              BLEU-4
+    Validation 105                                                                                                                                                                                                                                                             Validation 105
+
+                                      Current best
+
+     0      0          500        1000        1500        2000                  0
+                                                                    500       1000      1500      2000      2500
+                           Iteration #                                                                                                       Iteration #
+
+
+                        (a) Heatmap                                                         (b) Scatter Plot
+
+
+
+Figure 5. Validation BLEU-4 Score on MS COCO corresponding to different hyperparameter conﬁgurations as evaluated over time. In
+Figure 5(a), these are represented as a planar histogram, where the shade of each bin indicates the total count within it. The current best
+validation score discovered is traced in black. Figure 5(b) shows a scatter plot of the validation score of all the experiments in the order
+in which they ﬁnished. This projection demonstrates the exploration-versus-exploitation paradigm of Bayesian Optimization, in which
+the algorithm trades off visiting unexplored parts of the space, and focusing on parts which show promise.
+
+
+Context decay, Word decay  L2 regularization on the input
+and output weights respectively. Like the learning rate, these are
+optimized in log-space as they vary over several orders of magni-
+tude.
+
+Factors  The rank of the weight tensor. Only relevant for the
+multiplicative model.
+
+=== PAGE 13 ===
+                               Scalable Bayesian Optimization Using Deep Neural Networks
+
+
+
+
+
+    Hyperparameter            Notation  Support of prior  CIFAR-10 Optimum  CIFAR-100 Optimum
+
+   Momentum        M           [0.5, 2]            1.6242                1.3339
+    Learning rate           L            [1, 4]              2.7773                2.1205
+     Initialization deviation        σI           [0.5, 1.5]          0.83359               1.5570
+    Input initialization deviation  σ           [0.01, 1]           0.025370             0.13556
+   Hue shift             BH          [0, 45]            31.992                19.282
+    Saturation scale          AS          [0, 0.5]            0.31640              0.30780
+    Saturation shift          BS          [0, 0.5]            0.10546              0.14695
+    Value scale             AS          [0, 0.5]            0.13671              0.13668
+    Value shift             BS          [0, 0.5]            0.24140              0.010960
+     Pixel dropout            D0           [0, 0.3]            0.19921              0.00056598
+    Scaling                S            [0, 0.3]            0.24140              0.12463
+   L2 weight decay      W           [2, 5]              4.2734                3.1133
+    Dropout 1              D1           [0, 0.7]            0.082031             0.081494
+    Dropout 2              D2           [0, 0.7]            0.67265              0.38364
+
+
+            Table 6. Speciﬁcation of the hyperparametrization scheme, and optimal hyperparameter conﬁgurations found.
+
+
+
+
+
+          Hyperparameter  Support of prior         Notes            COCO Optimum
+
+          Model               {additive,multiplicative}                                additive
+           Context size          [3, 25]                                         5
+           Learning rate        [0.001, 10]               Log-space                0.43193
+         Momentum           [0, 0.9]                                           0.23269
+           Batch size           [20, 200]                                       40
+          Hidden layer size   [100, 2000]                                     441
+          Embedding size    {50, 100, 200}                                  100
+           Dropout              [0, 0.7]                                           0.14847
+         Word decay        [10−9, 10−3]             Log-space                2.98456−7
+           Context decay      [10−9, 10−3]             Log-space                1.09181−8
+            Factors              [50, 200]                   Multiplicative model only    -
+
+
+
+Table 7. Speciﬁcation of the hyperparametrization scheme, and optimal hyperparameter conﬁgurations found for the multimodal neural
+language model. For parameters marked log-space, the log is given to the Bayesian optimization routine and the result is exponentiated
+before being passed into the multimodal neural language model for training. Square brackets denote a range of parameters, while curly
+braces denote a set of options.

@@ -1,0 +1,3440 @@
+
+=== PAGE 1 ===
+The Value of Randomized Solutions in Mixed-Integer
+Distributionally Robust Optimization Problems
+Erick Delage∗1 and Ahmed Saif† 2
+1Department of Decision Sciences, HEC Montr´eal
+2Department of Industrial Engineering, Dalhousie University
+July 26, 2018
+Abstract
+Randomization refers to the process of taking decisions randomly according to the
+outcome of an independent randomization device such as a dice or a coin ﬂip. The
+concept is unconventional, and somehow counterintuitive, in the domain of mathe-
+matical programming, where deterministic decisions are usually sought even when the
+problem parameters are uncertain. However, it has recently been shown that using a
+randomized, rather than a deterministic, strategy in non-convex distributionally robust
+optimization (DRO) problems can lead to improvement in their objective values. It
+is still unknown, though, what is the magnitude of improvement that can be attained
+through randomization or how to numerically ﬁnd the optimal randomized strategy. In
+this paper, we study the value of randomization in mixed-integer DRO problems and
+show that it is bounded by the improvement achievable through its convex relaxation.
+Furthermore, we identify conditions under which the bound is tight. We then develop
+an algorithmic procedure, based on column generation, for solving two-stage linear
+DRO problems with randomization that can be used with both moment-based and
+Wasserstein ambiguity sets. Finally, we apply the proposed algorithm to solve three
+classical discrete DRO problems: the assignment problem, the uncapacitated facility
+location problem, and the capacitated facility location problem, and report numerical
+results that show the quality of our bounds and the computational performance of the
+proposed solution method.
+1
+Introduction
+Distributionally robust optimization (DRO) is a relatively new paradigm in decision
+making under uncertainty that has attracted considerable attention due to its favorable
+characteristics [26]. In DRO, we minimize the worst-case expected value of a random
+∗HEC Montr´eal, Montr´eal, Qu´ebec, H3T 2A7, Canada (erick.delage@hec.ca).
+†Dalhousie University, Halifax, Nova Scotia, B3J 1B6, Canada (Ahmed.Saif@dal.ca).
+
+=== PAGE 2 ===
+cost, i.e., taken with respect to a probability distribution that belongs to a distribu-
+tional ambiguity set. In fact, DRO can be considered both a unifying framework and
+a viable alternative to two classical approaches for dealing with uncertainty in deci-
+sion problems: stochastic programming (SP) and robust optimization (RO). Unlike SP,
+it alleviates the optimistic, and often unrealistic, assumption of the decision maker’s
+complete knowledge of the probability distribution governing the uncertain parame-
+ters. Hence, it can prevent the ex-post performance disappointment often referred to
+as the optimizer’s curse that is common in SP models [24]. Moreover, the DRO coun-
+terparts of many decision problems are more computationally tractable than their SP
+formulations. On the other hand, DRO avoids the inherent over-conservatism of RO
+that usually leads to poor expected performances, and allows for a better utilization
+of the available data. In this sense, it can be considered a data-driven approach. With
+a careful design of the ambiguity set, one can usually obtain a statistical guarantee on
+the out-of-sample performance of the DRO problem’s solution.
+Recently, Delage et al. [12] introduced the idea of exploiting randomized strategies
+in DRO problems that arise when using ambiguity averse risk measures, e.g., worst-
+case expected value, worst-case conditional value-at-risk, etc. A randomized strategy
+describes the process of implementing an action that depends on the outcome of an
+independent randomization device, such as a dice-roll or a coin-ﬂip. The concept is
+somewhat counterintuitive (and at ﬁrst sight computationally unattractive) in the do-
+main of mathematical programming, where the optimal decisions sought are usually
+deterministic ones even when the problem parameters are uncertain. In particular,
+Delage et al. [12, Theorem 13] showed that when the feasible set of a DRO prob-
+lem is nonconvex, deterministic decisions can be sub-optimal. More precisely, there
+might exist a randomized strategy that exposes the decision maker to a strictly lower
+risk (measured using an ambiguity averse risk measure) than what can be achieved
+by a deterministic one.
+Despite its signiﬁcance, this result is still more theoretical
+than practical given that it is still unclear how much improvement can be obtained
+in real application problems and whether optimal randomized strategies can be found
+eﬃciently.
+In this paper, we focus on studying the value of randomized solutions in DRO
+problems with a mixed-integer linear representable decision space. The contribution is
+three-fold.
+• On the theory side, we prove for the ﬁrst time that the value of randomization in
+mixed-integer DRO problems with convex cost functions and convex risk measure
+is bounded by the diﬀerence between the optimal values of the nominal DRO
+problem and that of its convex relaxation, which is typically straightforward to
+compute.
+Furthermore, we show that when the risk measure is an expected
+value and the cost function is aﬃne with respect to the decisions, this bound
+becomes tight and can be used to design an eﬃcient solution scheme. Finally,
+we demonstrate, for the ﬁrst time, how a ﬁnitely supported optimal randomized
+strategy always exists for this class of problems.
+• On the algorithmic side, we devise column generation algorithms for solving
+single-stage and two-stage linear DRO problems with randomization.
+Despite
+the theoretical complexity of the problem, these solution algorithms show sur-
+prisingly good performance.
+• We provide some empirical evidence that randomization can indeed signiﬁcantly
+
+=== PAGE 3 ===
+improve the performance of decisions.
+This is done using synthetic, yet real-
+istic, instances of three popular stochastic integer programming problems: an
+assignment problem, and both an uncapacitated and capacitated facility location
+problem. For some of the assignment problem test instances, a relative improve-
+ment of up to 31% in the worst-case expected cost was achievable by a randomized
+strategy compared to the best deterministic one. In comparison, the improvement
+achieved in facility location problems appears to be more modest.
+The rest of this paper is organized as follows. In the next section, we review the
+literature that is related to our work. We then motivate our work by solving a small
+example in Section 3 to illustrate how risk in mixed-integer DRO problems can be
+reduced through randomization. In Section 4, we study the relationship between ran-
+domization and convex relaxation and the structure of optimal randomized strategies.
+Section 5 encompasses the algorithmic part of the paper. We devise a two-layer col-
+umn generation algorithm for solving two-stage distributionally robust mixed-integer
+linear programming problems and explain how it can be modiﬁed to solve single-stage
+problems. This algorithm is used to solve three classical discrete problems in Section
+6: the capacitated and uncapacitated facility location problem, and the assignment
+problem. Section 7 presents numerical results for the aforementioned problems that
+demonstrate the value of randomized solutions and the performance of the proposed
+solution algorithms. Conclusions are drawn and directions for future research are pro-
+posed in Section 8. Finally, we note that all the proofs of our theorems are deferred to
+Appendix A.
+Notation. We use lower case letters for scalars and vectors and upper case letters for
+matrices. However, depending on the context, upper case letters are also used to
+denote random variables (e.g., X) or randomized strategies/distributions (e.g.,
+Fx). Special matrices and vectors used include I, identity matrix of appropriate
+size, e, all-ones vector of appropriate size and ei, vector of all zeros except for
+1 at position i. The operation [x⊺
+1 x⊺
+2]⊺is used to denote the concatenation of
+the vectors x1 and x2.
+We denote by R+ and Z the non-negative reals and
+the integers, respectively. F1 × F2 refers to a distribution on the product space
+such that for (ξ1, ξ2) ∼F1 × F2, ξ1 is independent of ξ2 and both have marginal
+distributions F1 and F2, respectively. We use C(X) to denote the convex hull of
+a set X, and ∆(X) as the set of all probability measures on the measurable space
+(X, BX ), with BX as the Borel σ-algebra over X.
+2
+Related Work
+The idea of using randomization in DRO problems is related to the concept of a mixed
+strategy in two-person zero-sum games [27], where players choose and communicate
+probability distributions over their respective set of actions. In both ﬁelds, a decision
+maker is considered to solve a minimax problem over a set of distributions.
+It is
+important, though, to note two diﬀerences between the use of randomization in DRO
+compared to game theory. First, the notion of an “adversary” is not explicit in DRO
+problems but rather follows from axiomatic assumptions that are made about how the
+decision maker perceives risk in an ambiguous environment. Second, randomization in
+DRO raises signiﬁcant computational challenges given that such models can employ
+
+=== PAGE 4 ===
+risk measures that are non-linear with respect to the distribution function and optimize
+over highly structured distribution sets deﬁned on a continuous parameters space (e.g.,
+the Wasserstein-based ambiguity sets proposed by Mohajerin Esfahani and Kuhn [21]).
+Comparatively, zero-sum games usually treat risk aversion using expected utility, which
+is linear with respect to the distribution functions, and consider discrete action spaces
+and a simple probability simplex for the distribution sets.
+Our study of randomized strategies in DRO problems is also related to some re-
+cent unpublished and independent work of Bertsimas et al. [7], who studied RO in
+combinatorial optimization problems against an adaptive online adversary, which acts
+after the decision maker but can only exploit information about the decision maker’s
+randomized strategy as opposed to the exact action that is implemented (see Ben-
+David et al. [5] for an application of this concept in online optimization). Similarly as
+shown in Delage et al. [12] for this kind of problems, an ambiguity averse risk neutral
+decision maker can strictly beneﬁt from using randomized instead of a pure strategy.
+They also show that the value of randomization can be computed in polynomial time if
+the cost function is linear and the nominal problem is tractable. They, however, leave
+open the question of identifying an optimal randomized strategy. This work signiﬁ-
+cantly extends these results to the case where a general risk measure, cost function,
+and ambiguity set are used, and propose numerical schemes for determining optimal
+randomized strategies.
+Another closely related work is that of Mastin et al. [19]. These authors studied
+a randomized version of a regret minimization problem, where the optimizing player
+selects a probability distribution (corresponding to a mixed strategy) over solutions
+and the adversary selects a cost function with knowledge of the players distribution,
+but not of its realization. They studied two special cases of uncertainty, namely uncer-
+tainty representable through discrete scenarios and interval (i.e., box) uncertainty. For
+these two cases, they showed that if the nominal problem is polynomially solvable, then
+the randomized regret minimization problem can also be obtained in polynomial time.
+However, they do not address more general convex uncertainty sets arguing that the
+problem becomes NP-hard for these cases. They also provide uniform bounds for the
+value of randomization for the two cases of interest. Our work, in contrast, addresses
+more general uncertainty models, i.e., moment-based and “Wasserstein” distributional
+ambiguity sets, with convex risk measures (instead of regret) as the objective. This im-
+plies that both the decision maker and the adversary can employ randomized strategies.
+We devise exact solution algorithms applicable for single-stage and two-stage decision
+problems with a mixed-integer (instead of purely combinatorial) action space. Finally,
+the numerical bounds that we described can be computed for any ambiguity-averse risk
+measure and convex support set.
+In this work, we extensively use column-generation algorithms to solve problems
+with large discrete feasible sets eﬃciently. Column- and/or constraint-generation al-
+gorithms have been utilized frequently for solving robust and distributionally-robust
+optimization problems. Atamt¨urk and Zhang [4] used a cutting-plane algorithm for
+solving a two-stage network ﬂow and design problem, in which separation problems
+are solved iteratively to eliminate infeasibility and to tighten the bound. A Benders
+decomposition (i.e., delayed constraint-generation) algorithm was proposed by Thiele
+et al. [25] to solve robust linear optimization problems with recourse. Similar Benders-
+type constraint generation algorithms were used, for example in Brown et al.
+[9],
+
+=== PAGE 5 ===
+Agra et al. [1], and in Ardestani-Jaafari and Delage [3]. Zhao and Guan [32] utilized
+this Benders-based approach to solve a two-stage DRO problem with a Wasserstein
+ambiguity set, similar to the deterministic strategy problem presented in Section 4.
+Recently, Luo and Mehrotra [18] proposed a decomposition approach to solve DRO
+problems with a Wasserstein ambiguity set. They proposed an exchange method to
+solve the formulated problem for the general nonlinear model to ε-optimality and a
+central cutting-surface algorithm to solve the special case when the function is convex
+with respect to the decision variables. Another approach for solving two-stage robust
+optimization problems is the column-and-constraint generation method proposed by
+Zeng and Zhao [31]. They showed that it computationally outperforms Benders-based
+approaches. Chan et al. [10] used a similar row-and-column generation approach to
+solve a robust deﬁbrillator deployment problem.
+Both the Benders-based constraint generation and the column-and-constraint gen-
+eration algorithms are well-suited for deterministic strategy problems, for which the
+objective is to ﬁnd a pure strategy. Since we are dealing with a randomized strat-
+egy problem that aims to ﬁnd a probability distributions over multiple solutions, we
+devise a new two-layer column-generation algorithm that iterates between a primal
+perspective to generate feasible adversary actions and a dual perspective to generate
+feasible actions for the decision maker. We note that our algorithm is similar in spirit
+to the double oracle method proposed by McMahan et al. [20] for large-scale zero-sum
+matrix games, which has found applications particularly in security games [16, 30]
+and Natural Language Processing [28]. However, as mentioned earlier, the algorithms
+that we present in Section 5 address more general and complicated problems than the
+two-person zero-sum matrix games found in the litteratue. Namely, in our model both
+“players”’ action spaces can be continuous and the set of feasible mixture strategies is
+richly conﬁgured thus making the application of this type of algorithm far from trivial.
+3
+Illustrative Example
+Consider the following 2-node Distributionally Robust Uncapacitated Facility Location
+Problem (DRUFLP):
+minimize
+x,y
+max
+Fξ∈D E(ξ1,ξ2)∼Fξ[f(x1 + x2) + c(ξ1y12 + ξ2y21)]
+subject to
+X
+j∈{1,2}
+yij = 1
+∀i ∈{1, 2}
+yij ≤xj
+∀i ∈{1, 2}, j ∈{1, 2}
+xj, yij ∈{0, 1}
+∀i ∈{1, 2}, j ∈{1, 2},
+where each xj denotes the decision to open a facility at location j, each yij denotes the
+decision to assign all the demand at location i to the facility at location j, and where
+ξi ∈R+ is the random demand realized at location i and (ξ1, ξ2) are jointly distributed
+according to Fξ. Moreover, the coeﬃcients f ∈R+ and c ∈R+, respectively, denote
+the facility setup cost and unit transportation cost. We also let the ambiguity set take
+the form:
+D :=
+n
+Fξ : P(ξ1,ξ2)∼Fξ((ξ1, ξ2) ∈U) = 1
+o
+,
+
+=== PAGE 6 ===
+with
+U := {(ξ1, ξ2) ∈R × R | ξ1 ∈[0, ¯d], ξ2 ∈[0, ¯d], ξ1 + ξ2 ≤¯d} ,
+which simply captures the fact that the only information available about the random
+vector [ξ1 ξ2]⊺is that the sum of any subset of its terms cannot be strictly larger than
+¯d.
+When f > c ¯d, i.e., the setup costs are larger than the worst-case transportation
+costs, one can easily demonstrate that opening a single facility at either location 1 or
+2, in order to serve the entire demand, is optimal and reaches a worst-case expected
+total cost of f + c ¯d. In particular, for all feasible (x, y) pair:
+max
+Fξ∈D E(ξ1,ξ2)∼Fξ[f(x1 + x2) + c(ξ1y12 + ξ2y21)] = max
+ξ∈U f(x1 + x2) + c(ξ1y12 + ξ2y21)
+≥
+max
+(ξ1,ξ2)∈{( ¯d,0), (0, ¯d),(0, 0)} f(x1 + x2) + c(ξ1y12 + ξ2y21)
+= f(x1 + x2) + max{c ¯dy12 , c ¯dy21}
+≥f + c ¯d = max
+Fξ∈D E(ξ1,ξ2)∼Fξ[f(1 + 0) + c(ξ1 · 0 + ξ2 · 1)] .
+One can, however, verify that the following randomized strategy reduces the worst-case
+expected cost to f + c ¯d/2:
+(X1, X2, Y11, Y12, Y21, Y22) ∼Fx,y :=
+ (1, 0, 1, 0, 1, 0)
+with probability 50%
+(0, 1, 0, 1, 0, 1)
+with probability 50%
+.
+Indeed, for this strategy, which randomly chooses between the two locations which one
+will serve all the demand, we have that
+maximize
+Fξ∈D
+E(X,Y )∼Fx,y,(ξ1,ξ2)∼Fξ[f(X1 + X2) + c(ξ1Y12 + ξ2Y21)] = max
+ξ∈U f + 1
+2cξ1 + 1
+2cξ2
+= max
+d∈U f + 1
+2c(ξ1 + ξ2) = f + c ¯d/2 .
+With this randomized strategy, the maximum reduction in worst-case expected cost
+is realized when f = cd, in which case the reduction amounts to 25%. While such
+a reduction in worst-case expected cost might already make a randomized strategy
+appear attractive, the question remains of whether a larger reduction can be achieved
+for this problem. More generally, one might ask how large is this reduction for any given
+instance of DRUFLP and whether an optimal randomized policies can be identiﬁed for
+large scale versions of this problem. These will be the questions addressed in the rest
+of this paper.
+4
+The Value of Randomized Solutions
+Consider the mixed-integer distributionally robust optimization problem, which we also
+refer to as the deterministic strategy problem,
+[DSP] :
+minimize
+x∈X
+sup
+Fξ∈D
+ρξ∼Fξ [h(x, ξ)] ,
+(1)
+where X ⊂Zn1 × Rn2 is a compact set and ξ ∈Rm is a random vector on the measure
+having a multivariate distribution function Fξ that belongs to the distributional set D
+
+=== PAGE 7 ===
+containing distributions supported on some Ξ ⊆Rm. Finally, h(x, ξ) is a cost function
+and ρξ∼Fξ[h(x, ξ)] refers to a law-invariant convex risk measure on the probability space
+(Ξ, BΞ, Fξ), with BΞ as the Borel σ-algebra over Ξ.
+In DSP, the decision maker selects a single action (i.e., a deterministic strategy)
+x∗∈X aiming to minimize the worst-case risk associated to a random cost h(x, ξ).
+For example, when ρξ∼Fξ [h(x, ξ)] = Eξ∼Fξ [h(x, ξ)], we will say that the decision maker
+has an ambiguity averse risk neutral (AARN) attitude. Intuitively, such an attitude
+can be interpreted as the attitude of a player trying to achieve the lowest expected
+cost when playing a game against nature (the adversary) who chooses the distribution
+Fξ from D. More generally and reasonably speaking, as shown by Delage et al. [12],
+the decision model referred as DSP emerges in any context where the decision maker
+is considered ambiguity averse (satisﬁes the axioms of ambiguity aversion and ambi-
+guity monotonicity) and considered to agree with the monotonicity, convexity, and
+translation invariance axioms of convex risk measure [15].
+An important result in Delage et al. [12] consists in establishing that whenever the
+risk measure ρ(·) satisﬁes the Lebesgue property, an ambiguity averse decision maker
+might beneﬁt from employing a randomized strategy instead of a deterministic action.
+Namely, the decision maker’s overall risk might be reduced by solving the randomized
+strategy problem:
+[RSP]
+minimize
+Fx∈∆(X) sup
+Fξ∈D
+ρ(X,ξ)∼Fx×Fξ [h(X, ξ)] ,
+(2)
+where ∆(X) is the set of all probability measures on the measurable space (X, BX ),
+with BX as the Borel σ-algebra over X. Moreover, (X, ξ) should be considered as a
+pair of independent random vectors with marginal probability measures characterized
+by Fx and Fξ, respectively.
+Deﬁnition 1. Let vd and vr refer to the optimal value of problems (1) and (2), re-
+spectively. We deﬁne the value of randomized solutions as the diﬀerence between vd
+and vr,
+VRS := vd −vr .
+Conceptually, the VRS (and bounds on this value) serves a similar purpose to what
+is known as the value of stochastic solutions for a stochastic program.
+Namely, It
+allows one to judge whether it is worth investing a signiﬁcant amount of additional
+computational eﬀorts in the resolution of problem (2). Yet, VRS might additionally be
+used to quantify whether the additional implementation diﬃculties (both operational
+and psychological) associated to randomized strategies are worth the investment.
+While we will later provide an algorithmic procedure to solve the RSP, or at least
+bound the VRS, we start here with a tractably more attractive way of bounding this
+quantity.
+Theorem 1. Given that ρ is a convex risk measure and h(x, ξ) a convex function with
+respect to x for all ξ ∈Ξ. Let X ′ be any closed set known to contain the convex hull of
+X, then
+VRS ≤[
+VRS := vd −min
+x∈X ′ sup
+Fξ∈D
+ρξ∼Fξ[h(x, ξ)] .
+(3)
+Moreover, if the following conditions are satisﬁed:
+
+=== PAGE 8 ===
+1. the decision maker has an AARN attitude, i.e., ρ(·) = E[·],
+2. the function h(·, ξ) is aﬃne for all ξ ∈Ξ
+3. the set X ′ is the convex hull of X,
+then this bound is tight and vr is achieved by any strategy F ∗
+x ∈∆(X) such that
+EF ∗
+x [X] ∈arg min
+x∈X ′
+supFξ∈D Eξ∼Fξ[h(x, ξ)], hence F ∗
+x is optimal in RSP.
+Theorem 1 provides a mean of bounding the value of randomization using any con-
+vex relaxation X ′ of X. In particular, in many application of DRO, the worst-case
+risk measure supFξ∈D ρξ∼Fξ[h(x, ξ)] is known to be conic representable (see Bertsimas
+et al. [8]); Hence, when it is also the case for X ′, evaluating VRS can be numeri-
+cally as diﬃcult as solving the deterministic strategy problem. Theorem 1 also states
+that when the risk measure is an expected value and the cost function is aﬃne in x,
+determining the optimal value of the randomized strategy problem reduces to solving
+the deterministic strategy problem over the convex hull of X, and that the unresolved
+optimal solution x∗of this new DSP provides the expected decision vector under some
+optimal randomized strategy F ∗
+x for the RSP. Using this result, an optimal randomized
+strategy should therefore be found by solving:
+minimize
+Fx∈∆(X) ∥x∗−EX∼Fx[X]∥1.
+(4)
+Since, by deﬁnition, we have that x∗∈C(X), problem (4) is necessarily feasible and
+has an optimal value of 0. Another interesting property of problem (4) and the RSP is
+presented in the following proposition.
+Proposition 2. If the decision maker’s attitude is AARN, i.e., ρ(·) = E[·], and the
+function h(·, ξ) is aﬃne for all ξ ∈Ξ, then there necessarily exists a discrete distribution
+F ∗
+x, supported on at most n+1 point, that achieves optimality in problems (2) and (4).
+In Section 6, we show how Proposition 2 can be applied to ﬁnd the optimal random-
+ized strategy for a stochastic assignment problem under distributional ambiguity. Note
+that, in general, the solution of (4), and more generally problem (2), is not unique.
+In other words, multiple randomized strategies might achieve the same optimal value
+vr. These randomized strategies are supported on diﬀerent subsets of X of arbitrarily
+large sizes, potentially even inﬁnite. From an algorithmic point of view, the hope is to
+quickly identify the n + 1 support points that are needed to characterize an optimal
+F ∗
+x.
+In the context of applications that involve cost functions h(x, ξ) that are convex
+in x, while it is unclear whether a result similar to Proposition 2 still holds, we can
+nevertheless guarantee that there always exists an optimal randomized strategy that
+takes the form of a discrete distribution with ﬁnite support. This result will be used
+in Section 5 to design exact solution schemes.
+Proposition 3. If the decision maker’s attitude is AARN, i.e., ρ(·) = E[·], and the
+function h(·, ξ) is convex for all ξ ∈Ξ, then there necessarily exists a discrete distri-
+bution F ∗
+x, supported on a ﬁnite number of points, that achieves optimality in problem
+(2). Moreover, F ∗
+x can be parameterized using {(¯xk
+1, xk
+2, pk)}k∈K ⊂Zn1 ×Rn2 ×R, such
+that PF ∗
+x (x = [¯xk⊺
+1
+xk⊺
+2 ]⊺) = pk where
+{¯xk
+1}k∈K = {x1 ∈Zn1 | ∃x2 ∈Rn2, [x⊺
+1 x⊺
+2]⊺∈X}
+
+=== PAGE 9 ===
+is the set of feasible joint assignment for the integer variables and K is its set of indexes.
+Remark 1. In a private communication we received [7], the authors study the VRS for
+the case where the DSP reduces to a robust linear programming problem, i.e., ρ(·) = E[·],
+h(x, ξ) := ξT x, and D := {Fξ | PF (ξ ∈Ξ) = 1}. Under these conditions, they establish
+that the bound presented in Theorem 1 is tight and can be obtained in polynomial time
+if the DSP can be solved in polynomial time. Furthermore, using an argument that is
+based on Carath´eodory’s theorem (similarly to our proof of Proposition 2), they prove
+that the ratio vd/vr is always bounded by n + 1, which can be tightened when Ξ ⊂Rm
++
+and “nearly symmetric”.
+They however do not present any method for identifying
+optimal randomized strategies. In comparison, this work studies a DSP model that is
+more general with respect to the risk attitude, the structure of the cost function and of
+the ambiguity set. Given that in this case equation (3) does not always provide a tight
+bound, we will focus next on developing numerical procedures that tighten this gap and
+as a side product identify optimal (or nearly optimal) randomized strategies.
+5
+Exact Algorithms for Two-Stage AARN Prob-
+lems
+In this section, we propose an algorithmic procedure based on column generation to ﬁnd
+the optimal randomized strategy in a class of discrete two-stage linear DRO problems
+described as follows:
+minimize
+x∈X
+sup
+Fξ∈D
+c⊺
+1x + Eξ∼Fξ[h(x, ξ)],
+(5)
+where X := ¯
+X ∩Zn1 × Rn2 for some bounded polyhedron ¯
+X := {x ∈Rn | Cxx ≤dx}
+with Cx ∈Rsx×n and dx ∈Rsx, c1 ∈Rn, and ξ ∈Rm is a random vector with a
+distribution known to be supported on a subset of the bounded polyhedron Ξ := {ξ ∈
+Rm | Cξξ ≤dξ} with Cξ ∈Rsξ×m and d ∈Rsξ. The expectation, which expresses a risk
+neutral attitude for a random cost with known distribution, is taken with respect to
+the probability distribution Fξ that belongs to an ambiguity set D, and is applied to
+the objective value of the second-stage problem:
+h(x, ξ) := minimize
+y
+c⊺
+2y
+(6a)
+subject to Ay ≥W(ξ)x + b.
+(6b)
+where W : Rm →Rs×m is an aﬃne mapping deﬁned as W(ξ) := Pm
+i=1 Wiξi + W0 for
+some Wi ∈Rs×n for each i = 1, . . . , m. We assume that problem (5) has relatively
+complete recourse, i.e., for all x ∈X and ξ ∈Ξ, the recourse problem (6) has a feasible
+solution, and assume that the recourse problem is bounded for all x ∈X and ξ ∈Ξ.
+To simplify the exposition, we start by making the following assumption which will
+be relaxed in Section 5.5.
+Assumption 1. The feasible set is a discrete set, i.e., X := ¯
+X ∩Zn.
+Now, instead of choosing a single action/solution x∗, let’s consider the case as in RSP
+where the decision maker can randomize between multiple actions/solutions. Following
+Assumption 1, since X is a discrete set, let K := {1, 2, . . . , |X|} be the index set of all
+
+=== PAGE 10 ===
+members of X, i.e., X = {¯xk}k∈K. The randomized strategy problem then reduces
+to determining an optimal distribution function Fx parametrized by p ∈R|K|
++
+such
+that PFx(X = ¯xk) = pk, i.e., each pk is the probability that the randomized policy
+selects the feasible action ¯xk. Mathematically, the randomized strategy problem can
+be rewritten as
+minimize
+p∈R|K|
+X
+k∈K
+c⊺
+1¯xkpk + sup
+Fξ∈D
+Eξ∼Fξ [g(p, ξ)]
+(7a)
+subject to
+pk ≥0 , ∀k ∈K,
+X
+k∈K
+pk = 1 ,
+(7b)
+where g(p, ξ) := P
+k∈K
+h(¯xk, ξ)pk is used for ease of exposition. Note that to obtain this
+reformulation, one should start from problem (2) and exploit the fact that X and ξ are
+independent, that X is discrete, and that the expectation operator is linear:
+minimize
+Fx∈∆(X) sup
+Fξ∈D
+E(X,ξ)∼Fx×Fξ [c⊺
+1X + h(X, ξ)]
+≡
+minimize
+Fx∈∆(X) sup
+Fξ∈D
+EX∼Fx
+
+c⊺
+1X + Eξ∼Fξ[h(X, ξ)]
+
+≡
+minimize
+p:pk≥0, P
+k∈K
+pk=1
+X
+k∈K
+c⊺
+1¯xkpk + sup
+Fξ∈D
+X
+k∈K
+Eξ∼Fξ
+h
+h(¯xk, ξ)
+i
+pk
+≡
+minimize
+p:pk≥0, P
+k∈K
+pk=1
+X
+k∈K
+c⊺
+1¯xkpk + sup
+Fξ∈D
+Eξ∼Fξ
+"X
+k∈K
+h(¯xk, ξ)pk
+#
+≡
+minimize
+p:pk≥0, P
+k∈K
+pk=1
+X
+k∈K
+c⊺
+1¯xkpk + sup
+Fξ∈D
+Eξ∼Fξ [g(p, ξ)] .
+As usual, the ﬁrst step in dealing with DRO problems is to try to reformulate
+them as ﬁnite dimensional robust optimization problems.
+Indeed, whether such a
+reformulation exists depends on the deﬁnition of the ambiguity set D. In what follows,
+we show how to reformulate problem (7) for two important classes of ambiguity sets:
+moment-based and Wasserstein ambiguity sets.
+5.1
+A reformulation for moment-based ambiguity sets
+We ﬁrst consider a moment-based ambiguity set deﬁned as
+D(Ξ, µ, γ) :=
+
+Fξ | Pξ∼Fξ(ξ ∈Ξ) = 1, Eξ∼Fξ[ξ] = µ, Eξ∼Fξ[πl(ξ)] ≤γl, ∀l ∈L
+ 
+, (8)
+where µ ∈Rm is the known mean of ξ, and where for each l ∈L with |L| ﬁnite,
+the moment function πl : Rm →R is piecewise-linear convex and its expectation
+bounded by γl ∈R. This ambiguity set can be considered a special case of the set
+presented in Bertsimas et al. [8], where both Ξ and πl(·) are considered second-order
+cone representable (implications of our results to this more general case will bebrieﬂy
+discussed in Remark 2). A notable example of piecewise linear moment function is
+when πl(ξ) := |a⊺
+l (ξ −µ)|, which places an upper bound on absolute deviation along
+the direction of al. On the other hand, a function that places an upper bound on
+variance, i.e., πl(ξ) = (ξ −µ)2 would need to be treated as discussed in Remark 2.
+
+=== PAGE 11 ===
+Following the work of Wiesemann et al. [29], we can redeﬁne D(Ξ, µ, γ) using a
+lifting to the space of [ξ⊺ζ⊺]⊺with ζ ∈R|L| capturing a vector of random bounds on
+each πl(ξ) so that problem (7) with D(Ξ, µ, γ) is equivalent to
+minimize
+p:pk≥0, P
+k∈K
+pk=1
+X
+k∈K
+c⊺
+1¯xkpk +
+sup
+F(ξ,ζ)∈D(Ξ′,[µ⊺γ⊺]⊺)
+E(ξ,ζ)∼F(ξ,ζ) [g(p, ξ)]
+where
+D(Ξ′, [µ⊺γ⊺]⊺) :=
+
+
+
+
+
+F(ξ,ζ)
+
+P(ξ,ζ)∼F(ξ,ζ)((ξ, ζ) ∈Ξ′) = 1
+E(ξ,ζ)∼F(ξ,ζ)[ξ] = µ
+E(ξ,ζ)∼F(ξ,ζ)[ζ] = γ
+
+
+
+
+
+,
+with
+Ξ′ :=
+
+(ξ, ζ)
+
+ξ ∈Ξ
+πl(ξ) ≤ζl ≤¯ζmax, ∀l ∈L
+
+,
+where ¯ζmax := supl∈L,ξ∈Ξ πl(ξ) and where ζl ≤¯ζmax is added to make Ξ′ bounded
+without aﬀecting the quality of the reformulation. One can readily verify that Ξ′ is
+polyhedral under the piecewise-linear convexity assumption of each πl(ξ). Using the
+reformulation proposed by Wiesemann et al. [29], which is based on strong duality
+of semi-inﬁnite conic programs [23, Theorem 3.4], one can simplify the worst-case
+expectation expression as follows:
+sup
+F(ξ,ζ)∈D(Ξ′,[µ⊺γ⊺]⊺)
+E(ξ,ζ)∼F(ξ,ζ) [g(p, ξ)] =
+max
+[ξ⊺ζ⊺]⊺∈Ξ′ inf
+q,λ g(p, ξ) + (µ −ξ)⊺q + (γ −ζ)⊺λ
+= inf
+q,λ µ⊺q + γ⊺λ +
+max
+[ξ⊺ζ⊺]⊺∈Ξ′ g(Fx, ξ) −ξ⊺q −ζ⊺λ
+which can then be reintegrated in the main optimization problem as
+minimize
+p,q,λ,t
+X
+k∈K
+c⊺
+1¯xkpk + µ⊺q + λ⊺γ + t
+(9a)
+subject to
+max
+(ξ,ζ)∈Ξ′ g(p, ξ) −ξ⊺q −ζ⊺λ ≤t
+(9b)
+p ≥0,
+X
+k∈K
+pk = 1.
+(9c)
+We are left with a ﬁnite dimensional robust two-stage linear optimization problem
+which could in theory be solved either approximately using linear decision rules (see
+Ben-Tal et al. [6]) or exactly using, for example, the column-and-constraint generation
+method in Zeng and Zhao [31]. Unfortunately, in both cases the problem is highly
+intractable since it potentially involves an exponential number of decision variables due
+to |K|. The numerical diﬃculty associated with the exact resolution of this problem
+will be addressed shortly using a two-layer column generation method.
+5.2
+A reformulation for Wasserstein ambiguity sets
+The second class of ambiguity sets that we consider consists of an ambiguity set deﬁned
+by a Wasserstein ball centered at some empirical distribution bFξ as introduced in
+Mohajerin Esfahani and Kuhn [21]. Speciﬁcally, we let D( bFξ, ϵ) be a ball of radius ϵ > 0
+
+=== PAGE 12 ===
+centered at the empirical distribution bF Ω
+ξ constructed based on a set {bξω}ω∈Ω⊂Ξ of
+i.i.d. observations. More speciﬁcally,
+D( bF Ω
+ξ , ϵ) :=
+n
+Fξ ∈M(Ξ) | dW(Fξ, bFξ) ≤ϵ
+o
+,
+(10)
+where M(Ξ) is the space of all distributions supported on Ξ and dW : M(Ξ)×M(Ξ) →
+R is the Wasserstein metric deﬁned as
+dW(F1, F2) := inf
+Z
+Ξ2 ∥ξ1 −ξ2∥Π(dξ1, dξ2)
+
+Π is a joint distribution of ξ1 and ξ2
+with marginals F1 and F2 respectively
+
+,
+where ∥· ∥represents an arbitrary norm on Rm. This ambiguity set has become very
+popular in the recent years given that it can directly incorporate the information ob-
+tained from past observations of ξ while letting the decision maker control, through his
+selection of ϵ, the optimism of the model regarding how close the future realization will
+be from any of the observed ones. We refer the reader to Kantorovich and Rubinshtein
+[17] for more technical details about D( bF Ω
+ξ , ϵ) and for statistical methods that can be
+used to calibrate ϵ so that D( bF Ω
+ξ , ϵ) has a certain guarantee of containing the true
+underlying distribution from which the observations were drawn.
+Using similar steps as used in Mohajerin Esfahani and Kuhn [21], problem (7) can
+be reformulated as
+minimize
+p,λ≥0,{tω}ω∈Ω
+X
+k∈K
+c⊺
+1¯xkpk + λϵ + 1
+|Ω|
+X
+ω∈Ω
+tω
+(11a)
+subject to
+max
+ξ∈Ξ
+
+g(p, ξ) −λ∥ξ −bξω∥
+
+≤tω
+∀ω ∈Ω
+(11b)
+p ≥0,
+X
+k∈K
+pk = 1 ,
+(11c)
+where each tω ∈R.
+In order to make problem (11) take the form of a ﬁnite dimensional robust two-
+stage linear optimization problem as was done for the moment-based ambiguity set in
+(9) for each of the constraints indexed by ω ∈Ω, we assume that the l1-norm is used
+in the Wasserstein metric and use the lifted bounded polyhedral uncertainty set
+Ξ′
+ω :=
+
+(ξ, ζ) ∈Rm × R
+
+ξ ∈Ξ
+∥ξ −bξω∥1 ≤ζ ≤¯ζmax
+
+,
+where ¯ζmax := supξ∈Ξ ∥ξ −bξω∥1 is again chosen such that ζ ≤¯ζmax makes Ξ′
+ω bounded
+while preserving the exactness of the reformulation. With that, our two-stage DRO
+problem with randomization and a Wasserstein ambiguity set can be reformulated as
+the robust two-stage linear optimization problem:
+minimize
+p≥0,λ≥0,{tω}ω∈Ω
+X
+k∈K
+c⊺
+1¯xkpk + λϵ + 1
+|Ω|
+X
+ω∈Ω
+tω
+(12a)
+subject to
+sup
+(ξ,ζ)∈Ξ′ω
+ X
+k∈K
+h(¯xk, ξ)pk −λζ
+!
+≤tω
+∀ω ∈Ω
+(12b)
+X
+k∈K
+pk = 1 .
+(12c)
+
+=== PAGE 13 ===
+5.3
+A two-layer column generation algorithm
+We just established that under fairly weak assumptions, i.e., piecewise-linear moment
+functions in (8) and l1-norm in (10), one can reformulate problem (5) under both the
+moment-based and the Wasserstein ambiguity sets as robust two-stage linear optimiza-
+tion problems yet with an excessively large number of decision variables. In this section,
+we propose a two-layer column generation algorithm that can identify an optimal ran-
+domized strategy for problem (5) together with its optimal value vr. For simplicity of
+exposure, our discussion will focus on the case of a Wasserstein ambiguity set yet can
+easily be modifed to accommodate problem (9).
+First, we note that since the inner optimization in equation (12b) is a convex
+maximization over a bounded polyhedral set, its maxima is attained at one of the
+vertices of Ξ′
+ω. Hence, we replace the maximization over Ξ′
+ω with a maximization over
+the set of vertices {ξhω, ζhω}hω∈Hω for each ω ∈Ω, where Hω is the index set for the
+vertices of Ξ′
+ω. Hence, problem (12) can be rewritten as the large-scale LP:
+minimize
+p≥0,λ≥0,{tω}ω∈Ω
+X
+k∈K
+c⊺
+1¯xkpk + λϵ + 1
+|Ω|
+X
+ω∈Ω
+tω
+(13a)
+subject to
+X
+k∈K
+h(¯xk, ξhω)pk −ζhωλ ≤tω
+∀hω ∈Hω, ω ∈Ω
+(13b)
+X
+k∈K
+pk = 1.
+(13c)
+Except for very small instances, it is impossible to enumerate and include the entire sets
+of all |K| decision variables and P
+ω∈Ω|Hω| vertices in this problem. Instead, we begin
+with subsets K′ ⊂K and H′
+ω ⊂Hω for each ω ∈Ω, and employ a two-layer column
+generation algorithm to generate and add new elements iteratively, as needed. The
+algorithm operates as follows (a pseudocode description is also presented in Appendix
+B):
+1. Initialize the subset K′ ⊂K to any singleton (e.g., so that {xk}k∈K′ contains the
+solution x∗
+d to DSP). Initialize the sets H′
+ω = ∅for all ω ∈Ω. Finally, set the
+upper bound UB = ∞and the lower bound LB = −∞.
+2. Solve the primal master problem which seeks an optimal randomized strategy
+supported on {xk}k∈K′ while considering the full set of vertices Hω for all ω ∈Ω,
+[Primal(K′, H)] :
+minimize
+p≥0,λ≥0,{tω}ω∈Ω
+X
+k∈K′
+c⊺
+1¯xkpk + λϵ + 1
+|Ω|
+X
+ω∈Ω
+tω
+subject to
+X
+k∈K′
+h(¯xk, ξhω)pk −ζhωλ ≤tω
+∀hω ∈Hω, ω ∈Ω
+(qω
+hω)
+X
+k∈K′
+pk = 1,
+(w) ,
+where p ∈R|K′| and where H := {Hω}ω∈Ω. The solution of Primal(K′, H) pro-
+vides a feasible solution to problem (13) hence an upper bound which will be
+used to update UB. Unfortunately, one cannot handle all the constraints of this
+problem indexed with hω ∈Hω. Therefore, we generate the ones that are needed
+to conﬁrm optimality through the following sub-procedure:
+
+=== PAGE 14 ===
+(a) Set LB1 := LB and UB1 := ∞.
+(b) Initialize p∗and λ∗to any arbitrary solution that satisfy p∗≥0, λ∗≥0, and
+P
+k∈K′ p∗
+k = 1.
+(c) For each ω ∈Ω, solve the subproblem
+[SP1ω] maximize
+(ξ,ζ)∈Ξ′ω
+X
+k∈K′
+p∗
+kh(¯xk, ξ) −λ∗ζ ,
+to generate a new worst-case vertex (ξhω, ζhω) in each support set Ξ′
+ω. This
+can be done by solving a mixed-integer linear program as will be described
+in Proposition 4.
+(d) Let t∗
+ω be the optimal value of SP1ω for all ω ∈Ω. Update the upper bound
+as
+UB1 := min
+ 
+UB1,
+X
+k∈K
+c⊺
+1¯xkp∗
+k + λ∗ϵ + 1
+|Ω|
+X
+ω∈Ω
+t∗
+ω
+!
+.
+(e) Add the index of each new vertex generated (ξhω, ζhω) to its respective index
+subset H′
+ω, ω ∈Ωand solve the primal master problem (MP1), deﬁned as
+the restricted version of Primal(K′, H′) where each set Hω is replaced with
+its subset H′
+ω, to update (p∗, λ∗) and obtain a lower bound LB1. Note that
+for each k ∈K′ the values of h(¯xk, ξhω) for all hω ∈H′
+ω only needs to be
+computed once when a new vertex is added to H′
+ω.
+(f) If UB1 −LB1 < ε/2, where ε is a suﬃciently small tolerance, terminate the
+sub-algorithm and set UB = UB1. Otherwise, return to Step 2c.
+3. Solve the dual master problem which seeks an optimal randomized strategy sup-
+ported on the whole {xk}k∈K set while considering the set of vertices H′
+ω for all
+ω ∈Ω,
+[Dual(K, H′)] :
+maximize
+w,{qω}ω∈Ω
+w
+(14a)
+subject to w ≤c⊺
+1¯xk +
+X
+ω∈Ω
+X
+hω∈H′ω
+h(¯xk, ξhω)qω
+hω ∀k ∈K
+(pk)
+(14b)
+X
+ω∈Ω
+X
+hω∈H′ω
+ζhωqω
+hω ≤ϵ
+(λ)
+(14c)
+X
+hω∈H′ω
+qω
+hω = 1
+|Ω|
+∀ω ∈Ω(tω)
+(14d)
+qω ≥0
+∀ω ∈Ω.
+(14e)
+The optimal value of Dual(K, H′) provides a lower bound for problem (13) which
+should be used to update LB. Note that the optimal dual variables can also be
+used to initialize p∗and λ∗in Step 2b. Since we cannot handle the full set of
+actions X implemented by the randomized strategy, we progressively construct
+an optimal support of reasonable size using the following sub-procedure:
+
+=== PAGE 15 ===
+(a) Set LB2 := −∞and UB2 := UB
+(b) Initialize each qω∗
+hω to an arbitrary solution that satisfy constraints (14c),
+(14d) and (14e). In practice, one can obtain such a valid assignment based
+on the optimal assignment for the dual variables of Primal(K′, H).
+(c) Solve the subproblem minimize
+x∈X
+c⊺
+1x+ P
+ω∈Ω
+P
+hω∈H′ω
+h(x, ξhω)qω∗
+hω, which reduces
+to the mixed-integer linear program
+[SP2] :
+minimize
+x∈X,y
+c⊺
+1x +
+X
+ω∈Ω
+X
+hω∈H′ω
+qω∗
+hωc⊺
+2yhω
+subject to
+Ayhω −W(ξhω)x ≥b
+∀hω ∈H′
+ω.
+Consider the optimal x∗to be a new support point for the optimal random-
+ized strategy.
+(d) Let w∗be the optimal value obtained for SP2. The lower bound is updated
+as LB2 := max(LB2, w∗).
+(e) Add the index of the new support point x∗to K′ and solve the dual master
+problem (MP2), deﬁned as the restricted version of Dual(K′, H′) where K is
+replace with K′, to update qω∗
+hω and obtain an upper bound UB2. Note that
+for each hω ∈H′
+ω the values of h(¯xk, ξhω) for all k ∈K′ needs to be computed
+only once when a new support point is added to K′.
+(f) If UB2 −LB2 < ε/2, terminate the sub-algorithm and set LB = LB2.
+Otherwise, return to Step 3c.
+4. Iterate between the steps (2) and (3) until UB −LB < ε.
+To complete the presentation of the two-layer column generation algorithm, we
+present how problem SP1ω can be reformulated as a mixed-integer linear program.
+Proposition 4. Problem SP1ω is equivalent to the following mixed-integer linear pro-
+
+=== PAGE 16 ===
+gram:
+maximize
+ξ,ζ,δ,α,β,ψ,φ≥0
+Bin1,Bin2,Bin3,Bin4,Bin5,Bin6,Bin7
+X
+k∈K′
+(W0¯xk + b)⊺φk + d⊺
+ξα + ¯ζmaxγ + bξ⊺
+ω(ψ+ −ψ−)
+subject to
+A⊺φk = c2p∗
+k
+∀k ∈K′
+(15a)
+m
+X
+i=1
+ X
+k∈K′
+φT
+k Wixk
+!
+ei = CT
+ξ α + ψ+ −ψ−
+(15b)
+0 ≤d −Cξ ≤M(1 −Bin1)
+(15c)
+0 ≤α ≤MBin1
+(15d)
+0 ≤ζ −e⊺δ ≤M(1 −Bin2)
+(15e)
+0 ≤β ≤MBin2
+(15f)
+0 ≤¯ζmax −ζ ≤M(1 −Bin3)
+(15g)
+0 ≤γ ≤MBin3
+(15h)
+0 ≤δ −ξ + bξω ≤M(1 −Bin4)
+(15i)
+0 ≤ψ+ ≤MBin4
+(15j)
+0 ≤δ + ξ −bξω ≤M(1 −Bin5)
+(15k)
+0 ≤ψ−≤MBin5
+(15l)
+0 ≤ζ ≤M(1 −Bin6)
+(15m)
+0 ≤λ∗+ γ −β ≤MBin6
+(15n)
+0 ≤δ ≤M(1 −Bin7)
+(15o)
+0 ≤β −ψ+ −ψ−≤MBin7
+(15p)
+Bin1 ∈{0, 1}sξ, Bin2 ∈{0, 1}, Bin3 ∈{0, 1}, Bin4 ∈{0, 1}m,
+Bin5 ∈{0, 1}m, Bin6 ∈{0, 1}, Bin7 ∈{0, 1}m,
+(15q)
+where φk ∈Rs
++, α ∈Rsξ
++ , β ∈R+, γ ∈R+, ψ+ ∈Rm
++ and ψ−∈Rm
++.
+It is worth emphasizing that, in contrast to the reformulation that would be ob-
+tained by applying the scheme of Zeng and Zhao [31] directly, our MILP reformulation
+ensures that the number of binary variables does not increase with the size of the sup-
+port K′ of the randomized strategy. This alternative approach leads to a signiﬁcant
+reduction in the solution time for SP1ω.
+Theorem 5. The two-layer column generation algorithm presented in Algorithm 1
+converges in a ﬁnite number of iterations.
+Remark 2. In Theorem 5, the convergence in ﬁnite number of iteration follows from
+our assumption that X is a bounded discrete set, Ξ is a bounded polyhedron and that
+the Wasserstein ambiguity set employs a metric that is based on the l1-norm (or al-
+ternatively that π(ξ) is piecewise-linear in the case of a moment-based ambiguity set).
+However, Algorithm 1 is generic and can be used for more general forms of decision
+spaces and ambiguity sets. In particular, we will discuss in the next two sections how
+the algorithm can be modiﬁed to handle applications where there is no recourse, and
+
+=== PAGE 17 ===
+where X is mixed-integer, namely n2 > 0. The case of general ambiguity set can also
+be accommodated but requires one to design an alternative scheme for solving SP1ω.
+In particular, one might suspect that, following the work of Zeng and Zhao [31], if
+Ξ′
+ω (for Wasserstein ambiguity set) or Ξ′ (for the moment-based ambiguity set) are
+second-order cone representable, then similar arguments as those used in the proof of
+Proposition 4 could be used to design an equivalent mixed-integer second-order cone
+programming problem. The question of whether the algorithm would still be guaranteed
+to converge in a ﬁnite number of iterations for such ambiguity sets remain open for
+future research.
+5.4
+The case of single-stage problems
+The proposed algorithm can be used for single-stage DRO problems where h(x, ξ) :=
+ξ⊺C2x with C2 ∈Rm×n. The fact that there is no recourse problem makes problem
+(12) reduce to a simpler single-stage problem which is amenable to classical derivation
+of the robust counterpart model:
+minimize
+pk≥0,λ≥0,tω
+αω,βω,γω
+ψ+
+ω ,ψ−
+ω
+X
+k∈K
+c⊺
+1¯xkpk + λϵ + 1
+|Ω|
+X
+ω∈Ω
+tω
+(16a)
+subject to
+d⊺
+ξαω + ¯ζmaxγω + bξ⊺
+ω(ψ+
+ω −ψ−
+ω ) ≤tω , ∀ω ∈Ω
+(16b)
+C⊺
+ξ αω + ψ+
+ω −ψ−
+ω =
+X
+k∈K
+pkC2¯xk , ∀ω ∈Ω
+(ξω)
+(16c)
+eβω ≤λ + γω , ∀ω ∈Ω
+(ζω)
+(16d)
+ψ+
+ω + ψ−
+ω ≤βω , ∀ω ∈Ω
+(16e)
+X
+k∈K
+pk = 1 .
+(16f)
+where αω ∈Rsξ
++ , βω ∈R+, γω ∈R+, φ+
+ω ∈Rm
++ and φ−
+ω ∈Rm
++.
+One still needs
+to employ an algorithm such as Algorithm 1 to get a solution because of the size of
+K. Primal(K′, H) is however unnecessary since vertices do not need to be enumerated
+anymore. Hence, the two-layer column generation reduces to a single-layer version that
+focuses on Step 3. In particular, for this step, Dual(K, H) reduces to:
+maximize
+w,q′≥0
+w
+subject to
+w ≤c⊺
+1¯xk + 1
+|Ω|
+X
+ω∈Ω
+¯xkC⊺
+2
+
+X
+hω∈Hω
+ξhωqω
+hω
+′
+
+∀k ∈K
+(pk)
+1
+|Ω|
+X
+ω∈Ω
+X
+hω∈Hω
+ζhωqω
+hω
+′ ≤ϵ
+(λ)
+X
+hω∈Hω
+qω
+hω
+′ = 1
+∀ω ∈Ω,
+where we replaced q′ := |Ω|q. In this reformulation, one recognizes that {qω
+hω
+′}hω∈Hω, ω∈Ω
+serves as a way of encoding convex combinations of all the vertices of Ξ′
+ω. We therefore
+
+=== PAGE 18 ===
+can simply replace these to simplify the model and obtain:
+[Dual′(K, H)] :
+maximize
+w,{ξω,ζω}ω∈Ω
+w
+subject to
+w ≤c⊺
+1¯xk + ¯xkC⊺
+2
+ 
+1
+|Ω|
+X
+ω∈Ω
+ξω
+!
+∀k ∈K
+(pk)
+1
+|Ω|
+X
+ω∈Ω
+ζω ≤ϵ
+(λ)
+Cξξω ≤dξ
+∀ω ∈Ω
+∥ˆξω −ξω∥1 ≤ζω
+∀ω ∈Ω.
+Furthermore, the subproblem straighforwardly reduces to
+[SP2′] :
+minimize
+x∈X
+ 
+c1 + C⊺
+2
+1
+|Ω|
+X
+ω∈Ω
+ξ∗
+ω
+!⊺
+x.
+Intuitively, the restricted master problem MP ≡Dual′(K′, H) identiﬁes a worst-case
+EFξ[ξ] among all Fξ ∈D( bFξ, ϵ) while the sub-problem SP2′ identiﬁes the member of X
+that is best-suited for this worst-case mean vector. Section 6.2 presents a customized
+version of this single layer column generation algorithm for the DRUFLP described in
+Section 3.
+5.5
+The case of mixed-integer feasible region
+We brieﬂy outline how the algorithm presented in Section 5.3 can be modiﬁed to
+handle more general mixed-integer feasible sets X that do not satisfy Assumption 1,
+i.e., X = ¯
+X ∩Zn1 × Rn2 with n2 ̸= 0. Similarly as was done in Proposition 3, we let
+{¯xk
+1}k∈K ⊂Zn1 describe the ﬁnite set, indexed using k ∈K, of feasible assignments for
+the integer decision variables, i.e., {¯xk
+1}k∈K := {x1 ∈Zn1 | ∃x2 ∈Rn2, [x⊺
+1 x⊺
+2]⊺∈X} .
+Proposition 6. Let X be mixed-integer, the decision maker’s attitude be AARN, and
+the cost function h(x, ξ) capture a two-stage decision problem as described in equation
+(6). Then, the RSP presented in equation (2) is equivalent to
+minimize
+p∈R|K|,{zk}k∈K
+X
+k∈K
+c⊺
+1zk + sup
+Fξ∈D
+Eξ∼Fξ
+"X
+k∈K
+h′(pk, zk, ξ)
+#
+(17a)
+subject to
+Cxzk ≤dxpk , ∀k ∈K
+(17b)
+PZzk = ¯xk
+1pk , ∀k ∈K
+(17c)
+pk ≥0 , ∀k ∈K,
+X
+k∈K
+pk = 1 ,
+(17d)
+where each zk ∈Rn, where PZ ∈Rn1×n is the projection matrix that retrieves the n1
+ﬁrst elements of a vector in Rn, i.e., PZ := [I 0], and ﬁnally where h′(pk, zk, ξ) denotes
+the perspective of the recourse function h(x, ξ), i.e.,
+h′(pk, zk, ξ) := min
+y′
+c⊺
+2y′
+s.t. Ay′ ≥W(ξ)zk + bpk.
+
+=== PAGE 19 ===
+In particular, both problems achieve the same optimal value and an optimal random-
+ized strategy F ∗
+x for (2) is supported on the collection of points {zk∗/p∗
+k}k∈K:p∗
+k̸=0 with
+respective probabilities {p∗
+k}k∈K:p∗
+k̸=0.
+Following similar steps as in Section 5.3, one can obtain the following large-scale
+convex optimization problem when employing the Wasserstein ambiguity set D( bFξ, ϵ):
+minimize
+p≥0,{zk}k∈K,λ≥0,{tω}ω∈Ω
+X
+k∈K
+c⊺
+1zk + λϵ + 1
+|Ω|
+X
+ω∈Ω
+tω
+subject to
+X
+k∈K
+h′(pk, zk, ξhω) −ζhωλ ≤tω
+∀hω ∈Hω, ω ∈Ω
+Cxzk ≤dxpk
+∀k ∈K
+PZzk = ¯xk
+1pk
+∀k ∈K
+X
+k∈K
+pk = 1.
+We can proceed as before meaning that we start with two sets K′ ⊂K and H′ ⊂H
+and progressively identify which indexes to add to both K′ and H′.
+The so-called
+primal problem now takes the shape of
+[Primal′(K′, H)] :
+minimize
+p≥0,{zk}k∈K′,λ≥0,{tω}ω∈Ω
+X
+k∈K′
+c⊺
+1zk + λϵ + 1
+|Ω|
+X
+ω∈Ω
+tω
+subject to
+X
+k∈K′
+h′(pk, zk, ξhω) −ζhωλ ≤tω
+∀hω ∈Hω, ω ∈Ω
+Cxzk ≤dxpk
+∀k ∈K′
+PZzk = ¯xk
+1pk
+∀k ∈K′
+X
+k∈K′
+pk = 1,
+which in its restricted form can be reformulated as an LP that integrates the recourse
+variables:
+minimize
+p≥0,λ≥0,{tω}ω∈Ω,{zk}k∈K′
+{yk,hω }k∈K′,hω∈H′ω,ω∈Ω
+X
+k∈K′
+c⊺
+1zk + λϵ + 1
+|Ω|
+X
+ω∈Ω
+tω
+subject to
+X
+k∈K′
+c⊺
+2yk,hω −ζhωλ ≤tω
+∀hω ∈H′
+ω, ω ∈Ω
+Ayk,hω ≥W(ξhω)zk + bpk ∀k ∈K′, hω ∈H′
+ω, ω ∈Ω
+Cxzk ≤dxpk
+∀k ∈K′
+PZzk = ¯xk
+1pk
+∀k ∈K′
+X
+k∈K′
+pk = 1,
+with a subproblem
+[SP1′
+ω] :
+maximize
+(ξ,ζ)∈Ξ′ω
+X
+k∈K′
+p∗
+kh(zk∗/p∗
+k, ξ) −λ∗ζ ,
+
+=== PAGE 20 ===
+which can again be cast as the mixed-integer linear program presented in (15).
+An additional challenge arises when attempting to identify a new support point
+k ∈K to add to K′. First, one needs to show (see Appendix C) that the dual problem
+takes the form:
+[Dual′(K, H′)] :
+maximize
+w,q≥0
+w
+(18a)
+subject to w ≤min
+xk∈Xk
+c⊺
+1xk +
+X
+ω∈Ω
+X
+hω∈H′ω
+h(xk, ξhω)qhω
+∀k ∈K
+(pk)
+(18b)
+X
+ω∈Ω
+X
+hω∈H′ω
+ζhωqhω ≤ϵ
+(λ)
+(18c)
+X
+hω∈H′ω
+qhω = 1
+|Ω|
+∀ω ∈Ω
+(tω),
+(18d)
+where Xk := {x ∈Rn | Cxx ≤dx, PZx = ¯xk
+1}. Hence, the restricted dual problem
+with K′ ⊂K can be solved as a LP by replacing constraint (18b) by the dual problem
+associated to :
+minimize
+x∈Xk,{yω
+hω }hω∈Hω,ω∈Ω
+c⊺
+1x +
+X
+ω∈Ω
+X
+hω∈H′ω
+qhωc⊺
+2yω
+hω
+subject to
+Ayω
+hω ≥W(ξhω)x + b
+∀hω ∈H′
+ω, ω ∈Ω.
+On the other hand, the subproblem used in Step 3 to add a new support point in
+K′ takes the same form as SP2.
+6
+Application on Distributionally Robust Inte-
+ger Problems
+In this section, we apply the column generation algorithms presented in Section 5 to
+solve the RSP that emerges in three classical application of discrete optimization: the as-
+signment problem (as an example of problems with integer polyhedron feasibility sets),
+the uncapacitated facility location problem (as an example of single-stage problems),
+and the capacitated facility location problem (as an example of two-stage problems).
+To simplify exposition, we again focus on the case when D is the Wasserstein ambiguity
+set deﬁned in Section 5.2 with a l1-norm Wassrstein ball and a polyhedral support set
+Ξ := {ξ | Cξξ ≤dξ}.
+6.1
+Distributionally Robust Assignment Problem
+The assignment problem aims to ﬁnd the minimum weighted matching over a bipartite
+graph. It belongs to a class referred to as minimum-cost network ﬂow (MCNF) prob-
+lems. It is well-known that the constraint matrix of this class of problems is totally
+
+=== PAGE 21 ===
+unimodular, meaning that, under mild conditions, the relaxed feasible set is an inte-
+ger polyhedron, hence ¯
+X = C(X). For more details about MCNF problems and total
+unimodularity, the reader is referred to Ahuja et al. [2].
+The distributionally robust assignment problem (DRAP) can be stated as follows:
+minimize
+x∈XAP
+sup
+Fξ∈D
+Eξ∼Fξ
+
+X
+i∈I
+X
+j∈J
+ξijxij
+
+
+(19)
+where
+XAP :=
+
+
+x ∈{0, 1}|I|×|J |
+
+P
+j∈J
+xij = 1 , ∀i ∈I
+P
+i∈I
+xij = 1 , ∀j ∈J
+
+
+.
+In this formulation, I and J are sets of demand and supply points, respectively,
+each xij is a binary assignment variable and ξij is an uncertain assignment cost.
+Proposition 7. For the DRAP presented in equation (19), the value of randomized
+solutions is equal to
+VRS = min
+x∈XAP
+δ∗(x|U) −
+min
+x′∈X ′
+AP
+δ∗(x|U) ,
+where
+X ′
+AP :=
+
+
+x ∈[0, 1]|I|×|J |
+
+P
+j∈J
+xij = 1 , ∀i ∈I
+P
+i∈I
+xij = 1 , ∀j ∈J
+
+
+;
+(20)
+while δ∗(v|U) := sup
+µ∈U
+P
+i∈I
+P
+j∈J
+vijµij is the support function of the set:
+U := C
+
+{µ ∈R|I|×|J |  ∃Fξ ∈D, µij = Eξ∼Fξ[ξij] , ∀i ∈I, ∀j ∈J }
+
+.
+Theorem 7 enables us to ﬁnd the value of the randomized solution simply by solving
+a continuous relaxation of DRAP. Note that while an integer solution can always be
+obtained by solving the continuous relaxation of the deterministic assignment problem,
+this is not true for DRAP since the worst-case expected cost function is convex with
+respect to x (instead of being linear). Let, for instance, the distributional set D be
+a Wasserstein set similar to the one presented in Section 5.2. Using Corollary 5.1 in
+Mohajerin Esfahani and Kuhn [21], one can reformulate DRAP as the mixed-integer
+program
+minimize
+x∈XAP,λ,{tω}ω∈Ω,{νω}ω∈Ω
+λϵ + 1
+|Ω|
+X
+ω∈Ω
+tω
+(21a)
+subject to
+X
+i∈I
+X
+j∈J
+bξijωxij +
+
+d −Cbξω
+⊺
+νω ≤tω,
+∀ω ∈Ω
+(21b)
+∥C⊺νω −x∥∞≤λ
+∀ω ∈Ω
+(21c)
+νω ≥0
+∀ω ∈Ω,
+(21d)
+where each νω ∈Rsξ and where bξω is short for [bξ11ω bξ21ω . . . bξ|I|1ω bξ12ω . . . bξ|I|2ω . . . bξ|I||J |ω]⊺.
+
+=== PAGE 22 ===
+We can also use Proposition 7 to ﬁnd the optimal value of the randomized strategy
+problem. Let x∗= arg min
+x∈X ′
+AP
+δ∗(x|U) be the optimal solution of problem (21) with XAP
+replaced with X ′
+AP. As discussed in Section 4, the optimal randomized strategy can
+then be found by solving the problem:
+minimize
+p≥0
+∥x∗−
+X
+k∈K
+pk¯xk∥1
+subject to
+X
+k∈K
+pk = 1 .
+This problem can be rewritten as
+minimize
+p≥0,θ
+X
+i∈I
+X
+j∈J
+θij
+(22a)
+subject to
+θij +
+X
+k∈K
+pk¯xk
+ij ≥x∗
+ij
+∀i ∈I, j ∈J
+(ψ+
+ij)
+(22b)
+θij −
+X
+k∈K
+pk¯xk
+ij ≥−x∗
+ij
+∀i ∈I, j ∈J
+(ψ−
+ij)
+(22c)
+X
+k∈K
+pk = 1
+(φ),
+(22d)
+where θ ∈R|I|×|J |. Since the number of extreme points is extremely large, we generate
+the elements of K and add them progressively, as needed, using a column generation
+approach. To do so, we ﬁrst write the dual problem as
+maximize
+ψ+≥0,ψ−≥0,φ
+X
+i∈I
+X
+j∈J
+(ψ+
+ij −ψ−
+ij)x∗
+ij −φ
+subject to
+X
+i∈I
+X
+j∈J
+
+ψ+
+ij −ψ−
+ij
+
+¯xk
+ij ≤φ,
+∀k ∈K
+(pk)
+ψ+
+ij + ψ−
+ij ≤1
+∀i ∈I, ∀j ∈J
+(θij),
+where ψ+ ∈R|I|×|J |, ψ−∈R|I|×|J |, and φ ∈R. We then choose a subset K′ ⊂K
+(which can initially include only the index of the deterministic problem’s solution)
+and solve the restricted version of problem (22) to obtain an upper bound. Then, the
+dual variables ψ+ and ψ−are used in the subproblem max
+x∈XAP (ψ+ −ψ−)⊺x to generate
+a new extreme point xk′.
+The set K′ is updated by adding the index of the new
+extreme point and the restricted master problem is resolved to obtain a new upper
+bound and new values for the dual variables.
+The algorithm iterates between the
+restricted master problem and the subproblem until the solution of the restricted master
+problem’s objective value becomes smaller than some tolerance ε ≥0.
+6.2
+Distributionally Robust Uncapacitated Facility Loca-
+tion
+We now revisit the DRUFLP problem presented in Section 3 in its more general form:
+minimize
+(x,y)∈XUFLP
+maximize
+Fξ∈D
+Eξ∼Fξ
+
+X
+j∈J
+fjxj +
+X
+i∈I
+X
+j∈J
+ξicijyij
+
+,
+
+=== PAGE 23 ===
+where each xi denotes the decision to open a facility at location i, while each yij denotes
+the decision to serve the demand at j using facility i, in particular
+XUFLP :=
+(
+(x, y) ∈{0, 1}|I| × {0, 1}|I|×|J |
+
+P
+j∈J
+yij = 1 , ∀i ∈I
+yij ≤xj , ∀i ∈I, j ∈J
+)
+.
+The uncertain parameters in this problem are ξi, i.e., the demand at each customer
+location i ∈I and that must be served by one of the open facilities. We focus on
+the classical single-stage, single assignment version of the UFLP, in which both the
+location of facilities and the assignment of demand to them are determined before the
+demand is revealed and each demand is fully assigned to a single open facility.
+With a randomized strategy, the problem can be stated as:
+minimize
+pk≥0, P
+k∈K
+pk=1 sup
+Fξ∈D
+Eξ∼Fξ
+
+X
+k∈K
+
+X
+j∈J
+fj ¯xk
+j +
+X
+i∈I
+X
+j∈J
+ξicij ¯yk
+ij
+
+pk
+
+,
+(23)
+where K is the index set of feasible (x, y) pairs in XUFLP. One can implement the
+single-stage variant of the column generation algorithm described in Section 5.4 to
+solve this problem. In every iteration, we solve the master problem (16) with a partial
+set K′ ⊆K, and with constraint (16c) replaced with
+C⊺
+ξ αω + ψ+
+ω −ψ−
+ω =
+X
+k∈K
+X
+i∈I
+X
+j∈J
+cij ¯yk
+ij , ∀ω ∈Ω
+(ξω).
+(24)
+Next, the optimal solution {ξ∗
+ω}ω∈Ωfor the dual variables corresponding to con-
+straint (24), are used in the subproblem SP2′:
+minimize
+(x,y)∈XUFLP
+X
+j∈J
+fjxj + 1
+|Ω|
+X
+i∈I
+X
+j∈J
+X
+ω∈Ω
+ξ∗
+iωcijyij,
+to generate a new solution (¯xk′, ¯yk′) and update the lower bound (LB). The set K′ is
+then updated by including k′ and the master problem is resolved to update {ξ∗
+ω}ω∈Ω
+and obtain an upper bound (UB). The algorithm terminates when UB −LB ≤ε.
+6.3
+Distributionally Robust Capacitated Facility Location
+Problem
+We formulate the distributionally-robust capacitated facility location problem (DRCFLP)
+with randomization as a two-stage stochastic program with distributional ambiguity.
+Similar to the DRUFLP presented in the previous section, we consider uncertainty in
+the demand quantity ξi. The here-and-now decision is a potentially randomized set of
+facility locations parametrized using a probability vector p ∈R|K| where K captures
+the set of indices for all members of {0, 1}|J |. With that, the DRCFLP can be stated
+as follows:
+min
+p:p≥0, P
+k∈K
+pk=1
+X
+k∈K
+X
+j∈J
+fj ¯xk
+j pk + sup
+Fξ∈D
+Eξ∼Fξ
+"X
+k∈K
+h(¯xk, ξ)pk
+#
+,
+(25)
+
+=== PAGE 24 ===
+where
+h(x, ξ) :=
+min
+z≥0
+X
+j∈J
+X
+i∈I
+cijzij
+s.t.
+X
+j∈J
+zij = ξi
+∀i ∈I
+X
+i∈I
+zij ≤vjxj
+∀j ∈J ,
+is the second-stage (recourse) problem that is solved to ﬁnd the assignment of demand
+to opened facilities once the uncertain demand quantities become known. Unlike the
+classical formulation of the CFLP that uses the variable yij ∈[0, 1] to denote the
+fraction of customer i’s demand served by facility j (see, e.g., Fern´andez and Landete
+[14]), we equivalently use zij = ξiyij to denote the quantity of customer i’s demand
+served by facility j, as the recourse decision variable. This choice of the allocation
+variables enables us to write the second-stage problem in the form presented in equation
+(6).
+The DRCFLP formulation provided in equations (25) and (26) can be seen as a
+special case of the problem described by equations (5) and (6), respectively. Therefore,
+the two-layer column generation algorithm presented in Section 5.3 can be used to solve
+it. The implementation details for solving a DRCFLP with a Wasserstein ambiguity
+set are provided in Appendix D.
+7
+Numerical Results
+We conducted a series of numerical experiments to assess quality of the bounds pro-
+posed in Section 4 and of the numerical performance of the solution algorithms pre-
+sented in Section 5. All algorithms were implemented using Matlab R2017a, and Gurobi
+5.7.1 was called to solve the master and subproblems. All tests were run on a personal
+computer with an Intel Core i-7 7700 3.6 GHz processor and 16 GB of RAM. For all
+problems, we used a sample set of 10 observations (i.e., |Ω| = 10) selected uniformly at
+random from the set Ξ to construct the empirical distribution bFξ. The ambiguity set
+was then deﬁned as a Wasserstein ball of radius ϵ around the empirical distribution.
+7.1
+Experiments with the DRAP
+We experimented with 20 random instances of size |I| = 15 and |J | = 15. The support
+set for ξ was a hypercube deﬁned as
+Ξ :=
+n
+ξ ∈R|I|×|J |
++
+: ξnom
+ij
+(1 −∆ij) ≤ξij ≤ξnom
+ij
+(1 + ∆ij)
+o
+,
+where ξnom was a nominal cost vector drawn uniformly at random in [10, 20]|I|×|J |
+while, for each i ∈I and j ∈J , the relative maximum deviation ∆ij was drawn
+uniformly and independently at random from [0.5, 1]. We studied for each instance a
+range of diﬀerent values of ϵ ∈[0, 1000].
+For each instance, the DRAP with a deterministic strategy was ﬁrst solved to obtain
+vd. We then solved a continuous relaxation of the deterministic strategy problem and
+
+=== PAGE 25 ===
+0%
+5%
+10%
+15%
+20%
+25%
+30%
+35%
+0
+50
+100
+150
+200
+250
+300
+350
+400
+450
+500
+550
+600
+650
+700
+750
+800
+850
+900
+950
+1000
+Improvement %
+є
+Average relative VRS
+Maximum relative VRS
+(a)
+0
+20
+40
+60
+80
+100
+120
+140
+160
+180
+0
+50
+100
+150
+200
+250
+300
+350
+400
+450
+500
+550
+600
+650
+700
+750
+800
+850
+900
+950
+1000
+Supp(Fx)
+є
+Average support size
+Maximum support size
+(b)
+Figure 1: (a) Average and maximum improvement achieved by randomization. (b) Average
+and maximum support size of the optimal randomized strategy. Both based on 20 DRAP
+instances.
+used its solution to ﬁnd an optimal randomized strategy using the algorithm outlined
+in Section 6.1. Figure 1-(a) presents statistics about the relative improvement achieved
+by a randomized strategy compared to a deterministic strategy on 20 problem instances
+and as a function of ϵ. Both the average and the maximum improvements observed
+in the test instances are reported. Note that the bound obtained from Theorem 1 is
+exact for this application thus VRS = [
+VRS
+Looking at Figure 1-(a), one should notice that when the ambiguity set contains
+only the empirical distribution (i.e., ϵ = 0), there is no value for randomization. This
+is due to the fact that the problem reduces to a simple expected value minimization
+problem (with known distribution) which is known to be randomization-proof. On the
+other hand, when ϵ becomes very large, the adversary can place all the probability mass
+at any vertex of Ξ. Given that a box support set is used, the problem reduces to a
+deterministic assignment problem with ξ = ξnom(1+∆ij), and randomization becomes
+ineﬀective for the same reason.
+Between these two extreme cases, we can conﬁrm
+that employing a randomized strategy can lead to signiﬁcant reduction in worst-case
+expected assignment cost. For example, at ϵ = 150 an average improvement of 27.1%
+was achieved, whereas the maximum improvement observed in the 20 test instances
+was 31.1%. Intuitively, this might be explained by the fact that randomization allows
+the decision maker to mitigate his ambiguity aversion by diversifying the types of cost
+cij that his expected cost is sensitive to. In particular, while a deterministic strategy’s
+expected cost only depends on the quality of n diﬀerent cost values, a randomized one
+has the potential of making the expected cost depend on the quality of all n2 terms in
+the cost matrix c, eﬀectively distributing the risks accordingly.
+Figure 1-(b) presents statistics about the size of the support set of the optimal
+randomized strategy in the DRAP instances tested. One can notice that in order to
+reap the beneﬁt of randomization, the optimal strategy randomizes among a number
+of feasible solutions (i.e., assignment plans) that ranges between 17 and 167 plans
+(excluding the case of ϵ = 0, where randomization has no value). Although the sup-
+
+=== PAGE 26 ===
+0.0%
+0.5%
+1.0%
+1.5%
+2.0%
+2.5%
+3.0%
+0
+50
+100
+150
+200
+250
+300
+350
+400
+450
+500
+550
+600
+650
+700
+750
+800
+850
+900
+950
+1000
+Improvement %
+є
+Average relative VRS
+Maximum relative VRS
+Average relative VRS
+Maximum relative VRS
+(a)
+0
+5
+10
+15
+20
+25
+0
+50
+100
+150
+200
+250
+300
+350
+400
+450
+500
+550
+600
+650
+700
+750
+800
+850
+900
+950
+1000
+Supp(Fx)
+є
+Average support size
+Maximum support size
+(b)
+Figure 2: (a) Average and maximum [
+VRS bound and actual improvement achieved by
+randomization. (b) Average and maximum support size of the optimal randomized strategy.
+Both based on 20 DRUFLP instances.
+port set size seems quite large, it is still well below the theoretical bound of 226 plans
+obtained from Proposition 2. On the numerical side, the proposed solution algorithm
+for the DRAP with randomization exhibited excellent performance. The average com-
+putational time for all instances was 1.24 seconds and on average produces optimal
+randomized strategies supported on 52 assignment plans. The longest computational
+time observed was 9.9 seconds and in this case produced a strategy supported on 147
+assignment plans. In comparison, solving the deterministic strategy DRAP took an
+average of 527 seconds, with some instances taking more than 9.6 hours to solve on
+Gurobi.
+7.2
+Experiments with the DRUFLP
+We experimented with 20 random instances of size |I| = |J | = 100. The coordinates of
+demand points (which are also the potential facility locations) were selected uniformly
+at random on a unit square, and we used the Euclidean distance between any two
+points as the unit shipping cost cij. The set-up cost was fj = 10 for all potential
+locations while the uncertain demand was supported on a hypercube deﬁned as
+Ξ :=
+n
+ξ ∈R|I|
++ : ξnom
+i
+(1 −∆i) ≤ξi ≤ξnom
+i
+(1 + ∆i)
+o
+,
+where each nominal demand ξnom
+i
+∈[10, 20] and each maximum relative deviation
+∆i ∈[0.5, 1], were uniformly drawn at random. We again studied the performances
+under a range of ϵ values between 0 and 1000.
+For each problem instance, we solved the DRUFLP without and with randomization
+to obtain vd and vr, respectively, and a relaxed version of the deterministic problem, as
+prescribed by Theorem 1, to compute the bound [
+VRS . Figure 2-(a) presents statistics
+about the relative [
+VRS bound and about the actual relative improvements achieved
+by the best randomized strategy in a set of 20 problem instances and under diﬀerent
+
+=== PAGE 27 ===
+amount of distributional ambiguity, parameterized by ϵ ∈[0, 1000]. Similarly as for the
+case of the DRAP, we observe again that randomization does not lead to a reduction in
+worst-case expected cost when ϵ = 0 or as ϵ becomes suﬃciently large. Unlike for the
+case of DRAP, we observe here that between these two extreme cases, the improvement
+obtained from randomization remains relatively small for this set of 20 instances. In
+particular, it never exceeds 2.5% and peaks with an average improvement of 1.47%
+at ϵ = 550. Interestingly, it appears that for this set of problem instances, one does
+not actually need to solve the DRUFLP with randomization to draw this conclusion.
+Indeed, the [
+VRS bound proposed in Theorem 1 can be computed much more eﬃciently
+and already conﬁrms that the improvement is below 3% for all problem instances and
+values of ϵ. The [
+VRS bound was even able in 17 problem instances to recognize that
+at ϵ = 0, there was no possible improvement for randomized strategies. Even in the
+case of the 3 other problem instances, the identiﬁed potential of improvement was
+nearly inexistant (always below 0.05%). This evidence supports an observation made
+by Morris [22] that solving a linear relaxation of the UFLP typically leads to identifying
+an integer solution.
+In Figure 2-(b), we report on the average and maximum size of the support of
+the optimal randomized strategies obtained for the diﬀerent problem instances and
+diﬀerent values of ϵ.
+One can ﬁrst notice that the size of the optimal support set
+is somewhat proportional to the extent of relative improvement. In fact, the largest
+average support set size, of 19 plans, was reached under ϵ = 500, which nearly coincides
+with the peak performance improvement reached at ϵ = 600. One can also conﬁrm
+that in all cases, the size of the optimal support for the randomized strategy is always
+far below the theoretical limit of 101 (see Proposition 2). The average computational
+time for the DRUFLP with randomization was 10.6 seconds whereas all instances were
+solved in less than a minute. This result conﬁrms the high eﬃciency of the column
+generation algorithm proposed in Section 6.2. In comparison, the [
+VRS bound took on
+average 1.3 seconds to compute.
+7.3
+Experiments with the DRCFLP
+We studied the value of randomization in 20 randomly generated instances of the
+DRCFLP of size |I| = |J | = 15.
+For each of these instances, the setup costs f,
+transportation costs c, and the support set Ξ were constructed exactly as in Section
+7.2. We assumed that all facilities have the same capacity of v =
+r P
+i∈I ξnom
+i
+|J |
+, where
+r controls how scarce the capacity is (i.e., larger r implies less scarcity).
+Figures
+3-(a), (b) and (c) present statistics about the relative [
+VRS bound and the actual
+relative improvements achieved by the optimal randomized strategy in a set of 20
+problem instances under diﬀerent levels of distributional ambiguity, parameterized by
+ϵ ∈[0, 200], and with r ∈{3, 5, 10}, respectively.
+Looking at these ﬁgures, one
+immediately notices that the [
+VRS bound is, in general, a poor indicator of what is the
+maximum improvement that can be achieved by randomization for this class of problem.
+The quality of this bound also seems to degrade as the capacity becomes less scarce.
+On the other hand, the actual improvement achieved by randomized strategies in this
+class of problems appears to be more signiﬁcant. It reaches a maximum of 4.29% in a
+problem instance with ϵ = 90 and r = 4. Otherwise, the average relative improvement
+was at 0.69%, 0.92% and 0.73% for problems with r = 3, 5, and 10 respectively, when
+
+=== PAGE 28 ===
+0%
+10%
+20%
+30%
+40%
+50%
+60%
+70%
+80%
+0
+10
+20
+30
+40
+50
+60
+70
+80
+90
+100
+110
+120
+130
+140
+150
+160
+170
+180
+190
+200
+Improvement %
+є
+Average relative VRS
+Maximum relative VRS
+Average relative VRS
+Maximum relative VRS
+(a)
+0
+2
+4
+6
+8
+10
+12
+0
+10
+20
+30
+40
+50
+60
+70
+80
+90
+100
+110
+120
+130
+140
+150
+160
+170
+180
+190
+200
+Supp(Fx)
+є
+Average support size
+Maximum support size
+(d)
+0%
+10%
+20%
+30%
+40%
+50%
+60%
+70%
+80%
+0
+10
+20
+30
+40
+50
+60
+70
+80
+90
+100
+110
+120
+130
+140
+150
+160
+170
+180
+190
+200
+Improvement %
+є
+Average relative VRS
+Maximum relative VRS
+Average relative VRS
+Maximum relative VRS
+(b)
+0
+2
+4
+6
+8
+10
+12
+0
+10
+20
+30
+40
+50
+60
+70
+80
+90
+100
+110
+120
+130
+140
+150
+160
+170
+180
+190
+200
+Supp(Fx)
+є
+Average support size
+Maximum support size
+(e)
+0%
+10%
+20%
+30%
+40%
+50%
+60%
+70%
+80%
+0
+10
+20
+30
+40
+50
+60
+70
+80
+90
+100
+110
+120
+130
+140
+150
+160
+170
+180
+190
+200
+Improvement %
+є
+Average relative VRS
+Maximum relative VRS
+Average relative VRS
+Maximum relative VRS
+(c)
+0
+2
+4
+6
+8
+10
+12
+0
+10
+20
+30
+40
+50
+60
+70
+80
+90
+100
+110
+120
+130
+140
+150
+160
+170
+180
+190
+200
+Supp(Fx)
+є
+Average support size
+Maximum support size
+(f)
+Figure 3: (a,b,c) Improvements due to randomization and relaxation with r = 3, 5 and 10,
+respectively. (d,e,f) Optimal solution support size with r = 3, 5 and 10, respectively. All
+based on 20 DRCFLP test instances.
+
+=== PAGE 29 ===
+computed over all problems instances with ϵ ∈[10, 200], and peaked at 1.99% for
+problems with ϵ = 70 and r = 5.
+Figures 3-(d), (e) and (f) show the average and maximum size of the support of
+the optimal randomized strategies obtained for the diﬀerent problem instances and
+values of ϵ and r. Among problem instances with ϵ ∈{10, 20, . . . , 200}, the average
+optimal support set sizes were 4.65, 4.22 and 3.26 for r = 3, 5 and 10, respectively,
+while the maximum optimal support set size were 12, 10 and 9, respectively. This
+seems to indicate that the structure of optimal randomized strategies become simpler
+as the capacity scarcity is reduced and that perhaps in practice the optimal support
+size still remains comparable to n although Proposition 2 does not apply for this class
+of problems.
+The eﬀect of ϵ on the value of randomization is similar to what was observed in the
+experiments with the DRAP and the DRUFLP, namely that the value of randomization
+peaks at mid-range values for ϵ while it degrades to zero as ϵ gets closer to zero or grows
+to inﬁnity. The average computational times needed to solve the proposed two-layer
+column generation algorithm for problem instances with r = 3, 5 and 10 was 78.2, 79.2
+and 38.5 seconds, respectively, whereas the largest computational time in all tested
+instances was about 10 minutes. These results clearly show that this algorithm can
+handle reasonably sized problems quite eﬀectively.
+8
+Conclusions and Future Directions
+In this paper, we investigated the value of randomization in a general class of dis-
+tributionally robust two-stage linear program with mixed-integer ﬁrst stage decisions.
+We established for the ﬁrst time how the value of randomization in problems where
+the cost function and risk measures are both convex can be bounded by the diﬀerence
+between the optimal value of the nominal DRO problem and of its convex relaxation.
+We further demonstrated that if the decision maker is AARN, then a ﬁnitely supported
+optimal randomized strategy always exists. This allowed us to design an eﬃcient two-
+layer column generation algorithm for identifying this compact optimal support and its
+associated probability weights in two-stage problems where uncertainty appears in the
+right-hand side of the constraint sets. Our numerical experiments provided empirical
+evidence that 1) the proposed algorithm can address reasonably sized version of assign-
+ment problems, and both capacitated and uncapacitated facility location problems; 2)
+randomization is especially eﬀective in applications, such as the assignment problem,
+where the vector of binary variables is constrained to be very sparse compared to the
+number of potential perturbations, e.g., O(√n) non-zeroes compared to O(n) pertur-
+bations in the assignment problem. The latter should imply that randomization can be
+especially beneﬁcial in other problem classes that have this property such as shortest
+path, travelling salesman problems, etc.
+From an algorithmic point of view, it should be possible to extend relatively eas-
+ily the algorithm to two-stage problems with uncertainty in the objective function, or
+problems with worst-case expected utility objectives where the utility function is piece-
+wise linear. On the other hand, signiﬁcant additional development would need to be
+achieved in order to handle more general two-stage decision problems or risk functions
+such as value-at-risk, conditional value-at-risk, expectiles, etc. For instance, it remains
+open to establish whether a ﬁnitely supported optimal randomized strategy necessarily
+
+=== PAGE 30 ===
+exists under more general conditions than the AARN attitude.
+A
+Proofs
+A.1
+Proof of Theorem 1
+Our proof exploits the extension of Theorem 2 in Delage et al. [12] which states that if
+the objective function is an ambiguity averse convex risk measure, which canonical form
+is as presented in equation (1), and the set of all feasible random costs {h(x, ξ) : x ∈X}
+is a convex set, then there is no beneﬁt in adopting a randomized strategy. Indeed,
+from this we can conclude that
+min
+x∈X ′ sup
+Fξ∈D
+ρξ∼Fξ[h(x, ξ)] ≤min
+x∈C(X) sup
+Fξ∈D
+ρξ∼Fξ[h(x, ξ)]
+= min
+g(·)∈G sup
+Fξ∈D
+ρξ∼Fξ[g(ξ)]
+=
+min
+Fg∈∆(G) sup
+Fξ∈D
+ρ(G,ξ)∼Fg×Fξ[G(ξ)]
+=
+min
+Fg∈∆( ¯G) sup
+Fξ∈D
+ρ(G,ξ)∼Fg×Fξ[G(ξ)]
+=
+min
+Fx∈∆(C(X)) sup
+Fξ∈D
+ρ(X,ξ)∼Fx×Fξ [h(X, ξ)]
+≤
+min
+Fx∈∆(X) sup
+Fξ∈D
+ρ(X,ξ)∼Fx×Fξ [h(X, ξ)] = vr ,
+where
+G := {g : Rm →R | ∃x ∈C(X), g(ξ) ≥h(x, ξ) ∀ξ}
+is a convex set of random variables, and where
+¯G := {g : Rm →R | ∃x ∈C(X), g(ξ) = h(x, ξ) ∀ξ} .
+The ﬁrst inequality follows from the fact that X ′ ⊇C(X), i.e., the convex hull of X.
+The next four steps follow, respectively, from the fact that ρ(·) is monotone, the fact
+that G is a convex set hence the extension of Theorem 2 in Delage et al. [12] holds,
+again the fact that ρ(·) is monotone, and ﬁnally based on the deﬁnition of ¯G. The last
+inequality follows from the fact that C(X) ⊇X.
+To identify the special case where the bound is tight, we can proceed as follows:
+min
+x∈C(X) sup
+Fξ∈D
+Eξ∼Fξ[h(x, ξ)] =
+min
+Fx∈∆(X) sup
+Fξ∈D
+Eξ∼Fξ[h(EX∼Fx[X], ξ)]
+=
+min
+Fx∈∆(X) sup
+Fξ∈D
+E(X,ξ)∼Fx×Fξ[h(X, ξ)] ,
+where the ﬁrst step follows from the fact that C(X) is the convex hull of X and the
+second step from the linearity of the expectation operator. Hence, if F ∗
+x is such that
+
+=== PAGE 31 ===
+EF ∗
+x [X] ∈arg minx∈C(X) supFξ∈D Eξ∼Fξ[h(x, ξ)], one can conﬁrm that
+sup
+Fξ∈D
+E(X,ξ)∼F ∗
+x ×Fξ[h(X, ξ)] = sup
+Fξ∈D
+Eξ∼Fξ[h(EX∼F ∗
+x [X], ξ)]
+= min
+x∈C(X) sup
+Fξ∈D
+Eξ∼Fξ[h(x, ξ)]
+=
+min
+Fx∈∆(X) sup
+Fξ∈D
+E(X,ξ)∼Fx×Fξ[h(X, ξ)] = vr .
+This completes our proof.
+A.2
+Proof of Proposition 2
+The result follows from Carath´eodory’s theorem (see, e.g., Eckhoﬀ[13]), which states
+that any vector x ∈C(X) can be represented as a convex combination, parameterized
+by {θk}n+1
+k=1, of at most n + 1 aﬃnely independent vectors {¯xk}n+1
+k=1, with each ¯xk ∈X.
+We can therefore establish that for any x∗∈C(X)
+x∗=
+n+1
+X
+k=1
+θkxk = EX∼¯F θx [X]
+where ¯F θ
+x is deﬁned as the discrete distribution that puts probabilities of θ1, θ2, . . . , θn+1
+on the points ¯x1, ¯x2, . . . , ¯xn+1. Note that in problem (4), x∗is given and assumed to
+be a member of C(X), while in problem (2), x∗∈arg min
+x∈C(X)
+supFξ∈D Eξ∼Fξ[h(x, ξ)] and
+the result follows from Theorem 1.
+A.3
+Proof of Proposition 3
+We start with some deﬁnitions. Consider the set of feasible integer vectors
+XZ := {x1 ∈Zn1 | ∃x2 ∈Rn2, [x⊺
+1 x⊺
+2]⊺∈X} .
+and for each x1 ∈XZ, consider the “slice” of X deﬁned as
+XR(x1) := {x2 ∈Rn2 | [x⊺
+1 x⊺
+2]⊺∈X} .
+Since X is bounded, it is clear that |XZ| is ﬁnite hence XZ = {¯xk
+1}k∈K where K =
+{1, . . . , |XZ|} is an index set for all members of XZ. Furthermore, we have that, for all
+x1 ∈XZ, the set XR(x1) is convex.
+The proof of Proposition 3 consists in showing that there exists an optimal discrete
+randomized strategy parametrized as {(pk, xk)}k∈K, where each pk is the probability
+of drawing action xk and where each xk = [¯xk
+1 xk
+2] for some xk
+2 ∈XR(¯xk
+1). To do so,
+we consider an arbitrary optimal randomized strategy F ∗
+x for the RSP. Next, we can
+
+=== PAGE 32 ===
+argue that
+min
+Fx∈∆(X) sup
+Fξ∈D
+E(X,ξ)∼Fx×Fξ[h(x, ξ)] =
+sup
+Fξ∈D
+E(X,ξ)∼F ∗
+x ×Fξ[h(X, ξ)]
+=
+sup
+Fξ∈D
+X
+k∈K
+PX∼F ∗
+x (PZX = ¯xk
+1)E(X,ξ)∼F ∗
+x ×Fξ[h(X, ξ)|PZX = ¯xk
+1]
+=
+sup
+Fξ∈D
+X
+k∈K
+PX∼F ∗
+x (PZX = ¯xk
+1)E(X2,ξ)∼F ∗
+x2|¯xk
+1
+×Fξ[h([¯xk⊺
+1
+X⊺
+2]⊺, ξ)]
+≥
+sup
+Fξ∈D
+X
+k∈K
+PX∼F ∗
+x (PZX = ¯xk
+1)Eξ∼Fξ[h([¯xk⊺
+1
+EX2∼F ∗
+x2|¯xk
+1
+[X⊺
+2]]⊺, ξ)]
+=
+sup
+Fξ∈D
+X
+k∈K
+p∗
+kEξ∼Fξ[h([¯xk⊺
+1
+µk∗⊺
+2
+]⊺, ξ)]
+=
+sup
+Fξ∈D
+E(X,ξ)∼¯F ∗
+x ×Fξ[h(X, ξ)]
+≥
+min
+Fx∈∆(X) sup
+Fξ∈D
+E(X,ξ)∼Fx×Fξ[h(X, ξ)]
+where F ∗
+x2|¯xk
+1 denotes the conditional distribution of X2 given that X1 = ¯xk
+1, where
+PZ ∈Rn1×n is the projection matrix that retrieves the n1 ﬁrst elements of a vector in
+Rn, i.e., PZ := [I 0], and where p∗
+k := PX∼F ∗
+x (PZX = ¯xk
+1) and µk∗
+2
+:= EX2∼F ∗
+x2|¯xk
+1
+[X2]
+are the parametrization of a discrete distribution ¯F ∗
+x. We note that the ﬁrst inequality
+in this derivation follows from Jensen’s inequality. The second inequality follows from
+the fact that ¯F ∗
+x ∈∆(X) since each [¯xk⊺
+1
+µk∗⊺
+2
+]⊺∈X given that
+µk∗
+2 = EX2∼F ∗
+x2|¯xk
+1
+[X2] ∈XR(¯xk
+1) ,
+where we exploited the fact that F ∗
+x2|¯xk
+1 is supported on XR(¯xk
+1) which is a convex
+set. This conﬁrms that there always exists a discrete randomized strategy of the form
+proposed by the proposition that achieves the optimal value of the RSP.
+A.4
+Proof of Proposition 4
+To obtain the proposed reformulation, one can follow similar steps as are proposed
+in Zeng and Zhao [31] yet before doing so one must employ the so-called “dualized
+reformulation” trick proposed in de Ruiter et al. [11] in order to prevent the intro-
+duction of a set of binary variables with size proportional to |K′|.
+Speciﬁcally, we
+begin by dualizing the minimization problem that deﬁnes h(¯xk, ξ) for each k ∈K′. We
+then reintegrate the equivalent maximization problem in SP1ω and linearize the norm
+
+=== PAGE 33 ===
+constraint to obtain the following bilinear optimization problem:
+maximize
+ξ,ζ≥0,δ≥0,{φk}k∈K′
+X
+k∈K′
+(W(ξ)¯xk + b)⊺φk −λ∗ζ
+(27a)
+subject to
+A⊺φk = c2p∗
+k
+∀k ∈K′
+(27b)
+Cξξ ≤dξ
+(27c)
+e⊺δ ≤ζ
+(27d)
+ζ ≤¯ζmax
+(27e)
+ξ −bξω ≤δ
+(27f)
+bξω −ξ ≤δ,
+(27g)
+φk ≥0
+∀k ∈K′ ,
+(27h)
+where each φk ∈Rs is the dual vector associated to constraint (6b). Next, we employ
+the dualized reformulation method presented in de Ruiter et al. [11]. This is done by
+replacing the maximization problem:
+ρ({φk}k∈K′) :=
+max
+ξ,ζ≥0,δ≥0
+X
+k∈K′
+(W(ξ)¯xk + b)⊺φk −λ∗ζ
+(28a)
+s.t.
+Cξξ ≤dξ
+(α)
+(28b)
+e⊺δ ≤ζ
+(β)
+(28c)
+ζ ≤¯ζmax
+(γ)
+(28d)
+ξ −bξω ≤δ
+(ψ+)
+(28e)
+bξω −ξ ≤δ.
+(ψ−) ,
+(28f)
+which is feasible when each bξω ∈Ξ, with its equivalent dual problem:
+ρ({φk}k∈K′) =
+min
+α≥0,β≥0,γ≥0
+ψ+≥0,ψ−≥0
+X
+k∈K′
+(W0¯xk + b)⊺φk + d⊺
+ξα + ¯ζmaxγ + bξ⊺
+ω(ψ+ −ψ−)
+(29a)
+s.t.
+m
+X
+i=1
+ X
+k∈K′
+φT
+k Wi¯xk
+!
+ei = CT
+ξ α + ψ+ −ψ−
+(29b)
+β ≤λ∗+ γ
+(29c)
+ψ+ + ψ−≤β
+(29d)
+where α ∈Rsξ
++ , β ∈R+, γ ∈R+, ψ+ ∈Rm
++ and ψ−∈Rm
++ are the dual variables of the
+constraints in (28). We can now apply the linearization scheme employed in Zeng and
+Zhao [31] on the worst-case linear recourse problem:
+max
+{φk}k∈K′ ρ({φk}k∈K′) ,
+with ρ({φk}k∈K′) as deﬁned in (29). This gives rise to the mixed-integer linear program
+that appears in the proposition.
+Note that this MILP reformulation is such that the number of binary variables does
+not increase with the size of the support K′ of the randomized strategy. This would not
+be the case if one would apply the linearization scheme of Zeng and Zhao [31] directly
+on SP1ω. In some preliminary experiments, we established that our chosen approach
+had a signiﬁcant impact on reducing the solution time for SP1ω.
+
+=== PAGE 34 ===
+A.5
+Proof of Theorem 5
+The proof revolves around the fact that in each iteration, the algorithm either termi-
+nates with UB −LB ≤ε or adds at least one new member for either the set K′ ⊆K or
+H′
+ω ⊆Hω among all ω ∈Ω. Since the size of K is ﬁnite and the number of vertices of
+each Ξ′
+ω is ﬁnite, the algorithm is guaranteed to converge in a ﬁnite number of steps.
+A.6
+Proof of Proposition 6
+Since one can verify that h(x, ξ) := c⊺
+1x + h(x, ξ) is convex in x, based on Proposition
+3, we have that the RSP reduces to
+minimize
+p∈R|K|,{xk}k∈K
+X
+k∈K
+c⊺
+1pkxk + sup
+Fξ∈D
+Eξ∼Fξ
+" X
+K∈K
+pkh′(xk, ξ)
+#
+subject to
+Cxxk ≤dx , ∀k ∈K
+PZxk = ¯xk
+1 , ∀k ∈K
+pk ≥0 , ∀k ∈K,
+X
+k∈K
+pk = 1 .
+Using a simple change of variable zk := xkpk and y′ := ypk, we obtain the reduction
+presented in problem (17) by exploiting the fact that ¯
+X := {x ∈Rn | Cxx ≤dx}
+is assumed to describe a bounded set, and the fact that the recourse problem was
+assumed to be bounded and feasible for all x ∈X and all ξ ∈Ξ.
+A.7
+Proof of Proposition 7
+Based on Theorem 1, we can conclude that VRS = vd −ψ, where
+vd := min
+x∈XAP
+sup
+Fξ∈D
+Eξ∼Fξ
+
+X
+i∈I
+X
+j∈J
+ξijxij
+
+.
+and
+ψ :=
+min
+x∈C(XAP) sup
+Fξ∈D
+Eξ∼Fξ
+
+X
+i∈I
+X
+j∈J
+ξijxij
+
+.
+Given that the constraint matrix of the assignment problem embodies the total
+unimodularity property, the convex hull of XAP is directly captured by its continuous
+relaxation X ′
+AP. Speciﬁcally, the polyhedron deﬁned in equation (20) has only integer
+vertices.
+Furthermore, the adversarial problems involved in computing vd and ψ both take
+
+=== PAGE 35 ===
+the form:
+max
+Fξ∈D Eξ∼Fξ
+
+X
+i∈I
+X
+j∈J
+ξijxij
+
+= max
+Fξ∈D
+X
+i∈I
+X
+j∈J
+Eξ∼Fξ[ξij]xij
+=
+max
+µ∈{µ∈R|I|×|J | | ∃Fξ∈D, µij=Eξ∼Fξ[ξij]}
+X
+i∈I
+X
+j∈J
+µijxij
+= max
+µ∈U
+X
+i∈I
+X
+j∈J
+µijxij
+= δ∗(x|U) ,
+where the ﬁrst equality follows from linearity of expectation and the third equality
+follows from the fact that the maximum of a linear function over a convex set is always
+achieved at an extreme point of the set. Finally, the last equality follows from the
+deﬁnition of δ∗(·|U). This completes our proof.
+
+=== PAGE 36 ===
+B
+Pseudocode description of Two-layer Column
+Generation Algorithm
+Input:
+n
+bξω, ω ∈Ω
+o
+⊂Ξ, ϵ ≥0, x∗
+d, ε ≥0
+Output: ε-optimal randomized strategy F ∗
+x parametrized with {(xk, p∗
+k)}k∈K′
+K′ ←−{k : ¯xk = x∗
+d}
+H′
+n ←−∅, ∀ω ∈Ω
+LB ←−−∞
+UB ←−∞
+Initialize {p∗
+k}k∈K′ and λ∗
+Initialize qω∗
+hω
+while UB −LB < ε do
+// Solve Primal(K′, H):
+LB1 ←−LB
+UB1 ←−∞
+while UB1 ≥LB1 do
+∀ω ∈Ω, solve SP1ω to get a new vertex (ξ
+¯hω, ζ
+¯hω) and t∗
+ω
+H′
+ω ←−H′
+ω ∪{¯hω}for all ω ∈Ω
+UB1 = min(UB1, P
+k∈K
+c⊺
+1¯xkp∗
+k + λ∗ϵ +
+1
+|Ω|
+P
+ω∈Ω
+t∗
+ω)
+Solve MP1 to obtain new {p∗
+k}k∈K′ and λ∗and update LB1
+end
+UB ←−UB1
+// Solve Dual(K, H′):
+UB2 ←−UB
+LB2 ←−−∞
+while UB2 ≥LB2 do
+Solve SP2 to get a new solution x
+¯k and the optimal value w∗
+K′ ←−K′ ∪{¯k}
+LB2 = max(LB2, w∗)
+Solve MP2 to obtain new q∗
+hω and update UB2
+end
+LB ←−LB2
+end
+Algorithm 1: The Two-layer Column-Generation Algorithm
+
+=== PAGE 37 ===
+C
+Derivation of Dual Problem (18)
+Using a Lagrangean duality approach, the optimal value of problem Primal′(K, H) can
+be reformulated as follows:
+min
+p≥0,λ≥0
+min
+z1∈Z1(p1),...,z|K|∈Z|K|(p|K|) λϵ +
+X
+k∈K
+c⊺
+1zk + max
+w≥0 w
+ 
+1 −
+X
+k∈K
+pk
+!
++ 1
+|Ω|
+X
+ω∈Ω
+max
+hω∈Hω
+X
+k∈K
+h′(pk, zk, ξhω) −ζhωλ
+=
+min
+p≥0,λ≥0
+min
+x1∈X1,...,x|K|∈X|K|
+λϵ +
+X
+k∈K
+c⊺
+1xkpk + max
+w≥0 w
+ 
+1 −
+X
+k∈K
+pk
+!
++ 1
+|Ω|
+X
+ω∈Ω
+max
+qω∈Qω
+X
+hω∈Hm
+qω
+hω
+X
+k∈K
+pkh(xk, ξhω) −ζhωλ
+=
+min
+p≥0,λ≥0
+max
+w≥0,q1∈Q1,...,q|Ω|∈Q|Ω|
+λϵ −1
+|Ω|
+X
+ω∈Ω
+X
+hω∈Hω
+qω
+hωζhωλ + w
+ 
+1 −
+X
+k∈K
+pk
+!
++
+X
+k∈K
+pk
+
+min
+xk∈Xk
+c⊺
+1xk + 1
+|Ω|
+X
+ω∈Ω
+X
+hω∈Hω
+qω
+hωh(xk, ξhω)
+
+
+≥
+max
+w≥0,q1∈Q1,...,q|Ω|∈Q|Ω|
+min
+p≥0,λ≥0 λϵ −1
+|Ω|
+X
+ω∈Ω
+X
+hω∈Hω
+qω
+hωζhωλ + w
+ 
+1 −
+X
+k∈K
+pk
+!
++
+X
+k∈K
+pk
+
+min
+xk∈Xk
+c⊺
+1xk + 1
+|Ω|
+X
+ω∈Ω
+X
+hω∈Hω
+qω
+hωh(xk, ξhω)
+
+,
+where Zk(pk) := {z ∈Rn | Cxzk ≤dxpk, PZzk = ¯xk
+1pk}, and where Qω := {q ∈
+R|Hω| | q ≥0, P
+hω∈Hω qhω = 1}. It is then straightforward to show that the ﬁnal maxi-
+mization operation reduces to problem Dual′(K, H) by replacing qω
+hω
+′ := (1/|Ω|)qω
+hω. We
+are left with explaining each step in order, and demonstrating that the last inequality
+is actually tight. In order, the ﬁrst step follows from replacing zk := pkxk and replacing
+maxhω∈Hω ahω with maxq∈R|Hω|
++
+:P
+hω∈Hω qhω =1
+P
+ω∈Hω qhωahω. The second step, follows
+from applying the minimax theorem on minx1∈X1,...,x|K|∈X|K| maxw≥0,q1∈Q1,...,q|Ω|∈Q|Ω|
+which applies since each Xk is bounded and the function that is optimized over these
+two sets of variables is convex in xk’s and aﬃne in w and each qω. The last step follows
+from weak minimax theory. One can also conﬁrm that duality is strong here by ﬁnding
+a strictly feasible point for problem Dual′(K, H) which implies that Slater’s condition
+is satisﬁed. The following lemma completes this proof.
+Lemma 8. Given that ϵ > 0 and that the relative interior of Ξ is non-empty, the
+polyhedron deﬁned by Q := {{qω}ω∈Ω| P
+ω∈Ω
+P
+hω∈Hω ζhωqω
+hω ≤ϵ, P
+hω∈H′ω qω
+hω =
+1
+|Ω|, qω ≥0, ∀ω ∈Ω} has a strict interior point.
+Proof. Proof. We instead demonstrate that
+Q′ :=
+
+
+{qω}ω∈Ω| 1
+|Ω|
+X
+ω∈Ω
+X
+hω∈Hω
+ζhωqω
+hω ≤ϵ,
+X
+hω∈Hω
+qω
+hω = 1, qω ≥0, ∀ω ∈Ω
+
+
+
+
+=== PAGE 38 ===
+has a non-empty strict interior. The claim of the Lemma then follows straightforwardly
+since Q is a scaled version of Q′. We construct a strict interior point as follows. First, we
+perturb each ˆξω to get ξ′
+ω ∈Ξ such that ∥ˆξω−ξ′
+ω∥1 < min(ϵ, ζmax) for all ω ∈Ωand such
+that each ξ′
+ω is in the relative interior of Ξ. We then let ζ′
+ω := ∥ˆξω −ξ′
+ω∥1. Given that
+each pair (ξ′
+ω, ζ′
+ω) ∈Ξ′
+ω, by Carath´eodory’s theorem (see, e.g., Eckhoﬀ[13]), there must
+therefore exist, for each ω ∈Ωa convex combination parameterized by {qω
+hω}hω∈Hω such
+that ξ′
+ω = P
+hω∈Hω ξhωqω
+hω and ζ′
+ω = P
+hω∈Hω ζhωqω
+hω. Furthermore, since (ξ′
+ω, ζ′
+ω) is in
+the relative interior of Ξ′
+ω, there must actually be an assignment for which each qω > 0,
+for all ω ∈Ω. In particular, one can ﬁrst construct µξ
+ω := (1/|Hω|) P
+hω∈Hω ξhω and
+µζ
+ω := (1/|Hω|) P
+hω∈Hω ζhω and identify some (νξ
+ω, νζ
+ω) ∈Ξ′
+ω such that (ξ′
+ω, ζ′
+ω) is the
+convex combination of (µξ
+ω, µζ
+ω) and (νξ
+ω, νζ
+ω). This is always possible since (ξ′
+ω, ζ′
+ω) is
+in the relative interior Hω. The convex combination of the representations for (µξ
+ω, µζ
+ω)
+and (νξ
+ω, νζ
+ω) provides us with a representation for (ξ′
+ω, ζ′
+ω) that has qω > 0 for all ω ∈Ω.
+The constructed assignment for each {qω
+hω}hω∈Hω is such that
+1
+|Ω|
+X
+ω∈Ω
+X
+hω∈Hω
+ζhωqω
+hω = 1
+|Ω|
+X
+ω∈Ω
+ζ′
+ω = 1
+|Ω|
+X
+ω∈Ω
+∥ˆξω −ξ′
+ω∥1 < ϵ .
+We can therefore conclude that the identiﬁed assignment for {qω}ω∈Ωmust lie in the
+strict interior of Q′.
+D
+Solving the DRCFLP with Randomization
+As described in Section 5.3, the two-layer column generation algorithm that is proposed
+to solve the DRCFLP with randomization iteratively solves four sets of optimization
+problems, two master problems, MP1 and MP2, and two subproblems, SP1ω and SP2.
+For completeness, we brieﬂy describe the details of these problems below.
+The primal master problem takes the form of the following linear program:
+[MP1] :
+minimize
+p≥0,λ≥0,{tω}ω∈Ω
+X
+k∈K′
+X
+j∈J
+fjxk
+j pk + λϵ + 1
+|Ω|
+X
+ω∈Ω
+tω
+subject to
+X
+k∈K′
+X
+j∈J
+X
+i∈I
+cijzijkpk −ζhωλ ≤tω
+∀ω ∈Ω, hω ∈Hω
+X
+k∈K′
+pk = 1.
+Each of the primal subproblems, indexed by ω ∈Ω, takes the form of the following
+max-min problem:
+[SP1ω] :
+maximize
+(ξ,ζ,δ)∈Υ
+min
+z≥0
+X
+k∈K′
+X
+j∈J
+X
+i∈I
+p∗
+kcijzijk −λ∗ζ
+s.t.
+X
+j∈J
+zijk = ξi
+∀i ∈I, k ∈K′
+(νik)
+vjxk
+j −
+X
+i∈I
+zijk ≥0
+∀j ∈J , k ∈K′
+(µjk ≥0) ,
+
+=== PAGE 39 ===
+where Υ := {(ξ, ζ, δ) ∈R|I| × R × R|I| | ζ ≥0, (27c) −(27g)}. Following a similar
+procedure as used in the proof of Proposition 4, we obtain the following equivalent
+mixed-integer linear program:
+maximize
+ξ,ζ,δ,α,β,ψ,ν,µ≥0
+Bin1,Bin2,Bin3,Bin4,Bin5,Bin6,Bin7
+d⊺
+ξα + ¯ζmaxγ +
+X
+i∈I
+bξω
+i (ψ+
+i −ψ−
+i ) −
+X
+k∈K′
+X
+j∈J
+vjxk
+j µjk
+subject to
+νik −µjk ≤cijp∗
+k
+∀i ∈I, j ∈J , k ∈K′
+(15b) −(15q).
+On the other hand, the dual master problem takes the form of the following linear
+program:
+[MP2] :
+maximize
+w,q≥0
+w
+subject to
+w ≤
+X
+k∈K
+X
+j∈J
+¯xk +
+X
+ω∈Ω
+X
+hω∈H′ω
+h(¯xk, ξhω)qhω
+∀k ∈K
+(pk)
+X
+ω∈Ω
+X
+hω∈H′ω
+ζhωqhω ≤ϵ
+(λ)
+X
+hω∈H′ω
+qhω = 1
+|Ω|
+∀ω ∈Ω
+(tω),
+while its associated subproblem reduces to
+[SP2] :
+minimize
+x∈X,z≥0
+X
+j∈J
+fjxj + 1
+|Ω|
+X
+ω∈Ω
+X
+j∈J
+X
+i∈I
+cijzijhω
+subject to
+X
+j∈J
+zijhω ≥ξhω
+i
+∀i ∈I, hω ∈H′
+ω
+X
+i∈I
+zijhω ≤vjxj
+∀j ∈J , hω ∈H′
+ω .
+References
+[1] A. Agra, M. Christiansen, L. M. Hvattum, and F. Rodrigues. Robust optimization
+for a maritime inventory routing problem. Transportation Science, 52(3):509–525,
+2018.
+[2] R. K. Ahuja, T. L. Magnanti, and J. B. Orlin. Network Flows: Theory, Algorithms,
+and Applications. Prentice-Hall, Inc., Upper Saddle River, NJ, USA, 1993.
+[3] A. Ardestani-Jaafari and E. Delage. The value of ﬂexibility in robust location-
+transportation problems. Transportation Science, 52(1):189–209, 2018.
+[4] A. Atamt¨urk and M. Zhang. Two-stage robust network ﬂow and design under
+demand uncertainty. Operations Research, 55(4):662–673, 2007.
+[5] S. Ben-David, A. Borodin, R. Karp, G. Tardos, and A. Wigderson. On the power
+of randomization in online algorithms. In Algorithmica, pages 379–386, 1990.
+[6] A. Ben-Tal, A. Goryashko, E. Guslitzer, and A. Nemirovski. Adjustable robust
+solutions of uncertain linear programs. Mathematical Programming, 99(2):351–
+376, March 2004.
+
+=== PAGE 40 ===
+[7] D. Bertsimas, E. Nasrabadi, and J. B. Orlin. On the power of nature in robust
+discrete optimization. Private communication, 2018.
+[8] D. Bertsimas, M. Sim, and M. Zhang. A practically eﬃcient approach for solving
+adaptive distributionally robust linear optimization problems. Working Paper,
+2017.
+[9] G. G. Brown, W. M. Carlyle, R. C. Harney, E. M. Skroch, and R. K. Wood.
+Interdicting a nuclear-weapons project. Operations Research, 57(4):866–877, 2009.
+[10] T. C. Y. Chan, Z.J. M. Shen, and A. Siddiq. Robust deﬁbrillator deployment under
+cardiac arrest location uncertainty via row-and-column generation. Operations
+Research, 66(2):358–379, 2018.
+[11] F.J.C.T. de Ruiter, A. Ben-Tal, R.C.M. Brekelmans, and D. Hertog. Adjustable
+robust optimization with decision rules based on inexact revealed data. Technical
+report, CentER, 2014.
+[12] E. Delage, D. Kuhn, and W. Wiesemann. “Dice”-sion making under uncertainty:
+When can a random decision reduce risk? Management Science, 2018. (accepted).
+[13] J. Eckhoﬀ.
+Helly, Radon, and Carath´eodory type theorems.
+In P.M. Gruber
+and J.M. Wills, editors, Handbook of Convex Geometry, pages 389 – 448. North-
+Holland, Amsterdam, 1993.
+[14] E. Fern´andez and M. Landete. Fixed-Charge Facility Location Problems, pages
+47–77. Springer International Publishing, Cham, 2015.
+[15] H. F¨ollmer and A. Schied.
+Convex measures of risk and trading constraints.
+Finance and Stochastics, 6(4):429–447, October 2002.
+[16] M. Jain, D. Korzhyk, O. Vanˇek, V. Conitzer, M. Pˇechouˇcek, and M. Tambe. A
+double oracle algorithm for zero-sum security games on graphs. In The 10th In-
+ternational Conference on Autonomous Agents and Multiagent Systems - Volume
+1, AAMAS ’11, pages 327–334, Richland, SC, 2011.
+[17] L. V. Kantorovich and G. S. Rubinshtein.
+On a space of completely additive
+functions. Vestnik Leningrad. Univ., 13(7):52–59, 1958.
+[18] F. Luo and S. Mehrotra. Decomposition Algorithm for Distributionally Robust
+Optimization using Wasserstein Metric. ArXiv e-prints, April 2017.
+[19] A. Mastin, P. Jaillet, and S. Chin. Randomized minmax regret for combinatorial
+optimization under uncertainty. In K. Elbassioni and K. Makino, editors, Algo-
+rithms and Computation, pages 491–501, Berlin, Heidelberg, 2015. Springer Berlin
+Heidelberg.
+[20] H.B. McMahan, G. J. Gordon, and A. Blum. Planning in the presence of cost
+functions controlled by an adversary. In Proceedings of the Twentieth International
+Conference on Machine Learning (ICML), 2003.
+[21] P. Mohajerin Esfahani and D. Kuhn.
+Data-driven distributionally robust op-
+timization using the Wasserstein metric: performance guarantees and tractable
+reformulations. Mathematical Programming, Jul 2017.
+[22] J. G. Morris. On the extent to which certain ﬁxed-charge depot location problems
+can be solved by LP. Journal of the Operational Research Society, 29(1):71–76,
+Jan 1978.
+
+=== PAGE 41 ===
+[23] A. Shapiro. On Duality Theory of Conic Linear Problems, pages 135–165. Springer
+US, Boston, MA, 2001.
+[24] James E. Smith and Robert L. Winkler. The optimizer’s curse: Skepticism and
+postdecision surprise in decision analysis. Management Science, 52(3):311–322,
+2006.
+[25] A. Thiele, T. Terry, and M. Epelman. Robust linear optimization with recourse.
+Working draft, 2010.
+[26] B. P. G. Van Parys, P. Mohajerin Esfahani, and D. Kuhn. From Data to Decisions:
+Distributionally Robust Optimization is Optimal. Working draft, 2017.
+[27] J. von Neumann. Zur theorie der gesellschaftsspiele. Mathematische Annalen,
+100(1):295–320, Dec 1928.
+[28] H. Wang, A. Rezaei, and B. D. Ziebart. Adversarial Structured Prediction for
+Multivariate Measures. ArXiv e-prints, December 2017.
+[29] W. Wiesemann, D. Kuhn, and M. Sim. Distributionally robust convex optimiza-
+tion. Operations Research, 62(6):1358–1376, December 2014.
+[30] Z. Yang, J. Zhu, L. Teng, J. Xu, and Z. Zhu.
+A double oracle algorithm for
+allocating resources on nodes in graph-based security games. Multimedia Tools
+and Applications, 77(9):10961–10977, May 2018.
+[31] B. Zeng and L. Zhao. Solving two-stage robust optimization problems using a
+column-and-constraint generation method. Operations Research Letters, 41(5):457
+– 461, 2013.
+[32] C. Zhao and Y. Guan.
+Data-driven risk-averse stochastic optimization with
+Wasserstein metric. Operations Research Letters, 46(2):262 – 267, 2018.

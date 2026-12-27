@@ -1,0 +1,302 @@
+% =============================================================================
+% APPENDIX A: MODULAR ALGORITHMIC PROCEDURES AND PARAMETER SPECIFICATION
+% =============================================================================
+\section{Algorithmic Procedures and Parameter Specification}
+\label{ec:sec:algorithms}
+
+Four modular procedures specify initialization, structured heteroscedastic variance learning, synchronized universal-kriging (UK) explore-versus-replicate search, and closed-loop terminal confirmation. All notation defined in the Main Manuscript carries over unchanged; Table~\ref{ec:tab:params} lists the fixed algorithmic constants that remain identical across all twelve synthetic and operational test problems (ablations and sensitivity studies vary only their explicitly stated components).
+
+\medskip
+\noindent\rule{\textwidth}{0.8pt}\par\nopagebreak
+\noindent\textbf{Algorithm A.1:} Split-Plot Structural Leverage Initialization and Sufficient Statistics\par\vspace{-4pt}\nopagebreak
+\noindent\rule{\textwidth}{0.4pt}\par\nopagebreak
+{\small\singlespacing
+\begin{enumerate}[leftmargin=1.8em,itemsep=1.5pt,topsep=2pt]
+\item Inputs: Discrete lattice $\Xcal$, optimization budget $N$, initial budget fraction $\pi_1=0.17$, core replication count $r_0=3$, confirmation cap fraction $\pi_3=0.10$, public domain geometry $\vartheta_{\mathrm{dom}}\in\{\text{box},\text{profile},\text{graph}\}$.
+\item Construct public dictionaries: Compute discrete Gram--Schmidt orthonormal polynomials $\{\phi_{j,1},\phi_{j,2},\phi_{j,3}\}$ on each coordinate grid $\{x_{L,j},\ldots,x_{U,j}\}$. Assemble zero-mean variance dictionary $\varphi_v(x)\in\R^{d_v}$ and mean dictionary $\varphi_\mu(x)\in\R^{d_\mu}$ according to $\vartheta_{\mathrm{dom}}$ (coordinate polynomials for \texttt{box}, orthonormal discrete cosine transform (DCT-II) harmonics plus linear coordinates for \texttt{profile}, or graph Laplacian eigenvectors plus local polynomials for \texttt{graph}).
+\item Bounded split-plot budget partition: Set Stage-1 cap $N_{1,\max}=110$ if $\pi_1\le 0.18$ and $\lfloor 0.35 N\rfloor$ otherwise, with
+\begin{align*}
+N_1&=\min\!\big(\max(24,\mathrm{round}(\pi_1 N)),\, N_{1,\max}\big),\\
+N_3&=\mathrm{round}(\pi_3 N),\\
+N_2&=N-N_1-N_3.
+\end{align*}
+Size the replicated pure-error core to $m_{\mathrm{pe}}=\min(\max(14,\mathrm{round}(0.036 N)),22)$ (reduced to $\max(4,\lfloor N_1/r_0\rfloor)$ if $m_{\mathrm{pe}} r_0 > N_1$) and assign $m_{\mathrm{sc}}=\max(0, N_1-m_{\mathrm{pe}} r_0)$ evaluations to single-replication spatial scouts. At $N\in\{300,500,800\}$, $(N_1,m_{\mathrm{pe}},m_{\mathrm{sc}},m_0)=(51,14,9,23)$, $(85,18,31,49)$, and $(110,22,44,66)$, respectively.
+\item Greedy ridge-leverage selection: Draw a stratified integer Latin hypercube design (LHD) candidate pool $\mathcal{L}_0\subset\Xcal$ ($|\mathcal{L}_0|=1{,}600$). Sequentially select $m_0=m_{\mathrm{pe}}+m_{\mathrm{sc}}$ distinct designs $x^{(1)},\ldots,x^{(m_0)}$ maximizing the ridge leverage score $L_{\mathrm{lev},t}(x)=\varphi_v(x)^\top(H_{v,t}^\top H_{v,t}+\lambda_0 I)^{-1}\varphi_v(x)$ with $\lambda_0=0.25$ via rank-one Sherman--Morrison updates.
+\item Initial simulation and archiving: Simulate $r_0$ independent replications at each core anchor $x^{(1)},\ldots,x^{(m_{\mathrm{pe}})}$ and $1$ replication at each scout $x^{(m_{\mathrm{pe}}+1)},\ldots,x^{(m_0)}$. For each unique visited design $x_i$, maintain exact sufficient statistics---replication count $n_i$, sample mean $\bar{Y}_i$, and within-design sum of squared deviations ($\mathrm{SSE}_i$)---together with raw constraint realizations $\{Y_{3,i,r}\}_{r=1}^{n_i}$.
+\item Initial synchronized fit: Run Algorithm~A.2 on $\mathcal{R}$, fit per-channel anisotropic automatic-relevance-determination (ARD) universal-kriging mean models (Algorithm~A.3) on all $m_0$ designs, and perform one additional variance--mean refresh if $|\mathcal{S}|\ge 20$ and $|\mathcal{R}|\ge 8$.
+\end{enumerate}}
+\noindent\rule{\textwidth}{0.8pt}
+\medskip
+
+\noindent\rule{\textwidth}{0.8pt}\par\nopagebreak
+\noindent\textbf{Algorithm A.2:} Structured Heteroscedastic Log-Variance Learning with Disjoint $\mathcal{S}\to\mathcal{R}$ Validation and Weighted Within-Design Sum-of-Squares Calibration\par\vspace{-4pt}\nopagebreak
+\noindent\rule{\textwidth}{0.4pt}\par\nopagebreak
+{\small\singlespacing
+\begin{enumerate}[leftmargin=1.8em,itemsep=1.5pt,topsep=2pt]
+\item Inputs: Archive $\{(x_i,n_i,\bar{Y}_i,\mathrm{SSE}_i)\}_{i=1}^m$, replicated anchors $\mathcal{R}=\{i:n_i\ge 2\}$, single-replication designs $\mathcal{S}=\{i:n_i=1\}$, synchronized mean models $\{\mathcal{M}_{\mu,k}\}_{k=1}^3$, support-refresh indicator $I_{\mathrm{ref}}\in\{0,1\}$.
+\item Moderated pure-error targets, neutral tie handling, and anchor leverage capping on $\mathcal{R}$: For each stochastic channel $k$ and $i\in\mathcal{R}$, let $\nu_i=n_i-1$, $S_{k,i}^2=\mathrm{SSE}_{k,i}/\nu_i$, and $\hat\sigma_{\mathrm{pool},k}^2=\max(\sum_{j\in\mathcal{R}}\mathrm{SSE}_{k,j}/\sum_{j\in\mathcal{R}}\nu_j,10^{-7})$. Flag zero-variation ties $\mathcal{C}_k=\{i\in\mathcal{R}:S_{k,i}^2\le\max(10^{-10}\hat\sigma_{\mathrm{pool},k}^2,10^{-11})\}$. On $\mathcal{R}\setminus\mathcal{C}_k$, compute lower-quantile prior scale $s_{0,k}^2=\mathrm{Quant}_{\alpha_{\mathrm{prior}}}(\{S_{k,i}^2:i\in\mathcal{R}\setminus\mathcal{C}_k\})$ with $\alpha_{\mathrm{prior}}=0.15$. Let $s_{\mathrm{geom},k}^2$ be the geometric mean of $\max(S_{k,i}^2,10^{-10})$ over these nontied anchors; if none exist, both prior scales equal $\hat\sigma_{\mathrm{pool},k}^2$. With $\nu_0=0.08$ and $\tilde\nu_i=\nu_i+\nu_0$, set
+\begin{align*}
+y_{v,k,i}&=\log\!\left(\frac{\mathrm{SSE}_{k,i}+\nu_0 s_{0,k}^2}{\tilde\nu_i}\right)-\psi(\tilde\nu_i/2)+\log(\tilde\nu_i/2),\\
+\tilde\omega_{k,i}&=\psi_1(\tilde\nu_i/2)^{-1}.
+\end{align*}
+For $i\in\mathcal{C}_k$, assign neutral geometric target $y_{v,k,i}=\log(s_{\mathrm{geom},k}^2)$ and reduce $\tilde\omega_{k,i}$ by the factor $w_{\mathrm{tie}}=0.15$. Apply the cap $c_{\mathrm{cap}}=4.0$ to these already downweighted values:
+\begin{equation*}
+\omega_{k,i}=\min\!\left\{\tilde\omega_{k,i},\ c_{\mathrm{cap}}\,\mathrm{median}_{j\in\mathcal{R}\setminus\mathcal{C}_k}\tilde\omega_{k,j}\right\}.
+\end{equation*}
+If every anchor is tied, use all anchor weights for the median. This cap limits the leverage of a heavily replicated design before single-replication observations are added.
+\item Isolated single-replication direction construction and disjoint $\mathcal{S}\to\mathcal{R}$ calibration test: When $I_{\mathrm{ref}}=1$, $|\mathcal{S}|\ge 20$, and $|\mathcal{R}|\ge 8$:
+  \begin{enumerate}[label=(\alph*),leftmargin=1.5em,itemsep=1pt]
+  \item Reading \emph{only} $\{(x_j,Y_j):j\in\mathcal{S}\}$, fit an auxiliary sparse UK mean model, compute leave-one-design-out (LOO) squared residuals $e_{-j,k}^2$, and set $y_{v,k,j}^{\mathcal{S}}=\log(\tilde{e}_{k,j}^2)-c_{\mathrm{res}}$ using chi-squared median scaling and shrinkage moderation:
+  \begin{align*}
+  \tilde{s}_{\mathrm{med},k}^2&=\max\!\bigl(\mathrm{median}_{l\in\mathcal{S}}(e_{-l,k}^2)/0.4549364,\,10^{-7}\bigr),\\
+  \tilde{e}_{k,j}^2&=\max\!\bigl((e_{-j,k}^2+0.05\,\tilde{s}_{\mathrm{med},k}^2)/1.05,\,10^{-8}\bigr).
+  \end{align*}
+  \item Select single-replication variance direction $(\widehat{\mathcal{J}}_{v,k}^{\mathcal{S}},\hat\theta_k^{\mathcal{S}})$ via weighted extended Bayesian information criterion (eBIC, $c_{\mathrm{eBIC}}^{\mathcal{S}}=0.08$) and Bayesian ridge regression on $\mathcal{S}$.
+  \item Project onto $\mathcal{R}$ via $\hat d_{v,k,i}=\varphi_{v,\widehat{\mathcal{J}}_{v,k}^{\mathcal{S}}}(x_i)^\top\hat\theta_{k,1:}^{\mathcal{S}}$ and run a one-degree-of-freedom weighted regression of $\{y_{v,k,i}\}_{i\in\mathcal{R}}$ on $\{\hat d_{v,k,i}\}_{i\in\mathcal{R}}$. Accept single-replication fusion iff $\hat s_{\mathrm{proj},k}\ge 0.15$ and the one-sided $F$-test satisfies $p_{1\text{-sided}}\le 0.05$.
+  \end{enumerate}
+\item Synchronized single-replication residual fusion: When the $\mathcal{S}\to\mathcal{R}$ test passes, $|\mathcal{S}|\ge 20$, $|\mathcal{R}|\ge 8$, and $\mathcal{M}_{\mu,k}$ is synchronized on all $m$ designs, compute full-UK LOO residuals $(e_{-i,k},(v_{-i,k}^{\mathrm{LOO}})^{1/2})$. Define the normalized median squared residual ratio and anchor calibration trust weight
+\begin{align*}
+M_{\mathrm{cal},k}
+&=\frac{\mathrm{median}_{i\in\mathcal R}
+ \left(e_{-i,k}^2/v_{-i,k}^{\mathrm{LOO}}\right)}{0.4549364},\\
+\kappa_{\mathrm{cal},k}
+&=\exp\{-1.6\max(M_{\mathrm{cal},k}-1.30,0)\}.
+\end{align*}
+If $\kappa_{\mathrm{cal},k}>0.15$, compute LOO epistemic variance $v_{\mathrm{epi},k,j}=\max(v_{-j,k}^{\mathrm{LOO}}-\hat\sigma_{k,\mathrm{prev}}^2(x_j),0)$ and scale envelope $s_{\max,k,j}^2=\max(\hat\sigma_{\mathrm{pool},k}^2,\hat\sigma_{k,\mathrm{prev}}^2(x_j))$, retaining designs with controlled epistemic variance:
+\begin{align}
+\kappa_{\mathrm{epi}}&
+=\begin{cases}
+0.90,&\kappa_{\mathrm{cal},k}>0.65,\\
+0.50,&\text{otherwise},
+\end{cases}\nonumber\\
+\mathcal S_k^\star&=\left\{j\in\mathcal S:\;v_{\mathrm{epi},k,j}\le\kappa_{\mathrm{epi}}\,s_{\max,k,j}^2\right\}.
+\label{ec:eq:epi_filter}
+\end{align}
+If $|\mathcal{S}_k^\star|\ge 20$, define the epistemic precision ratio $\pi_{\mathrm{rel},k,j}=s_{\max,k,j}^2/\max(s_{\max,k,j}^2+v_{\mathrm{epi},k,j},10^{-10})$ and the log-chi-square reference shift $c_{\chi^2_{1,\mathrm{eb}}}=\psi(0.575)-\log(0.575)$. For this residual-fusion step, let $s_{\mathrm{geom},k,\mathrm{fus}}^2$ be the geometric mean of $\max(S_{k,i}^2,10^{-10})$ over anchors with $S_{k,i}^2>10^{-11}$, reverting to $\hat\sigma_{\mathrm{pool},k}^2$ if none qualify. Append moderated targets $y_{v,k,j}=\log(\max((e_{-j,k}^2\sqrt{\pi_{\mathrm{rel},k,j}}+0.20\,s_{\mathrm{geom},k,\mathrm{fus}}^2)/1.20,10^{-8}))-c_{\chi^2_{1,\mathrm{eb}}}$ at precision weight $0.85\,\kappa_{\mathrm{cal},k}\,\psi_1(0.575)^{-1}\,\pi_{\mathrm{rel},k,j}$ to $\mathcal{R}$.
+\item Weighted eBIC screening, $F$-referenced shrinkage, and post-pooling aggregate variance adjustment:
+  \begin{enumerate}[label=(\alph*),leftmargin=1.5em,itemsep=1pt]
+  \item When $I_{\mathrm{ref}}=1$ or on initialization, select active variance features $\widehat{\mathcal{J}}_{v,k}$ ($|\widehat{\mathcal{J}}_{v,k}|\le 6$) by weighted forward--backward eBIC using Kish effective sample size $n_{\mathrm{eff}}=(\sum_i\omega_i)^2/\sum_i\omega_i^2$ ($c_{\mathrm{eBIC}}=0.28$ fused; $0.38$ anchor-only). Otherwise retain $\widehat{\mathcal{J}}_{v,k}$. Refit the Bayesian weighted ridge posterior $(\hat\theta_k,\Sigma_{\theta,k})$ with prior precision $\Lambda_{v,k}=\operatorname{diag}(10^{-4},0.20,\ldots,0.20)$.
+  \item Compare the weighted LOO mean squared errors (MSEs) of the selected and pooled models. Let $\mathrm{RSS}_1$ and $\mathrm{RSS}_0$ be their weighted residual sums of squares, $\mathrm{df}_1$ the number of selected nonconstant features, and $\mathrm{df}_2$ the number of fitted targets minus the number of fitted coefficients. If no features are selected or $\mathrm{df}_2<3$, set $\rho_k=0$. Otherwise compute
+  \begin{align*}
+  F_k&=\frac{\max\{(\mathrm{RSS}_0-\mathrm{RSS}_1)/\mathrm{df}_1,0\}}{\max\{\mathrm{RSS}_1/\mathrm{df}_2,0.70\}},\\
+  p_{\mathrm{raw}}&=\Pr\{F_{\mathrm{df}_1,\mathrm{df}_2}\ge F_k\},\\
+  p_{\mathrm{adj}}&=\min\{1,d_{\mathrm{eff}}p_{\mathrm{raw}}\}.
+  \end{align*}
+  Here $F_{\mathrm{df}_1,\mathrm{df}_2}$ denotes the reference $F$ distribution. The dimension-based adjustment is $d_{\mathrm{eff}}=d_v$ for \texttt{box}, $d$ for \texttt{profile}, and $k_g+d$ for \texttt{graph}. The profile choice recognizes the common span of linear DCT harmonics and coordinates. Because selection, ridge estimation, and the residual floor enter this statistic, $p_{\mathrm{adj}}$ is a working shrinkage score rather than a multiplicity-controlled testing probability. Set $\rho_k=0$ when heteroscedastic LOO MSE $\ge0.992\times$ pooled LOO MSE or $p_{\mathrm{adj}}>p_{\mathrm{thresh}}$ ($0.10$ with residual fusion, $0.05$ with anchors alone). Otherwise use $\rho_k=\operatorname{trunc}_{[0,1]}(1-1/\max\{F_k,1\})$, with lower bound $0.94$ when $p_{\mathrm{adj}}<0.01$.
+  \item Let $h_{v,k}(x)$ concatenate an intercept and the variance features selected for channel $k$, so that $\hat\eta_{\mathrm{het},k}(x)=h_{v,k}(x)^\top\hat\theta_k$. Form $\tilde\eta_k(x)=\operatorname{trunc}_{[-11.5,4.0]}((1-\rho_k)\log\hat\sigma_{\mathrm{pool},k}^2+\rho_k\hat\eta_{\mathrm{het},k}(x))$. If $\rho_k>10^{-6}$, $\widehat{\mathcal{J}}_{v,k}\ne\emptyset$, $|\mathcal{R}|\ge 4$, and both sums in Main Eq.~\eqref{eq:post_sse} exceed $10^{-12}$, compute $\delta_{\mathrm{post},k}$ via Main Eq.~\eqref{eq:post_sse} (with all replicated anchors, including $\mathcal{C}_k$, included); otherwise set $\delta_{\mathrm{post},k}=0$. Return $\hat\eta_k(x)=\operatorname{trunc}_{[-11.5,4.0]}(\tilde\eta_k(x)+\delta_{\mathrm{post},k})$ and working epistemic log-variance uncertainty
+  \begin{equation}
+  \hat v_{\eta,k}(x)=\operatorname{trunc}_{[10^{-5},2.5]}\!\left(
+  (1-\rho_k)^2(\Sigma_{\theta,k})_{00}
+  +\rho_k^2 h_{v,k}(x)^\top\Sigma_{\theta,k}h_{v,k}(x)\right),
+  \label{ec:eq:eta_working_var}
+  \end{equation}
+  reverting to the pooled log-variance and truncated $(\Sigma_{\theta,k})_{00}$ whenever $\widehat{\mathcal{J}}_{v,k}=\emptyset$ or $\rho_k\le 10^{-6}$.
+  \end{enumerate}
+\end{enumerate}}
+\noindent\rule{\textwidth}{0.8pt}
+\medskip
+
+\noindent\rule{\textwidth}{0.8pt}\par\nopagebreak
+\noindent\textbf{Algorithm A.3:} Decoupled Per-Channel ARD Universal-Kriging Update and Stage-2 Explore-versus-Replicate Search\par\vspace{-4pt}\nopagebreak
+\noindent\rule{\textwidth}{0.4pt}\par\nopagebreak
+{\small\singlespacing
+\begin{enumerate}[leftmargin=1.8em,itemsep=1.5pt,topsep=2pt]
+\item Inputs: Archive $\mathcal{D}_t$, Stage-2 budget $N_2$, support-refresh period $T_{\mathrm{ref}}=15$, trust-region (TR) bank of $R_{\mathrm{TR}}=4$ regions. The first three regions use scalarization. The fourth uses diversity selection when at least three visited designs have $\widehat P_{\mathrm{feas}}\ge0.55$; otherwise it uses its scalarization direction.
+\item For $t=1,\ldots,N_2$ do:
+  \begin{enumerate}[label=(\alph*),leftmargin=1.5em,itemsep=1pt]
+  \item Evaluate factorized posteriors $(\hat\mu_k,\hat v_{\mu,k},\hat\eta_k,\hat v_{\eta,k})$ and 7-point Gauss--Hermite log feasibility probabilities $\log\widehat{P}_{\mathrm{feas}}(x_i)$ under $\hat q_{1-\alpha}$.
+  \item Update trust-region centers and discrete radii $\{\Delta_{\mathrm{TR},j_{\mathrm{TR}}}\}_{j_{\mathrm{TR}}=1}^4$ based on predicted feasible hypervolume progress.
+  \item Generate discrete neighbor candidates inside each trust region along the union search subspace $\mathcal{A}_{\mathrm{search}}$ (mean-active plus variance-active coordinate or harmonic groups, $|\mathcal{A}_{\mathrm{search}}|\le 8$) plus global random scouts. Form the nondominated predicted objective set $\mathcal{P}_t$ from observed designs with $\widehat{P}_{\mathrm{feas}}\ge 0.60$. If $\mathcal{P}_t\neq\emptyset$, maximize analytical two-dimensional constrained expected hypervolume improvement $\alpha_{\mathrm{cEHVI}}(x)$ (Main Eq.~\eqref{eq:explore_score}, with log-space tie resolution below $10^{-12}$); otherwise maximize $\log\widehat{P}_{\mathrm{feas}}(x)$ and defer replication scoring.
+  \item When $\mathcal{P}_t\neq\emptyset$, evaluate the replication score~\eqref{ec:eq:rep_score} over eligible candidates~\eqref{ec:eq:rep_candidates} using the exact conditional rank-one UK reduction in Proposition~3(ii). Select the top replication if adaptive replication is enabled and its positive score strictly exceeds the best new-design score; otherwise evaluate the best new candidate.
+  \item Simulate $Y(x_{t+1})$, update $\mathcal{D}_{t+1}$, and execute a \emph{synchronized mean--variance update} with $I_{\mathrm{ref}}=\mathbb{I}(t\bmod T_{\mathrm{ref}}=0 \text{ or } t=N_2)$:
+    \begin{itemize}[leftmargin=1.3em,itemsep=1pt,topsep=1pt]
+    \item \emph{Step 1 (Per-channel mean UK models):} When $I_{\mathrm{ref}}=1$, screen mean features by inverse-variance weighted eBIC and update $\mathcal{A}_{\mathrm{search}}$ from mean and variance groups. For each $\mathcal{Z}_k$, place channel $k$'s own mean-selected groups first; supplement them from the union $\mathcal{A}_{\mathrm{mean}}$ of all channels' mean-selected groups until at least $\min(4,|\mathcal{A}_{\mathrm{mean}}|)$ are present. Retain at most eight groups. If this list is empty, use the first $\min(d,8)$ coordinates in the public ordering. Form hierarchical pairwise interaction candidates from the top five mean groups and retain at most ten selected mean features in $\widehat{\mathcal{J}}_{\mu,k}$. Fit $(\varsigma_k^2,\boldsymbol{\ell}_k)$ on $\mathcal{Z}_k$ using the residual-likelihood procedure~\eqref{ec:eq:ard_objective}, then update the full UK model. When $I_{\mathrm{ref}}=0$, retain $\mathcal{A}_{\mathrm{search}}$, $\{\mathcal{Z}_k\}$, $\{\widehat{\mathcal{J}}_{\mu,k}\}$, and the kernel parameters, and refresh the generalized least squares (GLS) and Cholesky factors.
+    \item \emph{Step 2 (Structured log-variance):} Execute Algorithm~A.2.
+    \item \emph{Step 3 (Unconditional synchronization \& tail calibration):} Refresh fixed-support, fixed-subspace, fixed-$(\varsigma_k^2,\boldsymbol{\ell}_k)$ GLS/Cholesky factors of $\{\mathcal{M}_{\mu,k}\}$ against the updated noise diagonal, followed by empirical standardized-residual tail calibration of $\hat q_{1-\alpha}$.
+    \end{itemize}
+  \end{enumerate}
+\end{enumerate}}
+\noindent\rule{\textwidth}{0.8pt}
+\medskip
+
+\subsection*{Residual-Likelihood Fitting of the ARD Kernel}
+
+Kernel fitting measures the residual variation left after an initial structural trend. Let $W_k$ be diagonal with inverse sample-mean noise weights, truncated to $[0.05,20]$ times their median, and let $\Lambda_{\mu,k}=\operatorname{diag}(10^{-6},10^{-3},\ldots,10^{-3})$. Holding the current trend matrix fixed, compute
+\begin{align*}
+\beta_{0,k}&=(H_k^\top W_kH_k+\Lambda_{\mu,k})^{-1}H_k^\top W_k\bar Y_k,\\
+\boldsymbol r_k&=\bar Y_k-H_k\beta_{0,k}.
+\end{align*}
+Here $\boldsymbol r_k\in\R^m$ is the vector of initial trend residuals. Parameterize the kernel by $\vartheta_{\mathrm{ARD},k}=(\log\varsigma_k^2,\log\boldsymbol\ell_k)$, write $K_k=K_{f,k}(\vartheta_{\mathrm{ARD},k})+D_k$ as in Main Lemma~2, and approximately minimize
+\begin{equation}
+\mathcal L_k(\vartheta_{\mathrm{ARD},k})=\frac12\log|K_k|+\frac12\boldsymbol r_k^\top K_k^{-1}\boldsymbol r_k
++\frac{\sum_j(\log\ell_{k,j}-\log1.5)^2}{2(1.5)^2}.
+\label{ec:eq:ard_objective}
+\end{equation}
+The first two terms are the Gaussian residual negative log-likelihood; the final term regularizes log lengthscales toward $\log1.5$. The initial trend remains fixed during this optimization. L-BFGS-B uses an analytical gradient, lengthscale bounds $[0.20,12.0]$, and signal-variance bounds $[10^{-6},\max\{10\operatorname{Var}(\boldsymbol r_k),1\}]$, where $\operatorname{Var}(\boldsymbol r_k)$ is the population-normalized sample variance of its entries. A matching previous subspace supplies the warm start; otherwise an isotropic grid supplies it. At most 12 warm-started or 16 cold-started iterations are taken, retaining the best available objective value. The chosen kernel then enters the full UK GLS update in Main Lemma~2, which re-estimates the trend and propagates its uncertainty. Thus the fitted residual objective and the final conditional UK prediction have distinct roles.
+
+\subsection*{Numerical Evaluation of Working Feasibility Probability and Stage-2 Replication Score}
+
+With seven physicists' Hermite nodes $\zeta_a^{\mathrm{GH}}$ and normalized weights $\omega_a^{\mathrm{GH}}$, Main Eq.~\eqref{eq:gh_pfeas} is evaluated in log space via the log-sum-exp (LSE) operator with lower-bounded variances $\max\{\hat v_{\eta,3}(x),10^{-10}\}$, $\max\{\hat v_{\mu,3}(x),10^{-10}\}$, and truncated node exponent $\operatorname{trunc}_{[-12,5]}(\eta_a(x))$:
+\begin{equation}
+\log\widehat P_{\mathrm{feas}}(x)
+=\operatorname{LSE}_{a=1}^7\left[
+\log\omega_a^{\mathrm{GH}}+\log\Phi\!\left(
+\frac{\tau-\hat\mu_3(x)-\hat q_{1-\alpha}\exp\{\tfrac12\operatorname{trunc}_{[-12,5]}(\eta_a(x))\}}
+{\sqrt{\max\{\hat v_{\mu,3}(x),10^{-10}\}}}\right)\right].
+\label{ec:eq:gh_working}
+\end{equation}
+Probabilities used in linear arithmetic are truncated to $[10^{-12},1-10^{-12}]$, while log-space ranking preserves resolution in the low-probability tail.
+
+Let $P_i=\widehat P_{\mathrm{feas}}(x_i)$ and let $E_i=\sum_{r=1}^{n_i}\mathbb{I}(Y_{3,i,r}>\tau)$ count physical threshold exceedances. Eligible Stage-2 replication candidates are
+\begin{equation}
+\mathcal C_{\mathrm{rep}}
+=\left\{i:\;
+0.16\le P_i\le0.90,\quad n_i<8,\quad
+\big(n_i<4\ \text{or}\ E_i/n_i\le2.2\alpha\big)
+\right\}.
+\label{ec:eq:rep_candidates}
+\end{equation}
+Let $\Delta\mathrm{HV}_i$ denote the hypervolume (HV) gain from adding $\hat\mu_{1:2}(x_i)$ to $\mathcal{P}_t$ (or its removal loss if represented on $\mathcal{P}_t$ within Euclidean tolerance $10^{-8}$). Define frontier stake $S_{\mathrm{front},i}$, fractional mean-variance reduction $u_{\mu,i}$, pure-error log-variance reduction proxy $u_{\eta,i}$, normalized binary entropy $\mathcal{H}_{\mathrm{bin},i}$, and combined information gain $I_i$ by
+\begin{align}
+S_{\mathrm{front},i}&=\max\{\Delta\mathrm{HV}_i,\mathrm{EHVI}(x_i;\mathcal P_t)\},\nonumber\\
+u_{\mu,i}&=\operatorname{trunc}_{[0,0.99]}\!\left(
+\frac{\Delta v_{\mu,i}}{\max\{\hat v_{\mu,3}(x_i),10^{-10}\}}\right),\nonumber\\
+u_{\eta,i}&=\begin{cases}
+0.35,&n_i=1,\\
+\displaystyle\frac12\max\!\left\{
+\frac{\psi_1((n_i-1)/2)-\psi_1(n_i/2)}
+{\max\{\psi_1((n_i-1)/2),10^{-6}\}},0\right\},&n_i\ge2,
+\end{cases}\nonumber\\
+\mathcal{H}_{\mathrm{bin},i}&=\frac{-P_i\log P_i-(1-P_i)\log(1-P_i)}{\log2},\nonumber\\
+I_i&=\min\{(1-\omega_{\mathrm{var}})u_{\mu,i}+\omega_{\mathrm{var}} u_{\eta,i},0.90\},\nonumber\\
+\alpha_{\mathrm{rep}}(x_i)&=d_{\mathrm{pool}}\,S_{\mathrm{front},i}\,\mathcal{H}_{\mathrm{bin},i}\,I_i.
+\label{ec:eq:rep_score}
+\end{align}
+Here $\Delta v_{\mu,i}$ is the exact rank-one UK reduction of Proposition~3(ii). Candidates with $S_{\mathrm{front},i}\le 10^{-8}$ receive score zero. The default weights are $\omega_{\mathrm{var}}=0.35$ and $d_{\mathrm{pool}}=1$. When the constraint-variance fit has strong pooling ($\rho_3\le 0.1$ with $|\mathcal{R}|\ge 20$ anchors), use $\omega_{\mathrm{var}}=0$ and $d_{\mathrm{pool}}=0.35$.
+
+\subsection*{Empirical Upper-Tail Calibration}
+
+Tail calibration separates estimated distributional shape from the spatial noise scale. Retain single-replication designs whose LOO epistemic variance, $\max\{v_{-i,3}^{\mathrm{LOO}}-\hat\sigma_3^2(x_i),0\}$, does not exceed $\hat\sigma_3^2(x_i)$, with the intrinsic variance lower-bounded by $10^{-8}$. Denote this set by $\mathcal S_{\mathrm{tail}}$ and its size by $m_{\mathrm{tail}}$. If $m_{\mathrm{tail}}<25$, use $\hat q_{1-\alpha}=z_{1-\alpha}$. Otherwise divide each retained LOO residual by $\max\{\sqrt{v_{-i,3}^{\mathrm{LOO}}},10^{-8}\}$, center these ratios by their sample mean, and divide by their sample standard deviation (with denominator $m_{\mathrm{tail}}-1$) plus $10^{-12}$. Write the resulting standardized ratios as $z_i^{\mathrm{tail}}$.
+
+For the finite-sample quantile operator $\mathrm{Quant}_p$, use linear interpolation between the ordered standardized ratios at rank $1+(m_{\mathrm{tail}}-1)p$, where $p$ is the quantile level. Define
+\begin{align*}
+u_{\mathrm{tail}}&=\min\{(m_{\mathrm{tail}}+1)(1-\alpha)/m_{\mathrm{tail}},\,0.985\},\\
+q_{\mathrm{tail,up}}&=\mathrm{Quant}_{u_{\mathrm{tail}}}(\{z_i^{\mathrm{tail}}\}_{i\in\mathcal S_{\mathrm{tail}}}),\\
+q_{\mathrm{tail,med}}&=\mathrm{Quant}_{1/2}(\{z_i^{\mathrm{tail}}\}_{i\in\mathcal S_{\mathrm{tail}}}),\\
+q_{\mathrm{tail,lo}}&=\mathrm{Quant}_{\alpha}(\{z_i^{\mathrm{tail}}\}_{i\in\mathcal S_{\mathrm{tail}}}).
+\end{align*}
+An upward correction is applied when all four conditions hold:
+\begin{align*}
+m_{\mathrm{tail}}^{-1}\sum_{i\in\mathcal S_{\mathrm{tail}}}(z_i^{\mathrm{tail}})^3&>0.35,\\
+q_{\mathrm{tail,up}}+q_{\mathrm{tail,lo}}&>0.25,\\
+\frac{q_{\mathrm{tail,up}}-q_{\mathrm{tail,med}}}{\max\{q_{\mathrm{tail,med}}-q_{\mathrm{tail,lo}},0.25\}}&>1.75,\\
+q_{\mathrm{tail,up}}&>z_{1-\alpha}.
+\end{align*}
+These conditions require agreement between positive skewness, tail imbalance, and an enlarged upper quantile. The corrected quantile is
+\begin{equation}
+\hat q_{1-\alpha}=\operatorname{trunc}_{[z_{1-\alpha},\,z_{1-\alpha}+0.38]}\!\left\{
+\frac{25z_{1-\alpha}+m_{\mathrm{tail}}q_{\mathrm{tail,up}}}{m_{\mathrm{tail}}+25}\right\}.
+\label{ec:eq:tail_calibration}
+\end{equation}
+If any condition fails, retain the Gaussian reference $z_{1-\alpha}$. The blend reduces the influence of a small residual sample, while the upper bound limits the size of the distributional correction.
+
+\medskip
+\noindent\rule{\textwidth}{0.8pt}\par\nopagebreak
+\noindent\textbf{Algorithm A.4:} Closed-Loop Demand-Driven Confirmation, Conservative Working Safeguard, and Frontier Extraction (Stage~3)\par\vspace{-4pt}\nopagebreak
+\noindent\rule{\textwidth}{0.4pt}\par\nopagebreak
+{\small\singlespacing
+\begin{enumerate}[leftmargin=1.8em,itemsep=1.5pt,topsep=2pt]
+\item Inputs: Stage-2 archive, confirmation cap $N_3$, finalist cap $K_{\mathrm{fin}}=12$, admission threshold $\gamma_{\mathrm{term}}=0.72$, excluded set $\mathcal{V}_{\mathrm{excl}}=\emptyset$, mid-stage refresh index $t_{\mathrm{mid}}=\lfloor N_3/2\rfloor$ if $N_3\ge 16$ (else $-1$), unfitted-observation flag $U_{\mathrm{s3}}=0$.
+\item Hybrid conservative assessment and empirical exceedance criterion: Compute the hybrid quantities in Main Eqs.~\eqref{eq:hyb_mu}--\eqref{eq:hyb_var} and~\eqref{ec:eq:hybrid_var_eta}, substitute them into~\eqref{ec:eq:gh_working} to obtain $\widehat P_{\mathrm{hyb}}(x_i)$, and evaluate
+\begin{equation*}
+\mathcal E_i=\begin{cases}
+\mathbb I(E_i=0),&n_i=1,\\
+\mathbb I(p_{\mathrm{bin}}(E_i;n_i,\alpha)\ge p_{\mathrm{screen}})\,
+\mathbb I(n_i<8\ \text{or}\ E_i/n_i\le\alpha+0.025),&n_i\ge2,
+\end{cases}
+\end{equation*}
+where $p_{\mathrm{screen}}=0.30$ and $p_{\mathrm{bin}}(E;n,\alpha)=\Prob(\mathrm{Bin}(n,\alpha)\ge E)$ (equal to $1$ at $E=0$).
+\item Prediction-distinct finalist selection: Build active finalist set $\mathcal{A}_{t_3}$ ($|\mathcal{A}_{t_3}|\le K_{\mathrm{fin}}$, disjoint from $\mathcal{V}_{\mathrm{excl}}$) under the blended objective means $\widetilde\mu_{1:2,i}$ in~\eqref{ec:eq:hybrid_objectives}, greedily choosing a representative and masking all remaining designs within $\ell_\infty$ objective distance $\varepsilon_{\mathrm{tie}}=10^{-8}$ of that representative across first-level nondomination, secondary candidate completion, and default candidate selection (preferring replicated designs, higher $\log\widehat P_{\mathrm{hyb}}$, and larger $n_i$).
+\item Confirmation loop ($t_3=1,\ldots,N_3$): Set $I_{\mathrm{mid}}=\mathbb{I}(t_3=t_{\mathrm{mid}})$. Mark finalist $i\in\mathcal{A}_{t_3}$ \emph{confirmed} if $(n_i\ge 2, E_i=0, \widehat P_{\mathrm{hyb}}\ge 0.99)$, $(n_i\ge 4, E_i=0, \widehat P_{\mathrm{hyb}}\ge 0.92)$, or $(n_i\ge 10, \mathcal E_i=1, \widehat P_{\mathrm{hyb}}\ge 0.85)$.
+  \begin{enumerate}[label=(\alph*),leftmargin=1.5em,itemsep=1pt]
+  \item Synchronized demand-driven return to exploration: If all $i\in\mathcal{A}_{t_3}$ appear confirmed and $N_2>0$: when $U_{\mathrm{s3}}=1$, first run a fixed-support refit ($I_{\mathrm{ref}}=0$), set $U_{\mathrm{s3}}=0$, and recompute $(\widehat P_{\mathrm{hyb}},\mathcal E,n,E)$. If all $i\in\mathcal{A}_{t_3}$ remain confirmed and refreshing $\mathcal{A}_{t_3}$ reveals no unconfirmed candidates, redirect step $t_3$ to Stage-2 explore-versus-replicate search (Algorithm~A.3), run a synchronized refit with $I_{\mathrm{ref}}=I_{\mathrm{mid}}$, set $U_{\mathrm{s3}}=0$, refresh $\mathcal{A}_{t_3}$, and continue.
+  \item Borderline unreplicated first-confirmation and OCBA priority: Otherwise, if any active finalist is an unreplicated borderline design ($n_i=1$ and $\widehat P_{\mathrm{hyb}}(x_i)<0.90$), select the one maximizing confirmation priority~\eqref{ec:eq:confirmation_priority} to unlock its first pure-error and binomial check ($n_i=1\to 2$); otherwise maximize~\eqref{ec:eq:confirmation_priority} over all $i\in\mathcal{A}_{t_3}$. Simulate one replicate, set $U_{\mathrm{s3}}=1$, and immediately add the design to $\mathcal{V}_{\mathrm{excl}}$ if its updated count satisfies $n_i\ge 2$ and $p_{\mathrm{bin}}(E_i;n_i,\alpha)<p_{\mathrm{screen}}$.
+  \item Periodic refresh: Whenever $I_{\mathrm{mid}}=1$, $t_3\bmod 4=0$, $t_3=N_3$, or $|\mathcal{A}_{t_3}|<\max(3,\lfloor K_{\mathrm{fin}}/3\rfloor)$, execute a synchronized refit with $I_{\mathrm{ref}}=I_{\mathrm{mid}}$, set $U_{\mathrm{s3}}=0$, exclude newly failing finalists, and (for $t_3<N_3$) refresh $\mathcal{A}_{t_3}$.
+  \end{enumerate}
+\item Terminal fixed-support update and frontier extraction: Run one final synchronized refit ($I_{\mathrm{ref}}=0$). Admit replicated designs ($n_i\ge 2$) with $\mathcal{E}_i=1$ and $\widehat P_{\mathrm{hyb}}(x_i)\ge\gamma_{\mathrm{term}}$; when Stage~3 is enabled and at least one replicated design is admitted, unreplicated designs ($n_i=1$) require $\mathcal{E}_i=1$ and $\widehat P_{\mathrm{hyb}}(x_i)\ge\min(\gamma_{\mathrm{term}}+0.16,0.88)$. Otherwise all $\mathcal{E}_i=1$ designs use $\gamma_{\mathrm{term}}$. If empty, relax to $\mathcal{E}_i=1$ and $\widehat P_{\mathrm{hyb}}\ge 0.50$; if still empty, return the single default design~\eqref{ec:eq:empty_return}. Return the nondominated subset $\widehat{\mathcal{P}}$ under blended objective means $\widetilde\mu_{1:2}$ with global $\varepsilon_{\mathrm{tie}}=10^{-8}$ representative selection.
+\end{enumerate}}
+\noindent\rule{\textwidth}{0.8pt}
+\medskip
+
+\subsection*{Terminal Assessment, Log-Variance Precision Combination, and Confirmation Priority}
+
+When the relaxed admission set at $0.50$ is empty, let $\mathcal{A}_{\mathrm{exc}}=\{i:\mathcal{E}_i=1\}$ and $L_{\mathrm{feas},i}=\log\widehat P_{\mathrm{hyb}}(x_i)$; the single default return is
+\begin{equation}
+i^*=\begin{cases}
+\arg\max_{i\in\mathcal{A}_{\mathrm{exc}}}\{L_{\mathrm{feas},i}+0.02\min(n_i,8)\},&\mathcal{A}_{\mathrm{exc}}\ne\varnothing,\\
+\arg\min_i\{E_i/n_i-10^{-3}L_{\mathrm{feas},i}\},&\mathcal{A}_{\mathrm{exc}}=\varnothing.
+\end{cases}
+\label{ec:eq:empty_return}
+\end{equation}
+
+Starting at the first replicate ($n_i\ge 2$), the one-sided safeguard (Main Eqs.~\eqref{eq:hyb_mu}--\eqref{eq:hyb_var}) uses $w_{\mathrm{hyb},i}=\mathbb{I}(n_i\ge 2)\,n_i/(n_i+4)$ and the moderated local variance $\tilde s_{3,i}^2=(\mathrm{SSE}_{3,i}+4\hat\sigma_{3,\mathrm{surr}}^2(x_i))/(n_i+3)$. For $n_i=1$, use $\tilde s_{3,i}^2=\hat\sigma_{3,\mathrm{surr}}^2(x_i)$. Apply lower bounds $10^{-8}$ on $\sigma_{3,i}^{2,\mathrm{hyb}}$ and $10^{-10}$ on $v_{\mu,3,i}^{\mathrm{hyb}}$. Define the local precision contribution as
+\begin{equation*}
+\pi_{\mathrm{pe},i}=\begin{cases}
+0,&n_i=1,\\
+\big[\max\{\psi_1((n_i-1)/2),10^{-6}\}\big]^{-1},&n_i\ge2.
+\end{cases}
+\end{equation*}
+The working log-variance uncertainty combines this local contribution with the spatial estimate:
+\begin{equation}
+v_{\eta,3,i}^{\mathrm{hyb}}=\operatorname{trunc}_{[10^{-5},2.5]}\!\left(
+\left[\frac{1}{\max\{\hat v_{\eta,3}(x_i),10^{-6}\}}
++\pi_{\mathrm{pe},i}\right]^{-1}\right).
+\label{ec:eq:hybrid_var_eta}
+\end{equation}
+The trigamma term is the Gaussian sampling variance of a pure-error log-variance target. The spatial fit and local statistic share the simulation archive, so~\eqref{ec:eq:hybrid_var_eta} defines a working precision rule. Proposition~3(iii) establishes its scalar contraction at fixed spatial input; refitting the spatial model can change that input.
+The objective-mean blend used for finalist selection and terminal nondomination is
+\begin{align}
+w_{\mathrm{obj},i}&=\mathbb I(n_i\ge 4)\frac{n_i}{n_i+6},\nonumber\\
+\widetilde\mu_{k,i}&=(1-w_{\mathrm{obj},i})\hat\mu_k(x_i)+w_{\mathrm{obj},i}\bar Y_{k,i},\qquad k\in\{1,2\}.
+\label{ec:eq:hybrid_objectives}
+\end{align}
+It retains spatial predictions at lightly sampled designs and gives repeated local observations increasing weight in final objective comparisons.
+
+For Stage-3 confirmation prioritization, the delta-method chance-margin standard error under the current fitted surrogate is
+\begin{align}
+\hat c_i&=\hat\mu_3(x_i)+\hat q_{1-\alpha}\exp\{\hat\eta_3(x_i)/2\}-\tau,\nonumber\\
+s_{c,i}&=\left[\max\{\hat v_{\mu,3}(x_i),10^{-10}\}
++\frac{\hat q_{1-\alpha}^{\,2}\exp\{\hat\eta_3(x_i)\}}{4}
+\max\{\hat v_{\eta,3}(x_i),10^{-10}\}\right]^{1/2},
+\label{ec:eq:confirmation_se}
+\end{align}
+and with replication factor $\phi_{\mathrm{rep}}(n_i)=2.2$ ($n_i=1$), $1.35$ ($2\le n_i<4$), $1$ ($n_i\ge 4$) and confirmation-priority damper $d_{\mathrm{cert},i}=0.20$ iff $n_i\ge 8$, $\widehat P_{\mathrm{hyb}}(x_i)\ge 0.90$, $\mathcal{E}_i=1$ (else $1$), the confirmation priority is
+\begin{equation}
+\alpha_{\mathrm{conf}}(x_i)=\frac{s_{c,i}}{|\hat c_i|+0.025}
+\frac{\phi_{\mathrm{rep}}(n_i)\,d_{\mathrm{cert},i}}{\sqrt{n_i}}.
+\label{ec:eq:confirmation_priority}
+\end{equation}
+
+\begin{table}[htbp]
+\centering\scriptsize\singlespacing
+\setlength{\tabcolsep}{1.8pt}
+\caption{Fixed algorithmic constants of \SHetMOO{} across all twelve synthetic and operational test problems.}
+\label{ec:tab:params}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.45cm}ll>{\raggedright\arraybackslash}X@{}}
+\toprule
+Component & Symbol / Parameter & Fixed Value & Role \\
+\midrule
+Stage-1 design & $(\pi_1, r_0, N_{1,\max}, \lambda_0)$ & $(0.17,\, 3,\, 110,\, 0.25)$ & Split-plot budget, cap, ridge leverage \\
+Core anchor count & $m_{\mathrm{pe}}(N)$ & $\min(\max(14,\mathrm{round}(0.036N)),22)$ & Sparse pure-error anchor core \\
+Stage-3 cap & $(\pi_3, K_{\mathrm{fin}})$ & $(0.10,\, 12)$ & Demand-driven confirmation cap \\
+EB moderation & $(\nu_0, \alpha_{\mathrm{prior}}, w_{\mathrm{tie}}, c_{\mathrm{cap}})$ & $(0.08,\, 0.15,\, 0.15,\, 4.0)$ & Pure-error moderation, tie weight, anchor cap \\
+$\mathcal{S}\to\mathcal{R}$ test & $(s_{\min}, p_{\mathrm{split}}, c_{\mathrm{eBIC}}^{\mathcal{S}})$ & $(0.15,\, 0.05,\, 0.08)$ & Minimum projection slope; upper tail-probability threshold; eBIC penalty \\
+Variance screening & $(s_{v,\max}, c_{\mathrm{eBIC}}, \text{bound})$ & $(6,\, 0.28/0.38,\, 0.70)$ & Maximum selected features; eBIC penalty; residual-scale floor \\
+Mean ARD GP & $(s_{\mu,\max}, d_{\mathrm{sub}}, T_{\mathrm{ref}}, \ell_{\mathrm{rng}})$ & $(10,\, 8,\, 15,\, [0.20,12.0])$ & Maximum mean features; projection cap; refresh period; lengthscale range \\
+Trust regions & $(R_{\mathrm{TR}}, |\mathcal{L}_0|, \text{pooled gate})$ & $(4,\, 1{,}600,\, \rho_3\le 0.1, |\mathcal{R}|\ge 20)$ & Multi-region search and pooled-state damping \\
+Tail calibration & Tail-rule constants & $(25,\, 0.985,\, 0.35/0.25/1.75,\, 25,\, +0.38)$ & Minimum sample size, quantile-level cap, asymmetry thresholds, blend pseudocount, correction cap \\
+Safeguard & $(\nu_{\mathrm{mod}}, p_{\mathrm{screen}})$ & $(4.0,\, 0.30)$ & Moderation pseudo-count; binomial tail-probability threshold \\
+Admission & $(\gamma_{\mathrm{term}}, \Delta_{\mathrm{unrep}}, \varepsilon_{\mathrm{tie}})$ & $(0.72,\, +0.16 \text{ cap } 0.88,\, 10^{-8})$ & Feasibility threshold; unreplicated increment; objective-distance tolerance \\
+\bottomrule
+\end{tabularx}
+\end{table}

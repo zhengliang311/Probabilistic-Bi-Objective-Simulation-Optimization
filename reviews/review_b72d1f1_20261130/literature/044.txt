@@ -1,0 +1,1252 @@
+
+=== PAGE 1 ===
+          Practical Bayesian Optimization of Objectives with Conditioning
+                                     Variables
+
+
+
+
+
+                  Michael Pearce                 Janis Klaise             Matthew Groves
+               Centre for Complexity Science          Seldon Technologies         Centre for Doctoral Training in
+                  Warwick University                 London, UK         Mathematics for Real-World Systems
+                       Coventry, UK                                             Warwick University
+                                                                                           Coventry, UK2020
+                      Abstract                     Physics simulators: the optimal packing fraction of
+                                                                           particles in a container varies with particle size (Gins-Nov         Bayesian optimization is a class of data ef-        bourger et al., 2014b). A nuclear fusion reactor has mul-
+2          ﬁcient model based algorithms typically fo-          tiple plasma states each requiring unique controls (Char
+               cused on global optimization. We consider         et al., 2019; Chung et al., 2020) .
+               the more general case where a user is faced
+                                                     Algorithm Parameter Tuning:  given a set  of
+               with multiple problems that each need to be
+                                                              graphs one may ﬁnd the best coloring algorithm for
+               optimized conditional on a state variable, for
+                                                               each graph (Smith-Miles et al., 2014). For a selection
+              example given a range of cities with diﬀer-
+                                                                           of datasets one can optimize model training hyperpa-
+                ent patient distributions, we optimize the
+                                                                rameters (Bardenet et al., 2013) for each dataset. We
+              ambulance locations conditioned on patient[stat.ML]                                                             consider CNN optimizer parameters for partitions of
+                 distribution. Given partitions of CIFAR-10,
+                                                          CIFAR-10.
+            we optimize CNN hyperparameters for each
+                  partition. Similarity across objectives boosts      Robust Engineering: when designing a wing for a
+               optimization of each objective in two ways:        range of environment conditions and ﬂow angles, a
+                 in modelling by data sharing across objec-        safety engineer needs to ﬁnd ﬂow angle of worst case
+                   tives, and also in acquisition by quantifying         stresses of the wing for each environment.
+            how a single point on one objective can pro-
+                                                                 Logistics: given a range of warehouses spread over
+                vide beneﬁt to all objectives.  For this we
+                                                            a country that each face diﬀerent sales demand, one
+               propose a framework for conditional optimiza-
+                                                        must optimize the stock control policy of each ware-
+                  tion: ConBO. This can be built on top of a
+                                                             house (Poloczek et al., 2016). Given a range of cities
+               range of acquisition functions and we propose
+                                                             with diﬀerent population distributions, for each city
+               a new Hybrid Knowledge Gradient acquisition
+                                                            one must optimize ambulance locations (Dong et al.,
+                 function. The resulting method is intuitive
+                                                                     2017). We also consider these two applications.
+             and theoretically grounded, performs eitherarXiv:2002.09996v2           similar to or signiﬁcantly better than recently        In this work we shall refer to variables that are to be
+                published works on a range of problems, and is        optimized as actions, though parameters, decision vari-
+                  easily parallelized to collect a batch of points.         ables, and solutions are often used. There are many
+                                                                      variations of the conditional setting.  In contextual
+                                                                 optimization (Paul et al., 2018), at each iteration a
+        1  Introduction                                  context (or state) is passed to the optimization algo-
+                                                                  rithm, the algorithm chooses an action and the re-
+          Expensive black box functions arise in many ﬁelds   ward is returned. Studied applications include drug
+           such as ﬂuid simulations (Picheny and Ginsbourger,    design (Krause and Ong, 2011) in which an algorithm
+            2013), engineering wing design (Jeong et al., 2005), and    can visit molecules (states) in a round-robin fashion
+          machine learning parameter tuning (Snoek et al., 2012).   and chooses a test chemical (action) at each iteration.
+           In this work we consider the more general case where    Optimization with warm starts, dynamic objectives,
+           the expensive function must be optimized for a range    transfer learning (Morales-Enciso and Branke, 2015;
+             of settings, or conditioned on a state, often called a    Feurer et al., 2015; Poloczek et al., 2016; Perrone et al.,
+            context, nuisance variable or source. This has many    2018) may be interpreted as contextual optimization
+            applications as follows.
+
+=== PAGE 2 ===
+               Practical Bayesian Optimization of Objectives with Conditioning Variables
+
+               Negative Rosenbrock Function      3.0                                                 timization (Sambakhé et al., 2019), oﬄine contextual
+                                                      optimization (Char et al., 2019), collaborative tun-
+      2.5                                                         ing (Bardenet et al., 2013), and continuous multi-task
+      2.0                                                optimization (Pearce and Branke, 2018). In this work
+                                            we also adopt conditional optimization.
+x  1.5
+  Action  1.0                                             This paper makes the following contributions:
+      0.5
+                                               data                   1. A framework for conditional Bayesian optimization
+      0.0                                  maxx  n(s, x)            with theoretical guarantees: ConBO
+      0.5                                                    (s, x)n + 1
+                                                    states                 2. A new competitive global optimization method
+      1.0                                                      that is cheap to compute: Hybrid Knowledge Gra-
+       4                                                       dient        Value
+        State 2                                                           3. Extensive evaluation on fully open source con-                                                                ditional optimization problems from various do-       0
+          2.0    1.5    1.0    0.5   0.0    0.5    1.0    1.5    2.0          mains.
+                                 State s
+
+Figure 1: Top: GP model. Each state (vertical slice)   2  Related Work
+is an objective function to maximise. At each iteration
+the algorithm must determine (s, x)n+1 that provides  We focus on conditional algorithms. We deﬁne such
+information about the optima of all states (black line).   algorithms as those that consider a set of functions,
+Bottom: the acquisition function value of each local    each corresponding to a state. For each iteration, the
+Monte-Carlo state using hybrid Knowledge Gradient.    algorithm is free to choose both the state and action.
+                                             The goal is to ﬁnd the peak of each function, all of the
+                                                          conditional optima, see Figure 1.
+where the state remains constant for multiple time
+                                            The SCoT algorithm (Bardenet et al., 2013) consider
+steps in which multiple actions can be evaluated. Such
+                                                              discrete states and visits states in a round-robin fashion
+methods have been applied to the aforementioned many
+                                                and chooses actions using expected improvement. The
+warehouses example and to hyperparameters of neural
+                                                       authors consider hyperparameters of machine learning
+networks for sequentially arriving datasets.
+                                                        algorithms for multiple datasets, all of which are consid-
+Many applications in these works may also be viewed    ered to be available upfront. As SCoT predetermines
+as serialised versions of conditional optimization prob-    the sequence of states it is unnecessarily restrictive, and
+lems. In drug design, an experimenter may be free to    also cannot be applied to problems with continuous
+choose both the molecule and test chemical for each     states.
+experiment, in hyperparameter tuning, if a collection
+                                           The  Proﬁle  Expected  Improvement  (PEI)  algo-
+of datasets is already in user possession, the user is
+                                                     rithm (Ginsbourger et al., 2014b) does consider contin-
+free to choose both the dataset and parameters to train
+                                                    uous state and proposes an acquisition function for the
+next. Both the context/state and the action is under
+                                                      next state action pair by measuring expected improve-
+algorithm control and the goal is to maximise all states
+                                               ment of a new outcome over the best predicted outcome
+simultaneously. See Figure 1.
+                                                        within the same state. The recent PEQI method (Sam-
+In multi information source, or multi-ﬁdelity optimiza-   bakhé et al., 2019) extends PEI to noisy problems using
+tion (Huang et al., 2006a; Poloczek et al., 2017; Kan-  SKO (Huang et al., 2006b). These algorithms signiﬁ-
+dasamy et al., 2017) one has multiple functions over    cantly improve upon SCoT by allowing the algorithm to
+action space, each one corresponds to a source (or    dynamically determine the state as well as the action of
+state) and has a diﬀerent query cost.  The goal is    each sampled state action pair. However, the proposed
+to optimize an expensive source (target state) by se-    acquisition functions only quantify the beneﬁt of a new
+quentially evaluating actions on cheaper sources while    sample by the eﬀect it may have at ﬁnding the maxima
+exploiting similarity across sources. The conditional    within the sampled state, it does not account for how a
+setting is a generalization where all sources are targets    sample may help to ﬁnd the maxima of similar states.
+and (for simplicity) we assume all sources/states have
+                                            The REVI algorithm (Pearce and Branke, 2018) aims
+equal query cost.
+                                                         to improve upon these methods and explicitly quanti-
+Past works have referred to this setting as proﬁle opti-    ﬁes the beneﬁt a new sample will have for ﬁnding the
+mization (Ginsbourger et al., 2014a), conditional op-   maxima of all states. At each iteration, the method
+
+=== PAGE 3 ===
+                          Michael Pearce, Janis Klaise, Matthew Groves
+
+
+discretizes both state and action domains and treating   where the expectation is over the stochasticity in re-
+a continuous problem as a discrete one. Given a hypo-   wards. If there is only a single state, the reward func-
+thetical state action point to sample, the Knowledge    tion is a single objective, the policy is a single action,
+Gradient by discretization (over actions) quantiﬁes how   and the problem reduces to global optimisation. If S
+the new sample will beneﬁt each state in the discretized     is a ﬁnite set, the integral reduces to a summation. In
+set of states. The sum of these beneﬁts provides an esti-    this work we consider the following applications:
+mate of overall beneﬁt. The method suﬀers the curse of
+                             CNN hyperparameters:  the CIFAR-10 dataset
+dimensionality, increasing dimension leads to exponen-
+                                                       contains 10 classes, we split this into ﬁve datasets,
+tially increasing discrertization size with corresponding
+                                         S =      ...,    of two classes each with uniform stateexponential space and time requirements.  Using a         {1,   5},                                                        density P[s] = 1/5.  Using a 5 layer CNN, we opti-
+smaller discretization suﬀers discretization errors that
+                                                  mize dropout rates, batch size and Adam parameters,
+can largely undermine any beneﬁt of accounting for all
+                               X        f(s, x) is the validation accuracy.states and actions.                             ⊂R7.
+                                          Ambulances in a square: (Dong et al., 2017) given
+Most recently, the MTS method (Char et al., 2019) uses
+                                                   a range of               city maps, each city is param-a novel kernel with a length scale that varies across           30km×30km                                                           eterized by the mode of its population distribution
+states. This is combined with a multi-task Thompson
+                                                      s   = [0, 30]2. P[s] is a truncated Gaussian aroundsampling method for collecting new data. Note that   ∈S                                                        the centre of the map; most cities, like Paris, are dens-
+this method also requires a discretization, over real
+                                                               est in the centre while others are densest at a coast line
+state-action space or Fourier space, and has cubic cost
+                                                                     like Singapore. The action space is the 2D coordinates
+with the size of the discretization. Further, Thompson
+                                                              of three ambulance bases, x   = [0, 30]6, and forsampling, like earlier works, does not account for how                ∈X                                                     each city s one must ﬁnd bases x to minimise journey
+one sample provides beneﬁt for optimizing all states,
+                                                      times f(s, x) to patients over a simulated day.
+fundamental structure of conditional problems.
+                                           Assemble to order: (Xie et al., 2016) a company owns
+While REVI and MTS appear to be the strongest al-
+                                          many stock warehouses and each one faces a diﬀerent
+gorithms, both suﬀer from practical issues, REVI is
+                                                                level of demand s          1.5].  The distribution ofexponentially expensive and MTS does not utilise the                     ∈[0.5,                                             demand P[s] is uniform. Stock is depleted as customer
+structure of the problem.
+                                                        orders arrive and are fulﬁlled, and stock levels are
+In this work, we propose a method that both exploits    controlled by setting targets for replenishment, x ∈the basic structure of conditional optimization, like  X = [0, 20]8. The objective, f(s, x), is sales proﬁt
+REVI, while also being much more practical and com-   minus holding costs over a month.
+putationally favourable, like SCoT, PEI or PEQI, and
+therefore amenable to much more challenging real world   4  The Conditional Bayesian
+problems.
+                                          Optimization Algorithm
+
+3  Problem Statement                 We ﬁrst discuss the ﬁtting of the Gaussian process
+                                                 model and the policy. We then motivate the acquisition
+Adopting the convenient terminology of bandits, we    value for a single state and how this is integrated over
+assume that we have an expensive black box function    states yielding the acquisition function.  Integrating
+that takes as input both a state in state space s ∈S    over states increases the computational burden hence
+and an action in action space x ∈X either of which   we propose Hybrid Knowledge Gradient as a solution.may be continuous or discrete. The expensive function
+                                             At a stage  after having observed n data  points,returns a noisy scalar reward,
+                                                                       i=1 where yi = f(si, xi), we ﬁt a Gaussian                                                                 {(si, xi, yi)}n                                                                                           to                                                                                       outputs                                                                                              y ∈R.                                                                                   n                                                                A                                                      =                 f(s, x) : S × X →R.              (1)    processLet ˜Xn =from((s,thex)1,joint..., (s,spacex)n) Sand× XY                                                                                                         (y1, ..., yn).
+There is a distribution over states P[s] that encodes    Gaussian process is deﬁned by a prior mean and prior
+the priority or weighting of states. Given a budget of    covariance function, µ0(s, x), k0((s, x), (s′, x′)) which
+N function calls, we sequentially choose points (s, x)    are chosen for each application, for more information
+and observe a noisy reward f(s, x). The objective is    see Rasmussen and Williams (2004). After observing n
+to learn the best action for every state, or a policy    data points, let K = k0(˜Xn, ˜Xn) ∈Rn×n, the posterior
+π  : S →X, that maximises expected output for all   mean is given bystates,
+                                                         µn(s, x) = µ0(s, x)
+                   Z                                                             n       Total Reward =                                                                                                                (3)                           E[f(s, π(s))]P[s]ds,     (2)      + k0(s, x, ˜Xn) K + σ20I −1(Y  −µ0(˜Xn))                       S
+
+=== PAGE 4 ===
+               Practical Bayesian Optimization of Objectives with Conditioning Variables
+
+and the posterior covariance is given by                 the beneﬁt for state si given a sample at (s, x)n+1 is
+                                                       the expected increase in predicted reward for the best
+   kn(s, x,s′, x′) = k0(s, x, s′, x′)                    (4)    action within state si. We denote this as        given                                                                                       KGc(·)                                                by      + k0(s, x, ˜Xn) K + σ20I −1k0(˜Xn, s′, x′).
+                                                        KGc(si; (s, x)n+1) =                           (6)
+For state s, the predicted optimal action x deﬁnes a
+policy                                              Eyn+1[max µn+1(si,      x)n+1]       µn(si, x′′).                                                                                        x′            x′)|(s,    −maxx′′
+             πn(s) = arg max µn(s, x).            (5)
+                          x                   We discuss numerical evaluation of KGc(·) in Sec-
+Although we don’t use them in our experiments, a    tion 4.1.  Similar expressions for entropy methods,
+common approach for applying GPs to higher dimen-    ESc(·), PESc(·), MESc(·), are derived in the Supple-
+sions  is additive kernels (Kandasamy et  al., 2015;   mentary Material. Integrating over states si yields the
+Krause and Ong, 2011).  These assume the func-    total acquisition value
+tion decomposes into a sum of functions, each one              Z
+depending on an exclusive subset of variables e.g.                 KGc(s; (s, x)n+1)P[s]ds.           (7)
+                                                                 S
+f((x1, x2)) = f1(x1) + f2(x2). If the state and action
+                                                   For discrete S the integral  is replaced by summa-variables are in diﬀerent subsets the policy becomes
+                                                               tion. For continuous S, the integral over states s can-πn(s) = arg maxx µn1(s) + µn2(x) = arg maxx µn2(x), it
+                                                    not be computed analytically and so we use Monteis independent of the state. Additive structure assumes
+                                                    Carlo with importance sampling. When using a ker-no interaction between variables while conditional op-
+                                                           nel that factorises k(s, x, s′, x′) = σ20kS(s, s′)kX(x, x′),timization is only necessary with interaction. Thus
+                                                                  like squared exponential or Matérn, similarity acrossin settings with additive structure, one may ﬁx all
+                                                            states is encoded in kS(s, s′). This naturally leads tonon-interacting state and action variables and apply
+                                                      the proposal distribution                  sn+1). Inconditional optimization only to additive components                              q(s|sn+1) ∝kS(s,                                                    our continuous state experiments, we use the Matérncontaining both state and action variables.
+                                                            kernel and a Gaussian proposal distribution with mean
+Collecting a new data point yn+1 at (s, x)n+1 will    sn+1 and the state kernel length scales, ls, as standard
+update the Gaussian process model for  all points    deviations,
+S  X, updating the predicted peak of all states af- ×fecting       the policy. To construct an acquisition func-              q(s|sn+1) ∼N(s|sn+1, diag(l2s)).        (8)
+tion for conditional optimization, we start by look-  We generate ns = 20 samples SMC = {s1, ..., sns},ing for standard acquisition functions that account    ﬁnally the acquisition function is
+for how the model changes at unsampled locations
+                                                    ConBO(sn+1, xn+1) =                       (9)
+(s′, x′) ̸= (s, x)n+1. Speciﬁcally, the popular ExpectedImprovement (EI) (Jones et al., 1998) and upper conﬁ-                            P[si]                     X                        (s, x)n+1).
+dence bound (UCB) (Kandasamy et al., 2016) methods                                                              si∈SMC q(si|sn+1)KGc(si;are both functions of the mean and variance at the sam-
+pled point only, µn((s, x)n+1), kn((s, x)n+1, (s, x)n+1).   Figure 1 shows a set of sampled states and the KGc(·)
+Methods that utilise other points in the domain include    for each one.  Each KG term directly measures in-
+Entropy search (ES and PES) that measures the mutual    crease in predicted reward for one state and the above
+                                                       measures                                                               reward                                                                                 increases                                                                                         across                                                                                                                       all states,                                                                                                                   thisinformation           between                    the                   new                                          and   sum                           output P[yn+1|xn+1]                                                                          is a direct                                                                  surrogate                                                                                      for                                                                        maximizing                                                                                          the                                                                                                 true objec-the (induced)               location                         of                        the peak                                        ˜Xn, Y n], Max-                                   P[x∗|value entropy search (MES) (Wang                              and Jegelka, 2017)    tive (Equation 2). For entropy based methods, ConBO
+measures mutual information between the new output   becomes a sum of Shannon information units thereby
+                                                                  optimizing                                                                            the true                                                                                             objective.                                                                            The randomly           and                 the largest                           output                              P[max                                              ˜Xn,                                      Y n],    indirectlyP[yn+1|xn+1]                                                y|                                                  sampled states                                                                        be resampled                                                                                        with                                                                                              each call                                                SMC mayand Knowledge               Gradient                    (KG)                                 (Frazier                                           et                                                         al.,                                            2009)
+that measures the expected new peak posterior mean    to ConBO(s, x) and gradients estimated enabling the
+E[max µn+1(x)] caused by a new yn+1 at xn+1. Unlike    optimal (s, x)n+1 to be found with a stochastic gradient
+EI and UCB, we classify ES, MES, KG as “globally    ascent optimizer such as Adam (Kingma and Ba, 2014).
+aware”.                                                   Selecting each point according to maximising ConBO
+                                                                          is also myopically optimal in a value of information
+Each state si deﬁnes a single global optimization prob-   framework:
+lem over x ∈X, using ES, PES, MES or KG, theacquisition value for state si given a sample elsewhere   Theorem 1 Let (s∗, x∗) = arg max ConBO(s, x) be a
+at (s, x)n+1 may be computed. In this work we adopt    point chosen for sampling.  (s∗, x∗) is also the point
+KG for its Bayesian decision theoretic derivation that    that maximises the myopic Value of Information, the
+extends seamlessly to the conditional setting. For KG,    increase in predicted policy reward.
+
+=== PAGE 5 ===
+                          Michael Pearce, Janis Klaise, Matthew Groves
+
+                   Poster Mean Updates              KG by discretizing X       KG by MC over Z              Hybrid KG
+    2                                                                                                                 2                  Zj samples                                                                                                                                            n + 1 (x)                                                        2           n + 1(xj)              2      max     i                                                                                                              max     in + 1 (x)
+    1       maxx     in + 1 (x)                                 1      max  n + 1(x)           1         Z1, . . , ZNz             1         Z1, . . , ZNz
+
+    0                                                  0                            0                            0
+
+    1                                                  1                            1                            1
+
+    2                                                  2                            2                            2
+         2    0     2     4     6     8    10    12          2       0       2            2       0       2            2       0       2
+                          X                                    Z                          Z                          Z
+
+Figure 2:  Methods for computing KG(xn+1) at xn+1 = 7. Left: µn(x) and samples of µn+1(x) determined by a
+scalar Z ∼N(0, 1). Centre-left: KGd replaces X with up to 3000 points xi ∈Xd and µn+1(xi) is linear in Z.Centre-right: KGMC samples up to 1000 functions µn+1(x) functions and maximises each of them numerically.
+Right: KGh samples up to 5 functions µn+1(x) and maximizes them numerically, the arg max points x∗1, .., x∗5 are
+used as Xd in KGd.
+
+
+Further, in ﬁnite search space, with an inﬁnite sampling   may be performed over a discrete set of d points
+budget all points will be sampled inﬁnitely:                x′ ∈Xd ⊂X.  Denoting µ = µn(Xd) ∈Rd and
+                                                          ˜σ(xn+1) = ˜σ(Xd; xn+1) ∈Rd, thenTheorem 2 Let S and X be ﬁnite sets and N the
+budget to be sequentially allocated by ConBO.  Let     KGd(xn+1) = EZ max{µ + ˜σ(xn+1)Z} −max µ.n(s, x, N) be the number of samples allocated to point
+                              fors, x within           budget N. Then                                       all (s, x) ∈S × X we   Thetion max{µof Z and+ ˜σ(xn+1)Z}the expectationis a piece-wiseover Z   linear func-1) is                =have                        x, N)      that limN→∞n(s,                      ∞.                         analytically tractable. The output is a lower∼N(0,bound of
+The law of large numbers ensures that the algorithm    the true KG(x) over the continuous set. The MISO
+learns the true expected reward for all points. Proofs    algorithm (Poloczek et al., 2017) used KGd with 3000
+are given in the Supplementary Material.               uniformly random distributed points.  This method
+                                                      suﬀers the curse of dimensionality, Xd must grow ex-
+4.1  Hybrid Knowledge Gradient                   ponentially with dimension of X. Even when using a
+                                                      dense discretization, Xd may contain many unnecessary
+By deﬁnition, KG is more expensive than EI and UCB.    points xi that do not form part of max µn+1(Xd), see
+Further, the function KGc(si, (s, x)n+1) must be com-   Figure 2 centre-left plot.
+puted once for each sampled state si, the computational
+                             KG by Monte Carlo (Wu and Frazier, 2017; Toscano-
+cost is therefore ns times the global acquisition func-
+                                                   Palmerin and Frazier, 2018): given xn+1, the methodtion equivalent. To alleviate this cost, we propose a
+                                                     samples up to nz = 1000 values of Z. For each Zj, con-novel, eﬃcient algorithm for computing KG. In the
+                                                          struct µn+1j   (x) = µn(x) + ˜σ(x; xn+1)Zj and the peakfollowing section we assume constant s for brevity, re-
+ducing to the global optimization setting.  Given a    output value of each µn+1j   (x) is found using a continu-
+hypothetical location xn+1, KG quantiﬁes the value of    ous numerical Optimizer() (e.g. L-BFGS, CG),
+a new hypothetical observation yn+1 by the expected                                            KGMC(xn+1) =
+increase in predicted reward of the optimal action, i.e.
+                                                            1
+the expected increase in the peak of the posterior mean     XOptimizer µn(x′) + ˜σ(x′; xn+1)Zj
+                                                            ns           x′
+KG(xn+1) = Eyn+1 max µn+1(x′) xn+1        µn(x′′).                       j                            x′           −maxx′′                                            µn(x′′)  .                                                 (10)                −Optimizerx′′
+However, maxx′ µn+1(x′) has no direct formula and
+approximations are required which we describe next.   The resulting average is an unbiased estimate of true
+At time n, the new posterior mean is unknown, however,   KG(x) and scales better to higher dimensional X as
+it may be written as µn+1(x) = µn(x) + ˜σ(x; xn+1)Z    the univariate Z is discretized by Monte Carlo samples
+where ˜σ(x; xn+1) is a deterministic function and the    instead of X. However, similar Zj values will have sim-
+                                                                                          j   (x) making many calls to Optimizer()scalar Z ∼N(0, 1) captures the randomness of yn+1,     ilar max µn+1see SM. Previously, KG(x) has been computed in the    redundant. See Figure 2 centre right.
+following two ways.
+                                    We instead propose a simple natural mixture of the
+KG by discretization (Frazier et al., 2009; Scott    above two approaches that scales to higher dimensional
+et  al., 2011):  in Equation 10, the maximizations  X and reduces redundant Optimizer() calls.
+
+=== PAGE 6 ===
+               Practical Bayesian Optimization of Objectives with Conditioning Variables
+
+Hybrid KG: given xn+1, ﬁrst following KGMC we use    experiments comparing KG variants to other methods.
+nz = 5 values of Zj and for each µn(x) + ˜σ(x; xn+1)Zj   We observe that KGMC performs worse in the same
+we ﬁnd the argmax x∗j using Optimizer(). Second,   computation time hence we exclude KGMC methods
+following KGd we treat the set of peak locations as    from the conditional experiments.
+a dynamic optimized discretization X∗d = {x∗1, ..., x∗nz}to analytically compute a lower bound of the true
+                                                    5.1  Synthetic Functions
+KG(x).  Let µ∗= µn(X∗d) ∈Rnz and ˜σ∗(xn+1) =
+˜σ(X∗d; xn+1) ∈Rnz, then                    We perform low dimensional toy experiments in an
+                                                             ideal setting as a sanity check where the error due to
+  KGh(xn+1) = EZ[max µ∗+ ˜σ∗(xn+1)Z −max µ∗.      discretizations will be minimal. We use the popular
+Compared to KGd, the hybrid method removes redun-   Branin-Hoo and Rosenbrock test functions in 2D cor-
+dant points in the discretization Xd, all X∗d points    responding to the (state, action) domain as displayed
+contribute to max µn+1(X∗d) and there are far fewer    in Figure 3.
+points. Compared to KGMC, instead of sampling many   Global Algorithms on Conditional Problems We
+Zj and ﬁnding many x∗j, far fewer Zj are sampled and    ﬁrst modify the synthetic conditional benchmark to
+fewer need to be x∗j found.                              construct a range of problems that vary only by the
+To ensure asymptotic convergence, in a discrete domain,   width of the state space. Zero width corresponds to a
+we require that the acquisition function is non-negative,    singleton state space (e.g. S = {0} for Rosenbrock) so                                                         that                                                             the                                                           problem                                                                         reduces to global                                                                                             optimization,                                                                                                             whilst                 the acquisition                                 function                                                       is zero                                          whereKGh(x)      ≥0, and                                                  a width                                                                        of                                                            one corresponds                                                                                    to the                                                                                                  original continuumGP variance                  is zero,                            0                            = 0.                                           x)                 KGh(x) =                       ⇐⇒kn(x,Therefore, always choosing xn+1 =                                    arg max KGh(x)    of states (e.g. S = [−2, 2] for Rosenbrock). We apply
+ensures only points with GP variance will be revisited    expected improvement and hybrid Knowledge Gradient,
+until all points have no variance i.e. the true function    these acquisition functions aim to ﬁnd the single global
+is known for all points. We can ensure these properties   maximum over S ×X. We also apply ConBO that tries
+by setting nz    and at least one Zj is equal to zero.    to ﬁnd the maximum of each state. All methods use the        ≥2                                       ﬁtted GP to deﬁne the policy, therefore diﬀerences are
+Theorem 3 Let nz ≥2 and let Z = {Zj|j = 1, ..., nz}.    solely due to the acquisition function. Results are in
+If 0 ∈Z then KGh(x) ≥0 for all x ∈X and if x is    Figure 3. When state space width is zero, all methodssampled inﬁnitely often KGh(x) = 0.                     achieve near zero opportunity cost (OC), both global
+                                               and conditional algorithms ﬁnd the optimal action of
+Proof  is in the SM. The Zj  values can be ﬁxed,    the single state. As state space width increases to one,
+for nz = 5 we use equal Gaussian quantiles Z =    there are increasingly more states to optimize. ConBO
+  Φ−1(0.1), Φ−1(0.3), . . . , Φ−1(0.9)  where Φ(·) is the    consistently achieves near zero total OC over test states.Gaussian CDF. Using quantile spacing and odd nz    Meanwhile global methods have increasing OC with
+ensures Zj = Φ−1(0.5) = 0 is included which satisﬁes    state space width, these methods prioritise sampling
+the assumptions of asymptotic convergence. See Fig.2    high reward states neglecting the optimization of every
+(right).                                                     state and failing to converge.
+
+The computational complexity of a single  call to
+ConBO requires the posterior variance (O(n2)) and
+                                                                                Branin-Hoo OC at 50 samples        Rosenbrock OC at 50 samples
+nsnz runs of Optimizer(). Assuming Optimizer()       0.075                                                                                                       EI                                      EI
+                                                                                                                                                 0.3internally makes ncalls to the posterior mean O(n),                                                                                                                       KG-h                                                                                            0.050        KG-h
+ConBO total complexity is O(n2 + nncalls nsnz). Note                  ConBO-5                      0.2        ConBO-5
+this is linear in nsnz, the size of the dynamic opti-       0.025                                         0.1
+mal discretization over S × X. Thompson sampling       0.000    0.0   0.2   0.4   0.6   0.8   1.0    0.0    0.0   0.2   0.4   0.6   0.8   1.0with discretization uses one operation that scales as                            State space width                              State space width
+O(n2(nsnz) + n(nsnz)2 + (nsnz)3) in the worst case
+and to reduce cost special techniques are required e.g.
+Fourier features, CG matrix inversion.                                                       Figure 3: Opportunity cost (simple regret) on two syn-
+                                                            thetic functions with varying state space width. A
+5  Experiments                               width of zero reduces the problem to global optimiza-
+                                                           tion for which global methods, EI, KGh, perform well.
+We consider synthetic benchmarks, the three applica-    Increasing state space width to include more states to
+tions described in Section 3, and in the SM we also    optimize, the ConBO algorithm performance is consis-
+present parallelization results and global optimization    tent while global methods suﬀer.
+
+=== PAGE 7 ===
+                          Michael Pearce, Janis Klaise, Matthew Groves
+
+                Branin-Uniform                  Branin-Triangle              Rosenbrock-Uniform            Rosenbrock-Triangle
+    102
+               KNN
+    101       PGUNI
+                  PEQI
+OC 100           EI
+               MTS
+   10 1        ConBO-3REVI
+                 ConBO-5
+   10 2
+         20       30       40       50 20       30       40       50 20       30       40       50 20       30       40       50
+                    N                          N                          N                          N
+
+
+
+Figure 4: Opportunity Cost across a range of synthetic test problems. The dummy baseline, KNN, is worst in all
+cases, policy gradient is better however the Gaussian process based methods all perform better. UNI and EI are
+not conditional algorithms yet outperform PEQI. Amongst other conditional algorihtms, MTS, REVI and ConBO
+methods all perform signiﬁcantly better. ConBO-3 is outperformed by ConBO-5 demonstrating the improvement
+with more accurate KGh.
+
+
+Conditional Algorithms Using the same synthetic    5.2 CNN Training Hyperparameters
+functions with full state space width, we consider a
+uniform and a triangular state distribution P[s]. For  We apply MTS, REVI, and ConBO variants and we
+baselines, we adopt two policy based methods. KNN:   adopt the recently proposed kernel used for BO with
+randomly collected data, the policy returns the best   Common Random Numbers (Pearce et al., 2019),
+observed action from 10 nearest neighbor states and
+serves as a dummy baseline. PG: policy gradient, a          k((s, x), (s′, x′)) =
+parametric quadratic policy πθ(s) is learnt by maximis-            σ20M(x, x′;l) + δs′s(σ21M(x, x′; l) + σ23).
+ing observed rewards, data collection samples states
+from P[s] then ϵ-greedy actions. For a controlled exper-   where M(x, x′; l) is a Matérn  52 kernel with length
+iment, all BO methods ﬁt a GP deﬁning the policy and    scales l. The ﬁrst term models a common trend func-
+only diﬀer by data collection (using a diﬀerent policy    tion across all states and the second term models how
+e.g. recommend global optimum x or single x best    each state independently diﬀers from the trend. The
+on average over states, is clearly inferior and we do    diﬀerences are composed of another Matérn and the
+not investigate it here). UNI: random data collection,    constant kernel to model a global oﬀset e.g. one dataset
+PEQI: given (s, x), computes 0.75 quantile improve-   may have universally lower validation error. This kernel
+ment of (s, x) over highest 0.75 quantile within the    has far fewer parameters than a full multi-task product
+same state. REVI: discretizes S × X, computes KGd     kernel, it is easy to ﬁt and scales to arbitrary number of
+for each state. MTS: discretizes S × X, draws a sam-    states (or datasets) without adding extra parameters.ple output vector, the state with highest improvement
+                                                         In this problem setting, learning hyperparameters overover the policy action for the same state is chosen with
+                                                           similar datasets, one may expect that the optimalthe corresponding action. ConBO-k: given (s, x), 20
+                                                   hyperparameters would be the same for all datasets.
+states are importance sampled, KGh with k = 3, 5
+                                                        Therefore, as a baseline we apply EI to learn the hy-points is used. EI: expected improvement, optimiza-
+                                                    perparameters of the ﬁrst dataset (state 1). We then
+tion over S ×X treating all inputs as actions, the same    evaluate the objective function (validation error) onas in the previous section.
+                                                       the rest of the datasets using the best observed hyper-
+Results are in Figure 4. Policy based methods KNN    parameters from dataset 1, we refer to this as EI +
+and PG consistently perform worse than the Gaus-    Transfer.
+sian process methods (which may be viewed as value
+                                                 Policy Optimization versus Data Optimization:based as they predict the reward of any state-action
+                                                            in discrete state settings where the number of statespair). Surprisingly, the conditional BO algorithm PEQI
+                                                                          is much lower than the sampling budgetperforms similarly to UNI and much worse than EI.                                                                                                             |S| ≪N,                                                  a user may desire to ﬁnd good observed (stochas-In all cases, the conditional methods outperform all
+                                                                  tic) values max y for each state instead of ﬁndingnon-conditional methods.
+                                                      π(s) = arg maxx E[f(s, x)]. Here, we refer to the for-
+                                               mer as data optimization (DO) and the latter as policy
+                                                         optimization (PO). For stochastic simulation, PO meth-
+                                                   ods are used to ﬁnd actions that have reproducible
+                                                      average rewards as the actions will be deployed for
+
+=== PAGE 8 ===
+               Practical Bayesian Optimization of Objectives with Conditioning Variables
+
+      Mean Validation Error                   Val. Err. at 50                      Val. Err. at 100               Acquisition Overhead (s)
+                                                                                                     100
+93.6                                  93.6                                  93.6
+                                                                                                      80
+93.4                                                                                                 MTS
+                                      93.4                                  93.4                               60        REVI
+93.2                                                                                                  40       ConBO-3
+                                      93.2                                  93.2                                         ConBO-593.0                                                                                                  20
+                                                                                                       092.8                                  93.0                                  93.0
+    20     40     60                        80    100    Tr
+               N               + REVI DO MTS DO  DO  DO      Tr+ REVI DO MTS DO  DO  DO       20     40     60N     80    100                             EI    REVI   MTS ConBO-3       ConBO-5                                                      EI    REVI   MTS ConBO-3       ConBO-5                                                                                                                                                  ConBO-3       ConBO-5                                                                  ConBO-3       ConBO-5
+
+
+
+Figure 5: Left: validation error. Centre-left: validation error after 50 samples. Centre-right: validation error after
+100 samples. Right: algorithm overhead in seconds. After 50 samples, none of the multi-task models outperform
+the baseline, EI + Tr (dashed line) suggesting all datasets can use similar hyperparameters. For the larger budget
+100, all models outperform the baseline by 0.1% suggesting that for more ﬁne-tuning, each dataset requires
+diﬀerent hyperaparameters. In all cases, performing data optimization signiﬁcantly increases performance.
+
+
+real world use. In neural network training we mainly    5.3  Ambulances and Warehouses
+intend to ﬁnd a network with good validation error
+regardless of the hyperparameters as the network will  We apply all the methods from Section 5.1 to two
+be deployed for real world use, hence DO is preferred.   benchmarks from the www.SimOpt.org library for simu-
+Past work (Pearce and Branke, 2018) showed that a    lation optimization problems. The ambulance problem
+PO method can be used to warm start a DO method   (AMB) consists of a range of cities with diﬀerent popu-
+by performing PO and reserving samples at the end    lation distributions and one must optimize ambulance
+to allocate one per state with action determined by    base locations for each city. The Assemble-to-order
+EI (which is a DO algorithm).  This was shown to    problem (ATO) consists of a range of warehouses that
+signiﬁcantly outperform using a DO algorithm for all    face diﬀerent demand and for each warehouse the target
+samples. We apply this “DO trick” to all algorithms in    stock level must be optimized.
+this experiment.
+                                                       Results are shown in Figure 6. Of the policy based
+Results are shown in Figure 5. For the medium budget    methods, PG performs poorly and does not show on
+of 50 samples, ConBO performs best of the standard    the plots whilst KNN performs poorly on AMB and
+algorithms yet it is still is worse than the baseline.   performs well on ATO suggesting AMB is a more diﬃ-
+Applying the ﬁnal round of DO improves all results to    cult problem. Of the GP based methods, EI performs
+match the baseline. For the large budget of 100 samples,    well. Although it is not a conditional algorithm we
+all methods outperform the baseline suggesting dataset    include it to highlight that sometimes the simplest idea
+speciﬁc ﬁne-tuning of hyperparameters is required to    can also work, note that learning the global optimum
+achieve best results. Again, DO provides a signiﬁcant    arg maxs,x f(s, x) also learns the corresponding part of
+boost to performance of all methods.                    the policy for the “optimum” state π(s∗). However we
+                                                  emphasize that this behaviour will not generalize to
+Gaussian process kernel parameter learning required
+                                                       other problems as shown by the synthetic results and
+approximately 2–5 seconds using Tensorﬂow. In ﬁgure
+                                                      the premature convergence on the ATO problem. Of
+5 (right) we show the run time of each algorithm exclud-
+                                                      the conditional methods, MTS, REVI, and ConBO-3
+ing model ﬁtting and network training, purely acqui-
+                                                                        all perform similarly, either slightly (AMB) or largely
+sition function optimization time. MTS and ConBO-
+                                          (ATO) outperforming UNI. ConBO-5 uses a more ac-
+3 are quickest while Conbo-5 increases linearly over
+                                                       curate acquisition function and is the only method
+ConBO-3 and REVI takes much longer.
+                                                       that learns a good policy on both problems. This im-
+In future work we intend to investigate more hyper-    plies that these problems are more diﬃcult than the
+parameter speciﬁc extensions such as early stopping,    synthetics and CNN and truly stress test conditional
+variable training set size, pretraining etc. In these pre-    algorithms.
+liminary experiments we consider the base case and
+                                                     Parallelization Unique to the conditional setting, one
+treat the training process as a black box.
+                                          may execute function calls on diﬀerent states in parallel
+                                                        as long as the states are far apart and there is little
+                                                              interaction. In SM we use sequential batch construction
+
+=== PAGE 9 ===
+                          Michael Pearce, Janis Klaise, Matthew Groves
+
+                       Ambulance Journey Times                                       Warehouse Profit
+                                                                         65
+   0.1950
+                                                                         70
+   0.1925
+                                                                         75
+   0.1900
+                                                                         80
+Time 0.1875                                                                                                                                    Profit   85
+   0.1850              KNN                                                     90Journey                 UNI                                                                                                                                                  Negative   0.1825                ConBO-3                                                  95
+   0.1800        REVI                                                    100              MTS
+   0.1775          EI                                                      105
+                ConBO-5
+   0.1750                                                               110
+            50        100        150        200        250        300           50        100        150        200        250        300
+                                 N                                                       N
+
+
+
+Figure 6: Left: average journey times across a range of cities. Right : average proﬁt across a range of warehouses.
+ConBO-5 and EI perform best on these benchmarks.
+
+
+by penalization (González et al., 2016) for ConBO and      vances in Neural Information Processing Systems,
+observe almost perfect linear scaling in AMB and mixed      pages 4629–4640, 2019.
+results on ATO with almost no added computation
+                                                 Youngseog Chung,  Ian Char,  Willie Neiswanger,
+overhead.
+                                                       Kirthevasan Kandasamy, Andrew Oakleigh Nelson,
+                                              Mark D Boyer, Egemen Kolemen, and JeﬀSchneider.
+6  Conclusion                               Oﬄine contextual bayesian optimization for nuclear
+                                                                 fusion. arXiv preprint arXiv:2001.01793, 2020.
+We propose ConBO, a simple theoretically grounded                                                         Naijia Anna Dong, David J Eckman, Xueqi Zhao,
+algorithm framework for conditional Bayesian opti-                                                  Shane G Henderson, and Matthias Poloczek. Em-
+mization. We investigate this method on a range of                                                                  pirically comparing the ﬁnite-time performance of
+problems and in all benchmarks compared to state                                                          simulation-optimization algorithms. In 2017 Win-
+of the art methods ConBO-5 was either best or joint                                                                  ter Simulation Conference (WSC), pages 2206–2217.
+best algorithm providing the most reliable consistent                                                 IEEE, 2017.
+performance, with ConBO-3 a cheaper alternative. We
+also emphasise the caution required with additive ker-   Matthias Feurer, Jost Tobias Springenberg, and Frank
+nels and the conﬂict of data optimization versus policy      Hutter. Initializing bayesian hyperparameter opti-
+optimization.                                            mization via meta-learning. In Twenty-Ninth AAAI
+                                                       Conference on Artiﬁcial Intelligence, 2015.
+
+Acknowledgements                                 P. Frazier, W. Powell, and S. Dayanik. The knowledge-
+                                                          gradient policy for correlated normal beliefs. IN-
+                                      FORMS Journal on Computing, 21(4):599–613, 2009.We would like to thank Ayman Boustati for helpful
+                                                ISSN 10919856.discussions and code review. We are grateful for the
+emotional feline support of Fred, Tonks, Luna, and her   D. Ginsbourger, J. Baccou, C. Chevalier, F. Perales,
+highness Ogden Balmer Von Stroppleslouth the Third.     N. Garland, and Y Monerie.  Bayesian adaptive
+                                                          reconstruction  of proﬁle optima and optimizers.
+References                                SIAM/ASA Journal on Uncertainty Quantiﬁcation,
+                                                           2(1):490–510, 2014a.
+R. Bardenet, Mátyás Brendel, Balázs Kégl, and Michele
+   Sebag. Collaborative hyperparameter tuning. In In-   David Ginsbourger, Jean Baccou, Clément Chevalier,
+   ternational Conference on Machine Learning, pages       Frédéric Perales, Nicolas Garland, and Yann Monerie.
+  199–207, 2013.                                       Bayesian adaptive reconstruction of proﬁle optima
+                                                  and optimizers. SIAM/ASA Journal on Uncertainty
+Ian Char,  Youngseog Chung,  Willie Neiswanger,
+                                                         Quantiﬁcation, 2(1):490–510, 2014b.
+  Kirthevasan Kandasamy, Andrew Oakleigh Nelson,
+  Mark Boyer, Egemen Kolemen, and JeﬀSchneider.    Javier González, Zhenwen Dai, Philipp Hennig, and
+  Oﬄine contextual bayesian optimization.  In Ad-      Neil Lawrence. Batch bayesian optimization via local
+
+=== PAGE 10 ===
+               Practical Bayesian Optimization of Objectives with Conditioning Variables
+
+
+  penalization. In Artiﬁcial intelligence and statistics,   Andreas Krause and Cheng S Ong. Contextual gaussian
+  pages 648–657, 2016.                                    process bandit optimization. In Advances in neural
+                                                       information processing systems, pages 2447–2455,Matthew Groves, Michael Pearce, and Juergen Branke.
+                                                          2011.  On parallelizing multi-task bayesian optimization. In
+  2018 Winter Simulation Conference (WSC), pages    S. Morales-Enciso and J. Branke. Tracking global op-
+  1993–2002. IEEE, 2018.                              tima in dynamic environments with eﬃcient global
+                                                           optimization. European Journal of Operational Re-José Miguel Hernández-Lobato, James Requeima, Ed-
+                                                              search, 242:744–755, 2015.  ward O Pyzer-Knapp, and Alán Aspuru-Guzik. Paral-
+   lel and distributed thompson sampling for large-scale    Supratik Paul, Michael A Osborne, and Shimon White-
+  accelerated exploration of chemical space. In Proceed-      son. Contextual policy optimisation. arXiv preprint
+  ings of the 34th International Conference on Machine      arXiv:1805.10662, 2018.
+  Learning-Volume 70, pages 1470–1479. JMLR. org,
+                                          M. Pearce and J. Branke. Eﬃcient information collec-
+  2017.
+                                                            tion on portfolios. Technical report, University of
+Deng Huang, Theodore T Allen, William I Notz, and     Warwick, 2016.
+ R Allen Miller. Sequential kriging optimization using
+                                                     Michael Pearce and Juergen Branke. Continuous multi-
+  multiple-ﬁdelity evaluations. Structural and Multi-
+                                                         task bayesian optimisation with correlation. Euro-
+  disciplinary Optimization, 32(5):369–382, 2006a.
+                                                      pean Journal of Operational Research, 270(3):1074–
+Deng Huang, TT Allen, WI Notz, and RA Miller. Se-      1085, 2018.
+  quential kriging optimization using multiple-ﬁdelity
+                                                   Michael Pearce,  Matthias Poloczek, and Juergen  evaluations. Structural and Multidisciplinary Opti-
+                                                        Branke. Bayesian optimization allowing for common  mization, 32(5):369–382, 2006b.
+                                               random numbers. arXiv preprint arXiv:1910.09259,
+Shinkyu Jeong, Mitsuhiro Murayama, and Kazuomi                                                          2019.
+  Yamamoto. Eﬃcient optimization design method
+                                                         Valerio Perrone, Rodolphe Jenatton, Matthias W  using kriging model. Journal of aircraft, 42(2):413–
+                                                           Seeger, and Cédric Archambeau.  Scalable hyper-  420, 2005.
+                                                     parameter transfer learning. In Advances in Neural
+D. R. Jones, M. Schonlau, and W. J. Welch. Eﬃcient                                                      Information Processing Systems, pages 6845–6855,
+  global optimization of expensive black-box functions.                                                          2018.
+  Journal of Global optimization, 13(4):455–492, 1998.
+                                                        Victor Picheny and David Ginsbourger. A nonstation-  ISSN 09255001.
+                                                       ary space-time gaussian process model for partially
+Kirthevasan Kandasamy, JeﬀSchneider, and Barnabás                                                       converged simulations. SIAM/ASA Journal on Un-
+  Póczos. High dimensional bayesian optimisation and                                                              certainty Quantiﬁcation, 1(1):57–78, 2013.
+  bandits via additive models. In International Con-
+  ference on Machine Learning, pages 295–304, 2015.    Matthias Poloczek, Jialei Wang, and Peter I Frazier.
+                                        Warm starting bayesian optimization. In 2016 Win-
+Kirthevasan Kandasamy, Gautam Dasarathy, Junier B
+                                                                ter Simulation Conference (WSC), pages 770–781.
+  Oliva, JeﬀSchneider, and Barnabás Póczos. Gaus-
+                                                 IEEE, 2016.
+  sian process bandit optimisation with multi-ﬁdelity
+  evaluations. In Advances in Neural Information Pro-   Matthias Poloczek, Jialei Wang, and Peter Frazier.
+  cessing Systems, pages 992–1000, 2016.                  Multi-information source optimization. In Advances
+                                                           in Neural Information Processing Systems, pages
+Kirthevasan Kandasamy, Gautam Dasarathy, Jeﬀ
+                                                       4289–4299, 2017.
+  Schneider, and Barnabás Póczos.   Multi-ﬁdelity
+  bayesian optimisation with continuous approxima-   C. E. Rasmussen and C. K. I. Williams.  Gaussian
+   tions. In Proceedings of the 34th International Con-      Processes for Machine Learning. MIT Press, 2004.
+  ference on Machine Learning-Volume 70, pages 1799–    ISBN 026218253X.
+  1808. JMLR. org, 2017.                                                      Diariétou Sambakhé,  Lauriane Rouan,  Jean-Noël
+Kirthevasan Kandasamy, Akshay Krishnamurthy, Jeﬀ      Bacro, and Eric Gozé. Conditional optimization of a
+  Schneider, and Barnabás Póczos.    Parallelised      noisy function using a kriging metamodel. Journal
+  bayesian optimisation via thompson sampling. In       of Global Optimization, 73(3):615–636, 2019.
+  International Conference on Artiﬁcial Intelligence                                               Warren Scott, Peter Frazier, and Warren Powell. The
+  and Statistics, pages 133–142, 2018.                                                           correlated knowledge gradient for simulation opti-
+Diederik P Kingma and Jimmy Ba.  Adam: A      mization of continuous parameters using gaussian
+  method for stochastic optimization. arXiv preprint      process regression. SIAM Journal on Optimization,
+  arXiv:1412.6980, 2014.                                  21(3):996–1026, 2011.
+
+=== PAGE 11 ===
+                          Michael Pearce, Janis Klaise, Matthew Groves
+
+
+Kate Smith-Miles, Davaatseren Baatar, Brendan Wre-
+  ford, and Rhyd Lewis.  Towards objective mea-
+  sures  of algorithm performance across instance
+  space. Computers and Operations Research, 45:12–
+  24, 2014. ISSN 03050548. doi: 10.1016/j.cor.2013.
+  11.015. URL http://dx.doi.org/10.1016/j.cor.
+  2013.11.015.
+
+Jasper Snoek, Hugo Larochelle, and Ryan P Adams.
+  Practical bayesian optimization of machine learn-
+  ing algorithms. In Advances in neural information
+  processing systems, pages 2951–2959, 2012.
+
+Saul Toscano-Palmerin and Peter I Frazier. Bayesian
+  optimization with expensive integrands.   arXiv
+  preprint arXiv:1803.08661, 2018.
+
+Zi Wang and Stefanie Jegelka.  Max-value entropy
+  search for eﬃcient bayesian optimization. In Proceed-
+  ings of the 34th International Conference on Machine
+  Learning-Volume 70, pages 3627–3635. JMLR. org,
+  2017.
+
+Jian Wu and Peter I Frazier. Discretization-free knowl-
+  edge gradient methods for bayesian optimization.
+  arXiv preprint arXiv:1707.06541, 2017.
+
+Jing Xie, Peter  I Frazier, and Stephen E Chick.
+  Bayesian optimization via simulation with pairwise
+  sampling and correlated prior beliefs.  Operations
+  Research, 64(2):542–559, 2016.
+
+=== PAGE 12 ===
+               Practical Bayesian Optimization of Objectives with Conditioning Variables
+
+A  Theoretical Results
+
+We restate the theorems from the main paper and provide each proof. Firstly, in Theorem 1 we show that that
+ConBO with knowledge gradient myopically maximises Value of Information in a Bayesian decision theoretic
+framework. In Theorem 2 we show that in discrete settings ConBO will sample all pairs inﬁnite often. Finally, in
+Theorem 3 we prove conditions for hybrid KG to satisfy the results of Theorems 1 and 2.
+
+Theorem 1 Let (s∗, x∗) = arg max ConBO(s, x) be a point chosen for sampling. (s∗, x∗) is also the point that
+maximises the myopic Value of Information, the increase in predicted policy reward.
+
+Proof of Theorem 1 Given all the information available at time n, ˜Xn, Y n and the model µn(s, s), kn(s, x, s′x′),
+for any given state and action s, x, and a given realization of the true reward function f(), in a Bayesian decision
+theoretic framework, the loss is given by the output of the function
+
+                                             Loss(s, x) = −f(s, x),
+the expected loss is the risk function
+                      Risk(s, x) = E[Loss(s, x)|˜Xn, Y n] = E[−f(s, x)|˜Xn, Y n] = −µn(s, x).
+For convenience we assume conditioning on ˜Xn, Y n for the remaining equations. The optimal action minimizes
+risk
+                                 xoptimal = arg min Risk(s, x) = arg min        x).                                            x                   x   −µn(s,
+Alternatively, π(s) = arg maxx µn(s, x) is the Bayesian decision theoretic optimal action given all data available
+at time n. The total risk is the risk of optimal actions is for all states, or the risk of the policy
+
+                                           Z
+
+                                                         x                                  Total Risk(n) = −  s max µn(s, x)P[s]ds
+
+which is the negative of the models best prediction of true reward given data up to time n where we have made n
+an explicit argument for convenience. Next assume we are able to collect more data to update the model, choose
+(s, x)n+1 and observe yn+1. The myopic Value of Information is deﬁned as the data that minimizes future risk
+                            VoI((s, x)n+1) =  −Eyn+1[Total Risk(n + 1)|(s, x)n+1]                       (11)
+                                                                                                          (12)
+
+Note that that arg max VoI((s, x)n+1) is not aﬀected by adding terms that do not depend on (s, x)n+1. Thus we
+may subtract the current Total Risk(n). Finally, the diﬀerence between risks simpliﬁes to
+
+                          Z                            Z
+                       Eyn+1   max µn+1(s, x)P[s]ds (s, x)n+1     max µn(s′, x)P[s]ds′               (13)
+                                                                        x                                        s                                    x                −   s′
+                          Z
+            =  Eyn+1   max µn+1(s, x)       µn(s, x)P[s]ds (s, x)n+1                          (14)                                    x        −maxx                                        s
+                    Z       h            =    Eyn+1 max µn+1(s,     x)n+1i       µn(s, x)P[s]ds                         (15)                                    x           x)|(s,     −maxx                               s
+                    Z
+            =    KGc(s; (s, x)n+1)P[s]ds                                                        (16)
+                               s
+            =  ConBO((s, x)n+1)                                                               (17)
+
+Therefore arg max VoI((s, x)n+1) = arg max ConBO((s, x)n+1).                           □
+
+Theorem 2 Let S and X be ﬁnite sets and N the budget to be sequentially allocated by ConBO. Let n(s, x, N)
+be the number of samples allocated to point s, x within budget N. Then for all (s, x) ∈S × X we have that
+limN→∞n(s, x, N) = ∞.
+
+We require some intermediate results, ﬁrstly ConBO is non-negative.
+
+=== PAGE 13 ===
+                          Michael Pearce, Janis Klaise, Matthew Groves
+
+Lemma 1 Let (s, x) ∈S × X, then ConBO((s, x)n+1) ≥0.
+
+Proof of Lemma 1
+
+         ConBO((s, x)n+1) = X EZ[max µn(s′, x′) + ˜σ(s′, x′; (s, x)n+1)Z]        µn(s′, x′′)           (18)                                                         x′                     −maxx′′
+                                                     s′
+                  ≥ X EZ[µn(s′, πn(s′)) + ˜σ(s′, πn(s′); (s, x)n+1)Z] −maxx′′  µn(s′, x′′)       (19)
+                                                     s′
+                  = X max µn(s′, x′) + ˜σ(s′, πn(s′); (s, x)n+1)EZ[Z]        µn(s′, x′′)       (20)                                                     x′                          −maxx′′
+                                                     s′
+                  = X max µn(s′, x′)        µn(s′, x′′)                                     (21)                                                     x′       −maxx′′
+                                                     s′
+                  =  0                                                                      (22)
+
+                                                              □
+
+Secondly, we require that ConBO(s, x) reduces to zero for an inﬁnitely sampled pair. Note that for deterministic
+f(s, x), the result simpliﬁes to ConBO(s, x) is zero for any sampled pair.
+
+Lemma 2 Let (s, x)n+1 ∈S × X with n(s, x) = ∞, then ConBO((s, x)n+1) = 0.
+Proof of Lemma 2 Given inﬁnitely many ﬁnite variance observations of f(s, x), we have that µn(s, x) = E[f(s, x)]
+and posterior variance is zero kn(s, x, s, x) = 0. By the positive deﬁniteness of the kernel we also have that
+kn(s, x, s′, x′) = 0 for all (s′, x′)n+1 ∈S × X (see Pearce and Branke (2016) Lemma 3).  It follows that
+˜σ(s′, x′; (s, x)n+1) = 0 for all (s′, x′) ∈S × X and thus
+              KGc(s′; (s, x)n+1) =  EZ[max µn(s′, x′) + ˜σ(s′, x′; (s, x)n+1)Z]        µn(s′, x′′)           (23)                                                         x′                     −maxx′′
+                    =  EZ[max µn(s, x′) + 0 Z]        µn(s′, x′′)                          (24)                                                         x′                       ·  −maxx′′
+                    =  max µn(s′, x′)        µn(s′, x′′)                                     (25)                                                     x′       −maxx′′
+                    =  0                                                                  (26)
+
+and therefore ConBO((s, x)n+1) = R s 0 P[s]ds = 0.                                 □
+Thirdly, we require the inverse of Lemma 2, that points for which ConBO(s, x) > 0 must have non-zero variance
+kn(s, x, s, x) > 0 (and therefore cannot be inﬁnitely sampled).
+
+Lemma 3 Let (s, x)n+1 ∈S × X be a point for which ConBO((s, x)n+1) > 0, then n(s, x) < ∞.
+Proof of Lemma 3 ConBO((x, s)n+1) > 0 implies that there exists an s ∈S’ such that KGc(s′; (s, x)n+1) > 0.By the contrapositive of Lemma 3 in Poloczek et al. (2017), we must have that kn(s′, x′, (s, x)n+1) is not a
+constant function of x′. If (s, x)n+1 is inﬁnitely sampled, then kn(s′, x′, (s, x)n+1) is a constant function of x′,
+thus (s, x)n+1 is not inﬁnitely sampled.                                        □
+
+Finally, combining the previous Lemmas we can complete the proof.
+
+Proof of Theorem 2 By Lemmas 1 and 2, any inﬁnitely sampled points become minima of the function ConBO(s, x).
+By construction, the ConBO algorithm choose points at maxima (s, x)n+1 = arg max ConBO(s, x). Thus in the
+inﬁnite       budget                 limit,                 we                      have ConBO(s, x) = 0 for all (s, x) ∈S × X by the contrapositive of Lemma 3 we have□                          all                         points.that n(s,         x) =          ∞for
+Theorem 3 Let nz ≥2 and let Z = {Zj|j = 1, ..., nz}.  If 0 ∈Z then KGh(x) ≥0 for all x ∈X and if x is
+sampled inﬁnitely often KGh(x) = 0.
+
+Proof of Theorem 3 First consider the base case nz = 2. Let Z = {0, Z2} and given xn+1, let X∗= {x∗1, x∗2} be
+the optimal discretization as found by Algorithm 2. Then x∗1 = arg max µn(x) + ˜σ(x; xn+1) · 0 = arg max µn(x)
+
+=== PAGE 14 ===
+               Practical Bayesian Optimization of Objectives with Conditioning Variables
+
+and therefore µn(x∗1) = maxx µn(x). Let µ∗= µn(X∗) and ˜σ∗= ˜σ(X∗, xn+1). Then we have that
+                KGh(xn+1) =  EZ [max{µ∗1 + ˜σ∗1Z, µ∗2 + ˜σ∗2Z}] −maxx  µn(x)                         (27)
+                                       h                                i
+                   =  EZ max{maxx  µn(x) + ˜σ∗1Z, µ∗2 + ˜σ∗2Z} −maxx  µn(x)                (28)
+                                       h                                i
+                   =  EZ  max{˜σ∗1Z, µ∗2 −maxx  µn(x) + ˜σ∗2Z}                              (29)
+                            n             h                 io
+                   ≥  max EZ [˜σ∗1Z] , EZ µ∗2 −maxx  µn(x) + ˜σ∗2Z                         (30)
+                            n            o
+                   =  max  0, µ∗2 −maxx  µn(x)                                            (31)
+                   =  0                                                                   (32)
+
+where we Jensen’s inequality in the penultimate line and we use that µ∗2 < maxx µn(x) in the ﬁnal line. The
+result extends to the case for nz > 2 trivially. The proof for KGh(x) = 0 at inﬁnitely sampled points follows the
+proof of Lemma 2.                                                   □
+
+
+B  Computing ConBO and Hybrid Knowledge Gradient
+
+
+Algorithm 1 Computing ConBO. The algorithm requires a new point, discretization sizes, past data and posterior
+GP functions and an optimizer.
+Require: ˜xn+1, ns, nz, ˜Xn, Y n, µn(s, x), kn(s, x, s′x′), σ2ϵ , Optimizer()
+                                        −1
+  Precompute and cache  k0(˜Xn, ˜Xn) + σ2ϵ I    k0(˜Xn, ˜xn+1)
+ C ←0
+  for i in 1, .., ns do
+       si ∼N(si|sn+1, diag(l2s))
+    KGi ←Algorithm2(˜xn+1, si, ....)
+     wi ←P[si]/N(si|sn+1, diag(l2s))
+    C ←C + wiKGi/ns  end for
+  return C
+
+
+Algorithm 2 Computing Hybrid Knowledge Gradient. The algorithm requires a new point, a state, a discretization
+size, past data, posterior GP functions and an optimizer.
+Require: ˜xn+1, s, nz, ˜Xn, Y n, µn(s, x), kn(s, x, s′x′), σ2ϵ , Optimizer()
+  ˜Xn+1 ←˜Xn ∪{˜xn+1}
+ X∗←{}                              −1
+  Precompute and cache  k0(˜Xn, ˜Xn) + σ2ϵ I    k0(˜Xn, ˜xn+1)
+  for j in 1, .., nz do
+
+                    2nz     Zj ←Φ−1  2j−1
+        ˜Yjn+1 from Equation 35
+                                        n+1
+                                                            j     µn+1j   (s, x) ←µ0(s, x) + k0(s, x, ˜Xn+1)˜Y
+                              j   (s, x) using Optimizer()     x∗j ←arg maxx µn+1
+   X∗←X∗∪{x∗j}  end for
+  µ ←µn(s, X∗)           kn((s,X∗),˜xn+1)
+  σ ← √ kn(xn+1,xn+1)+σ2ϵ
+ KG ←Algorithm3(µ, σ)  return KG
+
+=== PAGE 15 ===
+                          Michael Pearce, Janis Klaise, Matthew Groves
+
+
+Algorithm 3 Knowledge Gradient by discretization. This algorithm takes as input a set of linear functions
+parameterised by a vector of intercepts µ and a vector of gradients σ.  It then computes the intersections of
+the piece-wise linear epigraph (ceiling) of the functions and the expectation of the output of the function given
+Gaussian input. Vector indices are assumed to start from 0.
+Require: µ, σ ∈RnA
+ O ←order(σ)     # get sorting indices of increasing σ
+  µ ←µ[O], σ ←σ[O]  # arrange elements
+  I ←[0, 1]  µ0−µ1    # indices of elements in the epigraph   ˜Z                        ]   # z-scores of intersections on the epigraph             σ1−σ0   ←[−∞,
+  for i = 2 to nz −1 do      (⋆)
+      j ←last(I)     z           σj−σi      ←µi−µj
+        if z < last(˜Z) then
+         Delete last element of I and of ˜Z
+        Return to (⋆)
+    end if
+    Add i to end of I and z to ˜Z
+  end for
+   ˜Z ←[˜Z, ∞]
+ A ←φ(˜Z[1 :]) −φ(˜Z[: −1])    # assuming python indexing
+ B ←Φ( ˜Z[1 :]) −Φ( ˜Z[: −1])
+ KG ←BT µ[I] −AT σ[I] −max µ # compute expectation  return KG
+
+
+
+B.1  Deriving One-Step Look-ahead Posterior Mean µn+1(s, x)
+
+At iteration n during optimization, let the training inputs be ˜Xn =  (s1, x1), ..., (sn, xn)  and the training
+outputs Y n = (y1, ..., yn). Given a prior mean and kernels functions, µ0(s, x) : S × X →R and k0(s, x, s′, x′) :
+S × X × S × X →R. Finally let the new sample point be (s, x)n+1 = ˜xn+1.
+Updating the mean function with data from the 0th step to nth step is given by
+
+                          µn(s, x) =  µ0(s, x) + k0(s, x, ˜Xn) K−1 Y n −µ0(˜Xn)                        (33)
+                                                              |      deﬁne{z ˜Y n      }
+                     =  µ0(s, x) + k0(s, x, ˜Xn)˜Y n                                         (34)
+
+where K = k0(˜Xn, ˜Xn) + σ2ϵ I.  µn(s, x) may also be written as a weighted average of a modiﬁed ˜Y n ∈Rnvector       as        deﬁned above. Computing the                               new posterior mean reduces to augmenting ˜Xn →˜Xn+1 with ˜xn+1 and  n       n+1                                   n+1
+Y →Y    then computing the new ˜Y   ∈Rn+1. Let Z be the z-score of yn+1 on its predictive distribution,then
+
+                       n+1      ˜Y n         Z                      ˜Xn, ˜xn+1)                                 ˜Y   =    +                   −K−1k0(                               (35)
+                               0  p kn(˜xn+1, ˜xn+1) + σ2ϵ          1
+
+and the above expression may be used directly in Algorithm 1 with sampled Zj ∼N(0, 1). This is derived by a
+simple change of indices from 0 →n and n →n + 1, yields the one-step updated posterior mean
+
+                                                  kn(s, x, ˜xn+1)
+                      µn+1(s, x) = µn(s, x) +                    yn+1                     .                   (36)                                                kn(˜xn+1, ˜xn+1) + σ2ϵ      −µn(˜xn+1)
+
+=== PAGE 16 ===
+               Practical Bayesian Optimization of Objectives with Conditioning Variables
+
+which contains the random yn+1. This may be factorized as follows:
+
+                                                        1            yn+1           µn+1(s, x) =  µn(s, x) + kn(s, x, ˜xn+1)                            −µn(˜xn+1)           (37)
+                       p kn(˜xn+1, ˜xn+1) + σ2ϵ pkn(˜xn+1, ˜xn+1) + σ2ϵ
+                                                    |standard deviation{z     of yn+1} |     Z-score{zof yn+1    }
+                                                   1
+              =  µn(s, x) + kn(s, x, ˜xn+1)                                                      (38)                                          σnyn+1(˜xn+1)Z
+              =  µn(s, x) + ˜σ(s, x, ˜xn+1)Z                                                      (39)
+
+where the left factor is a deterministic and the right factor is the (at time n) stochastic Z-score of the new yn+1
+value. This is clear by noting that the predictive distribution of the new output yn+1
+
+                                                                                                             ϵ ).                      (40)                          P[yn+1|˜xn+1, ˜Xn, Y n] = N(µn(˜xn+1), kn(˜xn+1, ˜xn+1) + σ2
+as a result, to sample new posterior mean functions, we may simply sample Z ∼N(0, 1) values and computeEquation 38.  However, this results in a quadratic cost per call to sampled poster mean function as both
+kn(s, x, ˜xn+1) and σnyn+1(˜xn+1) have O(n3)quadratic cost. This can be easily reduced to linear instead as we now
+show.
+
+We next focus on the ﬁrst factor kn(s, c, ˜xn+1) which may also be factorized
+                    kn(s, x, ˜xn+1) =  k0(s, x, ˜xn+1) −k0(s, x, ˜Xn)K−1k0(˜Xn, ˜xn+1)                     (41)
+                                                                                ˜Xn, ˜xn+1)                    =   k0(s, x, ˜Xn), k0(s, x, ˜xn+1)  −K−1k0(                  .                (42)                                                                     1
+                                       |         k0(s,x,{zXn+1)˜           }
+
+Combining Equations 34 and 42 yields the following formula
+
+                                                                           ˜Y n      Z                 ˜Xn, ˜xn+1) !           µn+1(s, x) =  µ0(s, x) + k0(s, x, ˜Xn+1)     +           −K−1k0(                     (43)
+                                                  0    σnyn+1(˜xn+1)          1
+             =  µ0(s, x) + k0(s, x, ˜Xn+1)˜Y n+1.                                                (44)
+The quantity ˜Y n is pre-computed at the start of the algorithm iteration, the quantity −K−1k0(˜Xn, ˜xn+1) has
+quadratic cost and can be computed once and used again for σnyn+1(˜xn+1). Then, sampling posterior mean
+
+                                                                                                    1                                                                                n+1 , ...., ˜Ynyn+1 . Thenfunctions reduces to sampling ny values z1, ..., zny ∼N(0, 1) and for each value computing ˜Yeach sampled posterior mean is just the weighted average given by Equation 44.
+
+
+B.2  Choice of Optimizer()
+
+Since evaluating Equation 44 for many points is simply a matrix multiplication, random search is cheap to
+evaluate in parallel. After random search, the gradient of Equation 44 with respect to (s, x) is easily computed,
+and starting from the best random search point, gradient ascent over x ∈X can be used to ﬁnd the optimalaction. This varies with kernel choice and application, we describe our settings in Section C.3.
+We start with a set of sampled means µn+11   (s, x), ...., µn+1nz  (s, x) and a set of sampled states s1, ..., sns. For each
+state si, the set of nz optimal actions Xd,si is found by optimizing the nz posterior means
+
+                                                  nz
+                                        Xd,si = [  argmax µn+1j   (si, x)
+                                                      x
+                                             j=1
+
+Finally, for each point in the {si} × Xd,si = ˜Xd,si (state, action) discretization, we evaluate two quantities, ﬁrstly
+the vector of current posterior means µsi ∈Rnz,
+                                       µsi =  µn(˜Xd,si)                                                   (45)
+                        =  µ0(˜Xd,si) + k0(˜Xd,si, ˜Xn)˜Y n                                (46)
+
+=== PAGE 17 ===
+                          Michael Pearce, Janis Klaise, Matthew Groves
+
+and the vector of additive updates σsi ∈Rnz,
+                               kn(˜Xd,si, ˜xn+1)
+                          σsi =                                                                          (47)
+                             σnyn+1(˜xn+1)
+                                                              ˜Xn, ˜xn+1)      1                 =  k0(˜Xd,si, ˜Xn+1) −K−1k0(                                             (48)                                                      1         σnyn+1(˜xn+1).
+These two vectors µsi and σsi are both diﬀerentiable ∇˜xn+1µsi and ∇˜xn+1σsi and they are used to analytically
+                              h                 i
+compute the peicewise-linear EZ max  µsi + Zσsi  −max µsi which is also diﬀerentiable. Thus assuming ﬁxed
+˜Xd,s1, ..., ˜Xd,sns , approximate gradients are computed and can be used in any stochastic gradient ascent optimizer.
+
+C  Implementation Details
+
+C.1  REVI
+
+At iteration n of the algorithm, we used a discretization of size ndisc = 2n, split equally amongst actions and
+states ns = nx =           States are sampled from P[s] and actions are sampled as a latin hypercube over X.                 ⌈√ndisc⌉.
+The acquisition function is optimized by 100 points of random search over S × X followed by Nelder-Mead ascentstarting form the best 20 points in the random search phase.
+
+
+C.2 MTS
+
+We use a target discretization size of ndisc = 3000. Given ds states dimensions and dx action dimensions, we
+sampled states uniformly, the number of sampled states is given by ns = ⌈(ndisc)ds/(ds+dx)⌉and the number of
+actions per state is nx = ⌈ndisc/ns⌉such that ns ∗nx ≈ndisc. This way the discretization over all states andaction dimensions is roughly constant. For each sampled state si, nx actions are generated in three ways. Firstly,
+the policy is evaluated xπsi = πn(si), we generate 40 actions around this policy action. Secondly, we take the
+10 nearest neighbor states from the training set, and the points with the 4 largest y values are added to the
+discretization set with randomly generated neighbors. Finally, remaining actions in the nx budget come from
+uniform random sampling over X. Each si has a bespoke action discretization. Sampled functions are drawn
+using the python numpy random normal generate function.
+
+
+C.3  ConBO
+
+Each sampled posterior mean function was optimized in two steps. For a given state si, ﬁrstly, the action
+discretization used by MTS, reduced to 40 points in total was used in parallel random search. The best point was
+then used in conjugate-gradient ascent for 20 steps.
+
+For optimizing sampled posterior mean functions for which zi = 0, that is µn+1(s, x) = µn(s, x), this given
+by the policy xπsi = πn(si). Since the same, or very similar states, may be used multiple times for diﬀerent
+ConBO((s, x)n+1) calls, we may use caching to avoid such repeated policy computation. Whenever the policy is
+queried for the optimal action for a given state, the ﬁnal (state, action) pair are stored in a lookup table. Any
+future calls to the policy function with state sj can check the lookup table and if very similar states exists use
+the same action, if a somewhat similar state exists, re-optimize the action, if no similar states exist perform a full
+optimization as above.
+
+In our experiments, the cache of stored policy calls is wiped clean before any testing, ConBO is not given an
+unfair advantage at test time. In practical applications, this need not be the case.
+
+
+C.4  Policy Gradient
+
+The (stochastic) policy was a Gaussian with mean that is a quadratic function of the state and constant variance,
+                                πθ(s) = Pθ[x|s] = N(x|sT As + Bs + C, 0.22I)
+where A ∈RdX×dS×dS, B ∈RdX×dS and C ∈RdX and θ = {A, B, C}. Given a dataset {(s, x, y)i}ni=1, we ﬁrstrescaled s and x values to the hypercube, and y-values were standardized to have mean 0 and variance 1. First
+
+=== PAGE 18 ===
+               Practical Bayesian Optimization of Objectives with Conditioning Variables
+
+
+we used kernel regression to learn a baseline value
+
+                      Pi k(s, si)yi                                  V (s) =
+                       Pi k(s, si)
+where k(s, s′) = exp(−0.5(s −s′)2/0.22). The parameters θ are found by optimizing the expected advantage
+                            Expected advantage = X Pθ[xi|si](yi −V (si)).
+                                                                                       i
+
+At test time, given a state, the mean action is computed from the policy (accounting for rescaling to hypercube
+and back) and recommended for use.
+
+
+C.5  CIFAR-10 Hyperparameter Experiment
+
+Parameter Space:
+
+  • dropout_1 ∈[0, 0.8], linear scale
+  • dropout_2 ∈[0, 0.8], linear scale
+  • dropout_3 ∈[0, 0.8], linear scale
+  • learning_rate ∈[0.0001, 0.01], log scale
+  • beta_1 ∈[0.7, 0.99], log scale
+  • beta_2 ∈[0.9, 0.999], log scale
+  • batch_size ∈[16, 512], log scale
+
+Network architecture:
+
+        x_in = Input(shape=(32, 32, 3))
+
+        x = Conv2D(filters=64, kernel_size=2, padding=’same’, use_bias=False)(x_in)
+        x = BatchNormalization()(x)
+        x = Activation("relu")(x)
+        x = MaxPooling2D(pool_size=2)(x)
+        x = Dropout(dropout_1)(x)
+
+        x = Conv2D(filters=32, kernel_size=2, padding=’same’, use_bias=False)(x)
+        x = BatchNormalization()(x)
+        x = Activation("relu")(x)
+        x = MaxPooling2D(pool_size=2)(x)
+        x = Dropout(dropout_2)(x)
+
+        x = Flatten()(x)
+        x = Dense(256, activation=’relu’)(x)
+        x = Dropout(dropout_3)(x)
+        x_out = Dense(2, activation=’softmax’)(x)
+
+        cnn = Model(inputs=x_in, outputs=x_out)
+
+        adam = optimizers.Adam(learning_rate=learning_rate,
+                               beta_1=beta_1,
+                               beta_2=beta_2)
+        cnn.compile(loss=’categorical_crossentropy’,
+                    optimizer=adam,
+                    metrics=[’accuracy’])
+
+=== PAGE 19 ===
+                          Michael Pearce, Janis Klaise, Matthew Groves
+
+D  Batch Construction by Sequential Penalization
+
+For global optimization, parallelizing BO algorithms to sugggest a batch of q inputs, {xn+1, ..., xn+q}, has beenapproached in multiple ways. For acquisitions functions that compute an expectation over future outcomes
+P[yn+1|xn+1], (EI, KG, ES, MES), the acquisition value of a batch can be computed using the expectation over
+multiple correlated outcomes P[yn+1, ..., yn+q|xn+1, ..., xn+q]. This larger q dimensional expectation, eﬀectivelylooking q steps into the future, must be estimated by Monte-Carlo. At the same time, it is a function of all q
+points in the batch and must be optimized simultaneously over q times more dimensions Xq. This method of
+parallelization quickly becomes infeasible for even moderate dimensions and batch sizes. As before, adapting the
+method to conditional optimisation adds another layer of Monte-Carlo integration over s ∈S multiplying thecomputational cost.
+
+Thompson sampling (TS) randomly suggests the next point to evaluate, xn+1. TS also has the convenient
+mathematical property that q step look ahead is equivalent to generating q i.i.d samples (Hernández-Lobato et al.,
+2017; Kandasamy et al., 2018). This property was used by Char et al. (2019) to parallelize MTS.
+Alternatively, sequential construction of a batch can be done in O(q) time and we consider the method of González
+et al. (2016). First xn+1 is found by optimizing the chosen acquisition function xn+1 = arg max α(x). The acqui-
+sition function is then multiplied by a non-negative penalty function φ(x, xn+1) that penalizes x similar to xn+1.
+The next point is found by xn+2 = arg maxx α(x)φ(xn+1, x), then xn+3 = arg maxx α(x)φ(xn+1, x)φ(xn+2, x)
+until a batch of q points is constructed. We use the inverted GP kernel as the penalty function
+
+                                                                     x), (s, x)i)
+                                     φ((s, x), (s, x)i) = 1                                             −k0((s,k0((s, x)i, (s, x)i).
+
+See Figure 7 for an illustration. Previous work (Groves et al., 2018) showed that the conditional optimization
+setting is well suited to this construction method. Two points on dissimilar states do not interact and if they are
+both local peaks of the chosen acquisition function α(s, x), then both may be evaluated in parallel. In conditional
+optimization, the presence of state variables introduces multiple objective functions allowing a batch of points to
+be more spread out reducing interactions and possible ineﬃciencies. This can be achieved by penalization thus
+sidestepping the need for expensive nested Monte-Carlo integration. By contrast, in global optimization all q
+points are “crammed” into a single state, all interacting with the same objective requiring more care in batch
+construction techniques.
+
+               Acquisition Function               Penalization         New Acquisition Function
+
+                                                1.00
+            6.00                                                            6
+
+             4.00                                                            4
+
+             2.00                                                            2
+
+             0.00                               0.00                             0
+              3                              3                              3
+               2                              2                              2
+                1                              1                              1                                  2                              2                              2                 0                                                0                                                                               0                                                                                             1               Action                               1              Action                                                              1              Action                            0                                                           0                                                                                          0      x  1      1        x  1      1        x  1      1
+                       2   States                     2   States                     2   States
+
+Figure 7:  Left: acquisition function over S × X with a peak at (s, x)n+1 = (−1.5, 2.5), the ﬁrst point in the
+batch. Centre: the penalization function that down-weighs any point (s, x) ∈S × X according to similarity with(s, x)n+1. Right: The product of acquisition and penalization functions, the peak at (s, x)n+2 = (1.6, 3.0) is the
+second point in the batch.
+
+This method for batch construction may be applied to any acquisition function, in our experiments we apply it to
+REVI and ConBO.
+
+In practice, we optimize the acquisition function using multi start gradient ascent and keep the entire history of
+                              t=1    . Since this history is very likely to contain multiple peaks, we simply applyevaluations {(st, xt, α(st, xt))}#callsthe penalization to the set of past evaluations avoiding the need to re-optimize the penalized acquisition function.
+Therefore, eﬃciently parallelizing a conditional BO algorithm can be done in just a few additional lines of code.
+
+=== PAGE 20 ===
+               Practical Bayesian Optimization of Objectives with Conditioning Variables
+
+
+                              ATO                    ATO 4x                   ATO 8x
+
+                                                           MTS
+                                                                     REVI
+                      −80                                  ConBO
+                                            Proﬁt
+
+                      −100
+
+                         AMB                 AMB 4x                AMB 8x
+
+                                     time 0.19
+                                                                          Expected
+                             0.18
+
+                                     100          200          300        100          200          300         100          200          300
+                                                                                       t                                                                  t                                                                  t
+
+Figure 8: Algorithm performance on the Assemble To Order (top) and Ambulances (bottom) benchmarks. Serial,
+parallel 4 and 8.
+
+
+E  Global Optimization
+
+We perform a parameter sweep over the nz for each KG implementation. As a baseline we consider Thompson
+Sampling. For test functions we take the popular Branin-Hoo, Rosenbrock and Hartmann6. See Figure 9 for
+results.
+
+F  Entropy Based Methods for Conditional Bayesian Optimization
+
+Given a GP model and a dataset, P[x∗|˜Xn, Y n] is the distribution over the peak of realizations of GP sample
+functions (abusing notation) P[x∗|˜Xn, Y n] = argmaxxGP(µn(x), kn(x, x′)). Given a new sample input xn+1, the
+outcome P[yn+1|xn+1, ˜Xn, Y n] is also a random variable that is Gaussian. For thsi section, to reduce clutteringnotation, we suppress the dependence on ˜Xn, Y n. The mutual information between random variables yn+1 and
+x∗is deﬁned as
+                            Z  Z          P[yn+1, x∗]
+                      MI(x) =          log                P[yn+1, x∗]dyn+1dx∗                      (49)
+                                       x∗  yn+1      P[yn+1]P[x∗]
+where P[yn+1] depends upon xn+1 yet we drop it for convenience.
+
+F.1  Entropy Search
+The Entropy search algorithm decomposes the above expression using P[yn+1, x∗] = P[yn+1]P[x∗|yn+1] resultingin the following acquisition function
+
+                  Z                   Z    Z
+         ES(x) =   x∗log (P[x∗]) P[x∗]dx∗+  yn+1  x∗log P[x∗yn+1] P[x∗|yn+1]dx∗P[yn+1]dyn+1      (50)
+                         Z
+           =  H[x∗] −  yn+1 H[x∗|yn+1]P[yn+1]dyn+1                                             (51)
+where H[x∗] is the entropy of the distribution P[x∗]. For the conditional case, the outcome P[yn+1|(s, x)n+1]
+is still a Gaussian random variable, and we measure the mutual information with the peak x∗si over actions
+constrained to a given state {si} × X that is P[x∗si] = argmaxxGP(µn(si, x), kn(si, x, si, x′)). And the conditionalentropy search acquisition function is simply
+
+                                           Z
+                         ESc(si; (s, x)n+1) = H[x∗si] −  yn+1 H[x∗si|yn+1]P[yn+1]dyn+1.                     (52)
+
+F.2  Predictive Entropy Search
+We again drop the dependence on xn+1 in P[yn+1|xn+1]. The Predictive Entropy search algorithm uses an
+alternative decomposition of the Mutual Information using P[yn+1, x∗] = P[yn+1|x∗]P[x∗] resulting in the following
+
+=== PAGE 21 ===
+                          Michael Pearce, Janis Klaise, Matthew Groves
+
+
+
+
+
+                                         25                                TS                          TS                      TS            25               TS              25                                 KG-d 3                       KG-d 5    20            KG-d 9                           KG-d 15
+                                 KG-h 3    20                 KG-h 5                   KG-h 9         20                KG-h 15              20                              KG-MC 3                    KG-MC 5               KG-MC 9                       KG-MC 15                                                                     15                                         15              15                                                                                15                                     BraninHoo                                                       10              10                         10                                                     10
+               5                          5                          5                          5
+
+                     20      40      60         20      40      60         20      40      60         20      40      60
+
+             250                TS                          TS       300                TS       200               TS                                        150                                 KG-d 3                       KG-d 5                       KG-d 9                      KG-d 15
+             200                 KG-h 3   125                 KG-h 5   250                 KG-h 9   150                KG-h 15
+                              KG-MC 3                    KG-MC 5  200               KG-MC 9                   KG-MC 15
+             150                        100
+                                                                    150                        100                                         75                                     Rosenbrock 100
+                                                                    100                                         50                                                                                                50
+              50                                                     50                                         25
+                                                                      0
+                     20      40      60         20      40      60         20      40      60         20      40      60
+                                                                             1.50                           1.50
+              1.75                           1.75                           1.75                           1.75
+              2.00                           2.00                           2.00                           2.00
+              2.25                           2.25                           2.25                           2.25
+                                              2.50              2.50                                                                                                            2.50                                                                             2.50                            Hartmann6                       TS                                                   TS                                                                               TS                                                                                                           TS
+              2.75       KG-d 3             2.75       KG-d 5             2.75       KG-d 9             2.75       KG-d 15
+                        KG-h 3                       KG-h 5                       KG-h 9                       KG-h 15
+              3.00       KG-MC 3            3.00       KG-MC 5            3.00       KG-MC 9            3.00       KG-MC 15
+
+                     60      80      100        60      80      100        60      80      100        60      80      100
+
+
+
+
+
+Figure 9: The KG by discretization, KGd, uses nz random points in the search space X and performs worst by far.
+KGMC uses nz samples of the future posterior mean function and performs well on small problems but suﬀers
+from unreliable noisy convergence. KGh consistently outperforms other KG methods and is the most reliable
+on all problems matching Thompson sampling but still performing worse on the Hartmann6 function. This is
+in contrast to the conditional setting with multiple states wheer integrated KG methods outperform Thomson
+sampling methods.
+
+=== PAGE 22 ===
+               Practical Bayesian Optimization of Objectives with Conditioning Variables
+
+
+acquisition function
+
+                                            Z
+                         PES(x) =  H[yn+1] −  x∗H[yn+1|x∗]P[x∗]dx∗.                           (53)
+For the conditional case, the outcome P[yn+1|(s, x)n+1] is still a Gaussian random variable, and we mea-sure the mutual information with the peak x∗constrained to a given state  si that is as above P[x∗si] =
+argmaxxGP(µn(si, x), kn(si, x, si, x′)). And the conditional predictive entropy search acquisition function is
+simply
+                                               Z
+                         PESc(si; (s, x)n+1) = H[yn+1] −    H[yn+1|x∗si]P[x∗si]dx∗                      (54)                                                                                                     x∗si
+where the expression H[yn+1|x∗si] is the (non Gaussian) distribution of yn+1 at (s, x)n+1 given that the peak of
+state si is at x∗si.
+
+F.3  Max-value Entropy Search
+Max-value entropy search instead measures the mutual information between the new outcome P[yn+1|xn+1]and the largest possible outcome (again abusing notation) P[y∗] = maxx GP(µn(x), kn(x, x′)), the peak value of
+posterior sample functions. The acquisition function decomposes the mutual information into
+
+                                             Z
+                           MES(x) = H[yn+1] −  y∗H[yn+1|y∗]dy∗                               (55)
+The conditional version measures the mutual information between P[yn+1|(s, x)n+1] and the largest y valueamongst all outcomes with the same state P[y∗si] = maxx GP(µn(si, x), kn(si, x, si, x′))
+
+                                               Z
+                                                                                                                 si                       (56)                       MES(si, (s, x)n+1) = H[yn+1] −    H[yn+1|y∗si]P[y∗si]dy∗                                                                                                         y∗si

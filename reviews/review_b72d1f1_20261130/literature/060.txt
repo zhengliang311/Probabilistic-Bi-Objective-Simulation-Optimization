@@ -1,0 +1,1894 @@
+
+=== PAGE 1 ===
+Journal of the Operations Research Society of China
+https://doi.org/10.1007/s40305-025-00599-8
+
+
+
+Review of Large-Scale Simulation Optimization
+
+Wei-Wei Fan1 · L. JeﬀHong2 · Guang-Xin Jiang3 · Jun Luo4
+
+
+
+Received: 24 March 2024 / Revised: 8 March 2025 / Accepted: 12 March 2025
+© The Author(s) 2025
+
+
+Abstract
+Large-scale simulation optimization (SO) problems encompass both large-scale
+ranking-and-selection problems and high-dimensional discrete or continuous SO
+problems, presenting signiﬁcant challenges to existing SO theories and algorithms.
+This paper begins by providing illustrative examples that highlight the differences
+between large-scale SO problems and those of a more moderate scale. Subsequently,
+it reviews several widely employed techniques for addressing large-scale SO problems,
+such as divide-and-conquer, dimension reduction, and gradient-based algorithms.
+Additionally, the paper examines parallelization techniques leveraging widely acces-
+sible parallel computing environments to facilitate the resolution of large-scale SO
+problems.
+
+Keywords Simulation optimization · Large-scale problems · Ranking and selection ·
+Dimension reduction · Gradient-based algorithms · Parallel algorithms
+
+Mathematics Subject Classiﬁcation 90-10 · 90C15 · 90C31
+
+
+
+This work was supported by the National Natural Science Foundation of China (Nos. 72071146,
+72091211, 72293562, and 72031006).
+
+B L. Jeff Hong
+    lhong@umn.edu
+
+    Wei-Wei Fan
+    wfan@tongji.edu.cn
+
+    Guang-Xin Jiang
+    gxjiang@hit.edu.cn
+
+    Jun Luo
+    jluo_ms@sjtu.edu.cn
+
+1   School of Economics and Management, Tongji University, Shanghai 200092, China
+2   College of Science and Engineering, University of Minnesota, MN 55455, Minnesota, USA
+3   School of Management, Harbin Institute of Technology, Harbin 150001, Heilongjiang, China
+4   Antai College of Economics and Management, Shanghai Jiao Tong University, Shanghai 200240,
+    China
+
+                      123
+
+=== PAGE 2 ===
+                                                                                W.-W. Fan et al.
+
+1 Introduction
+
+   Simulation optimization (SO) pertains to a category of optimization problems in
+which the objective and/or constraints lack analytical forms and can only be evaluated
+through running simulation experiments based on a well-speciﬁed simulation model.
+Speciﬁcally, we address SO problems in the form
+
+
+                     max { f (x) := E[F(x)]},                            (1)
+                          x∈X
+
+
+where x represents the vector of decision variables; X denotes the feasible set, often
+deﬁned by deterministic or explicit functions; and F(x) is a real-valued random vari-
+able, reﬂecting the stochastic response of the simulation model evaluated at x. The
+distribution of F(x) is an unknown function of x, but its realizations may be observed
+through running simulation experiments at X. There are numerous instances of SO
+problems. For example, in inventory management, one may determine the base-stock
+levels of the products to minimize the expected total inventory cost, using a simula-
+tion model that captures the dynamics of an inventory system and calculates the total
+(stochastic) inventory cost over a time period (Glasserman and Tayur [40], Wang and
+Hong [138]). In hospital management, one may need to determine the schedule of the
+surgeries to minimize the expected total waiting and overtime cost (Fan et al. [28]).
+  Compared to other formulations of stochastic optimization, such as two-stage
+stochastic linear programming and robust convex optimization, SO presents distinct
+advantages and disadvantages. The primary advantage lies in the generalizability of
+simulation modeling, enabling the modeling of complex process dynamics and the
+incorporation of intricate operational details that are otherwise challenging to rep-
+resent. Consequently, SO can theoretically be applied to any problem for which a
+simulation model can be constructed. Another clear advantage is the segregation of
+modeling and optimization. In most optimization techniques, models are constructed
+based on the techniques used to solve them. For example, linear programming solvers
+necessitate the modeling of objectives and constraints using linear functions. In con-
+trast, simulation models are often constructed for multiple purposes and can be utilized
+across various optimization problems. This segregation allows modelers to create more
+realistic models and utilize them repeatedly. However, these advantages also present
+challenges for SO. The generalizability of simulation modeling often results in mod-
+els with lower levels of abstraction and greater incorporation of dynamics and details.
+Consequently, evaluating simulation models is signiﬁcantly more time-consuming
+compared to models with explicit formulas commonly used in other stochastic opti-
+mization problems. As a result, SO problems typically require considerably more
+computational effort to solve. Additionally, the segregation of modeling and optimiza-
+tion directs the modeling phase primarily toward providing a detailed representation
+of reality, which often leads to a lack of effective structure (such as convexity and
+smoothness) for the optimization phase. Consequently, simulation models are fre-
+quently treated as black boxes, and structural information beyond gradients is seldom
+utilized in SO algorithms.
+
+123
+
+=== PAGE 3 ===
+Review of Large-Scale Simulation Optimization
+
+
+  According to the structure of the feasible set X, SO problems of Eq. (1) may be
+categorized as follows:
+
+ • Ranking and Selection (R&S): In this category, X is a ﬁnite set with a relatively
+   small number of solutions (alternatives), and all the solutions can be simulated to
+    identify the best solution with high conﬁdence.
+ • Continuous SO: In this category, the decision variable x is a continuous vector,
+   and the feasible set X is a subset of Rd.
+ • Discrete SO: In this category, the decision variable x is discrete (often integer-
+    ordered), and the feasible set X is an integer lattice.
+
+Readers may refer to Hong and Nelson [54] for a more detailed description of these
+three categories. It is important to note that these divisions are not exclusive. For exam-
+ple, there are mixed integer SO problems that include both continuous and discrete
+decision variables (Wang [135]). Furthermore, the divisions are sometimes blurred
+depending on the formulation as well as the computational budget/time. For exam-
+ple, for a problem with continuous decision variables, one may discretize the feasible
+region into a set of grid points. Then, the problem may be solved either as an R&S
+problem or a discrete SO problem, often depending on whether there is sufﬁcient
+computational budget/time to simulate all grid points.
+  There are numerous outstanding reviews on the problems of Eq. (1). References [32]
+and [54] are early review articles that provide comprehensive overviews of the devel-
+opment of the entire ﬁeld of SO at their respective times. Reference [34] is a handbook
+containing many articles that review different subareas/methodologies of SO. In recent
+years, there has been a surge in reviews focusing on different subjects of SO due to
+their increasing popularity. For example, Frazier [29, 30] reviewed Bayesian optimiza-
+tion techniques commonly used to solve various SO problems, Hong and Zhang [55]
+reviewed surrogate-based SO methods popular in handling expensive simulations, and
+Hong et al. [58] reviewed the recent development of R&S as it becomes increasingly
+popular. Furthermore, there have been a few excellent reviews on the applications of
+SO in speciﬁc ﬁelds, such as Wang and Demeulemeester [137] reviewing the appli-
+cation of SO methods to healthcare resource planning, Zhou et al. [155] reviewing
+SO in the ﬁeld of maritime logistics, and Jalali and Nieuwenhuyse [62] reviewing SO
+in inventory replenishment. Most recently, with the rise of artiﬁcial intelligence (AI),
+some SO methods have been applied in AI, and Peng et al. [107] reviewed how these
+methods underpin modern AI techniques.
+   In this paper, we focus on large-scale SO problems, also in the form of Eq. (1). There
+are several reasons for this focus. Firstly, due to the rapid development of computa-
+tional technologies, such as the widespread availability of massive parallel computing
+hardware like graphic processing units (GPUs) and the easy accessibility of efﬁcient
+computational software frameworks like TensorFlow (Abadi et al. [1]), we are now
+able to simulate more complex and larger systems, explore larger solution spaces, and
+consider more decision variables. All of these factors contribute to larger-scale SO
+problems, with either a larger number of feasible solutions, higher-dimensional deci-
+sion variables, or both. Secondly, previous research has repeatedly demonstrated that
+large-scale problems are inherently challenging and cannot be simply extrapolated
+
+                      123
+
+=== PAGE 4 ===
+                                                                                W.-W. Fan et al.
+
+
+from moderate-scale problems. Algorithms that are efﬁcient for moderate-scale prob-
+lems may perform poorly for large-scale problems, and vice versa. Often, large-scale
+problems require a completely different mindset or framework for solution and warrant
+careful reconsideration of related theories and algorithms. Thirdly, the use of parallel
+computing is essential for solving large-scale problems. However, efﬁciently leverag-
+ing parallel computing for large-scale SO is a non-trivial task. A thorough review of the
+related literature is itself very valuable. For these reasons, this paper chooses to focus
+on large-scale SO problems and their solution algorithms. In Sect. 2, we discuss the dif-
+ferences between large-scale SO problems and moderate-scale problems. In Sects. 3, 4,
+and5,wereviewthreetypesofframeworks/algorithmsforsolvinglarge-scaleSOprob-
+lems: divide-and-conquer, dimension reduction, and gradient-based algorithms. The
+issue of efﬁcient parallelization in SO is considered in Sect. 6, followed by conclusions
+in Sect. 7.
+   Before proceeding to the next section, it is important to note that some problems
+related to SO do not conform to the framework presented in Eq. (1). For example,
+in a simulation-based decision-making scenario, one might be interested in multiple
+performance measures derived from a simulation model. For instance, in the previ-
+ously mentioned inventory example, one might seek to consider both the inventory
+cost and the ﬁll rate. Such problems can be formulated as either multi-objective SO
+problems (refer to Hunter et al. [61] for a recent review) or constrained SO problems
+with stochastic constraints involving simulation output (see Andradóttir and Kim [3]
+for an article on constrained R&S and Hong et al. [57] for an article on chance-
+constrained programs). Another type of SO problem not covered by the framework of
+Eq. (1) is online SO, also known as contextual SO or SO with covariates. The primary
+distinctions between online SO and conventional problems lie in the ability to observe
+and utilize new information during problem-solving, as well as the real-time or near
+real-time nature of the problems. Analogous to Problem (1), the online SO problem
+may be formulated as:
+                          x∈X(A){max  fA(x) := E[F(x)|A]},
+
+where A represents the newly observed information during problem-solving. The
+information set A can take various forms. A common scenario is when A is in the form
+of {Y = y}, and the objective function is given by E[F(x)|Y = y], where Y represents
+the covariates in the simulation model with observed values y, i.e., the simulation
+model parameters that are only revealed at the moment. For such problems, Hong and
+Jiang [50] proposed the general framework of “ofﬂine learning online optimization”
+to address them. Interested individuals may also refer to Shen et al. [123] and Du et
+al. [25] for algorithms that solve online R&S problems.
+
+
+2 Large Is Diﬀerent
+
+  For SO problems, the term “scale” can have varying interpretations depending
+on the type of problem. In the context of R&S problems where all solutions are
+simulated, the scale parameter pertains to the number of solutions. Classical R&S
+algorithms typically address problems with up to a few hundred solutions, which
+
+123
+
+=== PAGE 5 ===
+Review of Large-Scale Simulation Optimization
+
+
+are referred to as moderate-scale problems in this paper. In recent R&S literature,
+large-scale problems are characterized by thousands to even millions of solutions.
+However, it is important to note that the classiﬁcation of large scale is inﬂuenced by
+available computing power. For example, Nelson et al. [90] considered R&S problems
+with 500 solutions as large-scale, but with advancements in computing technology,
+such problems are now classiﬁed as moderate-scale. In the context of continuous and
+discrete SO problems, the scale parameter often denotes the dimension of the decision
+vector, i.e., the number of decision variables. Problems considered moderate-scale in
+the literature typically involve up to ten dimensions, while large-scale problems may
+encompass tens to even hundreds or thousands of dimensions. For example, Wang and
+Hong [138] considered an extremely large-scale continuous SO problem that has 500
+000 decision variables. It is important to observe that the size of the feasible region
+typically grows exponentially with the dimension. Consequently, SO problems with
+high dimensions are generally more challenging than those with large feasible regions.
+  For moderate-scale SO problems, the scale parameter is often not explicitly taken
+into account when designing algorithms, or at least is not considered as crucial as some
+other parameters. However, it is frequently observed that overlooking this factor may
+lead to unexpected consequences when applying these algorithms to solve large-scale
+problems. In other words, algorithms that are effective and efﬁcient for moderate-
+scale problems may perform poorly for large-scale problems. Conversely, algorithms
+that perform poorly for moderate-scale problems may surprisingly perform well for
+large-scale problems. These observations convince us that large-scale SO problems
+are fundamentally different. They cannot be simply extrapolated or straightforwardly
+extended from moderate-scale problems. They require different theories, different
+algorithms, and most importantly, different mindsets.
+   In the remainder of this section, we present four examples from our research experi-
+ence to illustrate the distinctions between large-scale and moderate-scale SO problems,
+and to emphasize the need for different mindsets to tackle these challenges.
+
+
+2.1 Sample Optimality for Fixed-Budget R&S
+
+   Consider a R&S problem  in which  the  feasible  set  is denoted  as X =
+{x1, x2, · · · , xk}. Without loss of generality, let xk represent the optimal solution of
+Problem (1), and the objective is to correctly select xk from X. Suppose that we have
+a total budget of N simulation observations, and our goal is to allocate them to the
+k feasible solutions to maximize the probability of correct selection. This problem,
+known as a ﬁxed-budget R&S problem, has been extensively studied in the literature
+(Hong et al. [58]).
+  Tosimplifynotation,weuse ¯Fi(ni)torepresentthesamplemeanof F(xi)calculated
+with ni independent simulation observations at xi for all i = 1, 2, · · · , k. Many R&S
+algorithms aim to approximate the optimal solution to the following problem:
+
+            max  P  ¯Fk(nk) ⩾¯Fi(ni), ∀i = 1, · · · , k −1
+                        s.t.          n1 + n2 + · · · + nk = N
+                                   ni ⩾1,  ∀i = 1, · · · , k.                        (2)
+
+                      123
+
+=== PAGE 6 ===
+                                                                                W.-W. Fan et al.
+
+
+Here, the objective is the probability of correct selection (PCS), as the solution with
+the largest sample mean is typically selected as the best. It is important to note that
+even when F(xi) follows a normal distribution with known mean and variance for
+all i = 1, · · · , k, Problem (2) still has no closed-form solution. Many ﬁxed-budget
+R&S algorithms ﬁrst ﬁnd an approximate solution to the problem and then sequen-
+tially approximate the approximate solution by learning the unknown distributional
+parameters (e.g., the means and variances under the normal assumption). These algo-
+rithms include the optimal computing budget allocation (OCBA) algorithms (Chen et
+al. [12]), the large-deviation algorithms (Glynn and Juneja [41]), and many variants
+of these two inﬂuential algorithms.
+  While algorithms that approximate the optimal solution of Problem (2) are highly
+efﬁcient for moderate-scale ﬁxed-budget R&S problems, Hong et al. [59] have demon-
+strated that even the allocation based on the true optimal solution of Problem (2)
+performs poorly for large-scale problems. They have shown that if the total budget N
+grows at a rate slower than k log k, the optimal PCS achieved by Problem (2) tends
+to zero. For example, if the total budget grows linearly in k (e.g., the per solution
+budget is ﬁxed), the PCS of large-scale problems (i.e., when k is large) approaches
+zero. Numerical evidence supports these ﬁndings and indicates that algorithms based
+on Problem (2), such as the OCBA algorithm, may perform poorly when k reaches
+105 or more (Hong et al. [59], Li et al. [79]).
+  Hong et al. [59] demonstrated that in order to ensure that the PCS remains bounded
+away from zero, the total budget must increase at least in the order of k. They refer
+to algorithms that achieve this order as “sample optimal” for large-scale ﬁxed-budget
+R&S problems. They have developed an algorithm based on the knockout tournament
+concept proposed by Zhong and Hong [153] to attain this “sample optimality”. Accord-
+ing to this deﬁnition of sample optimality, it is evident that the OCBA algorithms
+and the large-deviation algorithms do not meet the sample optimality criteria. The
+numerical ﬁndings of Hong et al. [59] indicate that the new algorithm indeed exhibits
+signiﬁcantly better performance for large-scale problems, even though its performance
+for moderate-scale problems is not as competitive as the OCBA algorithm.
+   Recently, Li et al. [79] discovered and proved that the greedy algorithm, which
+always allocates the next simulation observation to the current sample best, is sample
+optimal for large-scale ﬁxed-budget R&S problems. This is a truly surprising ﬁnding
+because the greedy algorithm is generally perceived as a naïve and inefﬁcient algorithm
+for R&S problems. However, the ﬁnding is supported by numerical evidence. Such a
+simple and naïve algorithm typically has very poor performance for moderate-scale
+problems, yet it may perform signiﬁcantly better than the OCBA algorithm when k is
+large.
+
+
+2.2 Uniform Sampling of COMPASS
+
+  The COMPASS algorithm, as presented by Hong and Nelson [53], is one of the
+most popular and efﬁcient random search algorithms for discrete SO problems (Li et
+al. [76]). At each iteration, the algorithm establishes a most promising area (MPA)
+
+
+123
+
+=== PAGE 7 ===
+Review of Large-Scale Simulation Optimization
+
+
+surrounding the current best sample solution. This MPA is a closed and bounded poly-
+hedron, deﬁned by linear constraints, encompassing all feasible solutions closer to the
+current best sample solution than any other previously visited solutions. The algorithm
+then proceeds to randomly sample (and simulate) a handful of feasible solutions from
+the MPA using a uniform sampling distribution over the feasible solutions within the
+MPA (Hong and Nelson [53]).
+  The rationale for employing a uniform sampling distribution lies in the fact that the
+MPA, as deﬁned, encompasses all solutions that appear more promising than others. It
+seems natural, therefore, to uniformly sample from these promising solutions in order
+to discover better solutions. COMPASS works well in solving discrete SO problems
+of up to ten dimensions. However, Hong et al. [56] noted that the algorithm’s perfor-
+mance deteriorates rapidly as dimensionality increases, with the algorithm typically
+exhibiting poor performance for problems featuring more than 15 dimensions.
+  The study by Hong et al. [56] reveals an intriguing ﬁnding: the decline in perfor-
+mance of COMPASS for high-dimensional problems is attributed to uniform sampling,
+which appears innocuous at ﬁrst. The MPA operates on the basic premise that better
+solutions are more likely to be found among those that are close to the current best
+sample. However, as the dimensionality increases, the proportion of solutions within
+the MPA that are close to the sample best diminishes rapidly, rendering it highly
+improbable for the uniform sampling to identify these solutions. This discovery can
+be illustrated by considering a d-dimensional sphere inscribed in a d-dimensional
+cube. The cube represents the MPA, while the sphere denotes the desirable solutions.
+It becomes evident that the proportion of the sphere to the cube (i.e., the ratio of the
+sphere’s volume to the cube’s volume) decreases swiftly as d increases. For instance,
+the ratio is 0.785 when d = 2, 0.081 when d = 6, 0.002 5 when d = 10, 2.46 × 10−8
+when d = 20, and 1.54 × 10−28 when d = 50. This simple model elucidates why
+uniform sampling is ineffective in identifying better solutions for high-dimensional
+problems. It is worth noting that Hong et al. [56] utilized a slightly more complex
+model to represent the MPA, but the fundamental concept remains unchanged. To
+address this issue, Hong et al. [56] proposed replacing uniform sampling with coor-
+dinate sampling, which uniformly samples a coordinate direction and then uniformly
+samples from the feasible solutions within the MPA along the coordinate direction
+from the current best sample solution. They demonstrated that this simple modiﬁca-
+tion signiﬁcantly enhances the performance of the resulting COMPASS algorithm for
+high-dimensional discrete SO problems, enabling it to handle problems with up to 50
+dimensions.
+
+
+2.3 Higher-Order Smoothness Matters
+
+  For continuous SO problems, the smoothness of the objective function with respect
+to the decision variables has always played a crucial role in algorithm design. However,
+most algorithms only require up to the second-order smoothness (e.g., second-order
+continuous differentiability). For example, convex SO algorithms or local SO algo-
+rithms may require the gradient or sometimes the Hessian, to guide the search process
+(Robbins and Monro [113], Kiefer and Wolfowitz [69], Spall [127], Zhang et al. [149])
+
+                      123
+
+=== PAGE 8 ===
+                                                                                W.-W. Fan et al.
+
+
+or to construct local quadratic approximations (Chang et al. [11]), while global SO
+algorithms may need continuity or differentiability to achieve certain levels of rates
+of convergence (Wang et al. [139], Zhang and Hu [151], Zhou and Bhatnagar [156]).
+  For high-dimensional continuous SO problems, global SO algorithms often
+encounter the curse of dimensionality. For example, Wang et al. [139] demonstrated
+that the Gaussian process-based search algorithms have a worst-case rate of conver-
+gence of approximately N −1/(2+d) in terms of the L∞norm, where N is the total
+number of simulation observations and d is the dimension of the decision vector. Con-
+sequently, as the dimension d increases, the rate of convergence deteriorates rapidly.
+This is not unexpected, as global SO algorithms typically utilize a surrogate model to
+guide the random search and classical nonparametric surrogate models that approxi-
+mate the objective function often have an optimal worst-case rate of convergence of
+N −c1/(c2+d), where c1 and c2 are small positive constants (Stone [129], Döring et al.
+[24], Gao and Zhou [37]). These classical nonparametric surrogate models usually
+require up to second-order smoothness and encounter signiﬁcant challenges when
+ﬁtting high-dimensional surfaces.
+  The recent research on high-dimensional surface ﬁtting, such as reproducing kernel
+Hilbert space (RKHS), has reshaped our understanding of the curse of dimensionality.
+It is now evident that the dimension itself is not necessarily the primary challenge
+in high-dimensional surface ﬁtting. Instead, the difﬁculty may be inﬂuenced by a
+combination of dimension and smoothness. If the smoothness parameter ν of the
+surface is known, numerous studies have demonstrated that certain surface ﬁtting
+algorithms can achieve a rate of convergence of approximately n−ν/(2ν+d) in terms of
+theL2 norm.Forexample,seeRaskuttietal.[112],YangandDunson[147],Hammand
+Steinwart [45], and Ding et al. [23]. This ﬁnding indicates that when the smoothness
+of the target surface is comparable to the dimension d, the curse of dimensionality
+does not apply. In the extreme scenario where the target surface is inﬁnitely smooth
+(i.e., ν = ∞), it can be observed that n−ν/(2ν+d) simpliﬁes to approximately n−1/2.
+This indicates that these nonparametric surface ﬁtting algorithms can achieve a rate
+of convergence of approximately n−1/2, which aligns with the performance of many
+parametric surface ﬁtting algorithms such as linear regression.
+  When employing these surface ﬁtting algorithms in surrogate-based SO algorithms,
+a higher rate of convergence may also be achieved. However, the challenge often lies
+in integrating these surface ﬁtting algorithms with the optimization algorithms. A
+recent study by Ding et al. [22] demonstrated that by combining a sparse grid and
+kernel ridge regression with a Brownian ﬁeld kernel, their SO algorithm may achieve
+an approximate rate of convergence of N −1/6 or N −3/10 in terms of the L∞norm,
+under respective smoothness assumptions, which does not depend on the dimension
+of the decision vector. Their numerical results indicate that the algorithm performs
+effectively for test problems of up to 100 dimensions.
+
+
+2.4 Cost of IPA
+
+  The abbreviation “IPA” in this context does not stand for India pale ale, but rather
+refers to “inﬁnitesimal perturbation analysis”, a popular approach for computing the
+
+123
+
+=== PAGE 9 ===
+Review of Large-Scale Simulation Optimization
+
+
+sample-path gradient of a stochastic simulation model (Ho et al. [48], Fu [33]). Sup-
+pose that we want to estimate the gradient of  f (x) = E[F(x)]. The IPA approach
+uses the sample-path gradient ∇xF(x) as the estimator for ∇x f (x). Under some mild
+conditions, we have ∇x f (x) = ∇xE[F(x)] = E[∇xF(x)], so the sample-path gra-
+dient ∇xF(x) is an unbiased estimator of ∇x f (x). By leveraging the sample-path
+gradient, one can apply popular stochastic gradient descent (SGD) algorithms to solve
+continuous SO problems, including those with high-dimensional decision spaces. For
+example, in their work, Wang and Hong [138] utilized SGD algorithms to solve a
+simulation-based inventory optimization problem featuring up to 500 000 decision
+variables.
+  The IPA method computes a gradient estimator, i.e., a sample-path gradient, con-
+currently with the simulation process. In the classical literature of simulation gradient
+estimation, IPA is recognized as an efﬁcient algorithm, providing an unbiased gradient
+estimator with minimal computational overhead when applicable and usually having a
+smaller variance than other stochastic gradient estimation methods like the likelihood
+ratio/score function [33, 35]. However, in situations where the dimension of the deci-
+sion vector is high, the resulting high-dimensional gradient may lead to a signiﬁcant
+computational overhead, diminishing the efﬁciency and desirability of IPA.
+  To illustrate the concept, let us consider a straightforward dynamic simulation that
+computes the stochastic function F(x), which can be represented as follows:
+
+
+         F(x) = HT (HT −1 (· · · (H1(x)))) = HT ◦HT −1 ◦· · · ◦H1(x),        (3)
+
+where H1 : ℜd →ℜd1, Ht : ℜdt−1 →ℜdt fort = 2, · · · , T −1,and HT  : ℜdT −1 →ℜ
+are all stochastic functions, and ◦denotes function composition. For simplicity, we
+can set d0 = d and dT = 1. Then, Ht : ℜdt−1 →ℜdt for all t = 1, · · · , T .
+  Given the input decision variables x, a simulation algorithm takes T steps. It ﬁrst
+calculates H1 := H1(x), then H2 := H2(H1), and so on, ﬁnally outputting F(x) =
+HT := HT (HT −1). For a function g : ℜu →ℜv, it is often reasonable to assume that
+its computational complexity is in the order of u · v. Consequently, the computational
+complexity of the simulation algorithm can be expressed as
+
+
+                                                       T
+          Complexity of Simulation = O      dt−1dt    .            (4)
+                                                      t=1
+
+
+  Now consider the IPA algorithm that produces a gradient estimation alongside
+the simulation process. Let H0(x) = x and D0 be the Jacobian matrix of H0 with
+respect to x. Notice that D0 is a d × d identity matrix. Let Jt denote the Jacobian
+matrix of Ht(Ht−1) with respect to Ht−1 and let Dt denote the Jacobian matrix of
+Ht ◦Ht−1 ◦· · · ◦H1(x) with respect to x. It is observed that Jt is a dt × dt−1 matrix
+and Dt is a dt × d matrix. For each step t = 1, · · · , T , once the simulation algorithm
+computes Ht, the IPA algorithm computes Jt and sets Dt = Jt · Dt−1. Thus, the IPA
+gradient estimator is ∇xF(x) = D′T . Assuming that the effort required to compute an
+element of any Jacobian matrix, i.e., ∂Ht,i/∂Ht−1, j, is constant, it becomes evident
+
+                      123
+
+=== PAGE 10 ===
+                                                                                W.-W. Fan et al.
+
+
+that the computational complexity of the IPA algorithm is given by
+
+
+                                       T                     T
+      Complexity of IPA = O     dt−1dtd = O  d    dt−1dt    .      (5)
+                                      t=1                   t=1
+
+Therefore, the computational complexity of the IPA algorithm is an order of d higher
+than that of the simulation algorithm. In high-dimensional SO, when d is large, the
+cost of computing IPA estimators may be signiﬁcantly higher than that of simulation,
+and this cannot be overlooked.
+  Another method for computing the sample-path gradient is the back-propagation
+(BP) algorithm, which is widely used in training neural networks (Rumelhart et al.
+[117]). Instead of computing the gradient alongside the simulation process, the BP
+algorithm calculates the gradient after the entire simulation process is completed. Let
+∇HT F = 1 because F = HT . Then, the BP algorithm takes a backward approach,
+starting from the last step T . For each step t = T −1, T −2, · · · , 0, the BP algorithm
+computes ∇Ht F = Jt+1′    · ∇Ht+1 F. It is important to note that H0(x) = x. Therefore,
+the BP gradient estimator is ∇xF(x) = ∇H0 F. Assuming that the effort of computing
+an element of any Jacobian matrix, i.e., ∂Ht,i/∂Ht−1, j, is constant, the computational
+complexity of the BP algorithm can be expressed as
+
+
+                                                T
+                 Complexity of B P = O      dt−1dt    .                   (6)
+                                                t=1
+
+Hence, based on (4), (5), and (6), it can be concluded that the BP algorithm and
+the simulation algorithm have the same order of computational complexities, while
+both are an order d faster than the IPA algorithm. Therefore, for high-dimensional
+problems, the BP algorithm is clearly more advantageous than the IPA algorithm
+when calculating sample-path gradients.
+  Wang and Hong [138] considered the more speciﬁc example of simulation-based
+inventory optimization. They demonstrate that the orders of computational complexity
+for their simulation, IPA, and BP algorithms are T d2, T d3, and T d2, respectively.
+These correspond to our situation with dt = d for all t = 1, · · · , T −1. In their
+problems, d may be as high as 500 000. It is not surprising that they observe, compared
+to the IPA algorithm, the BP algorithm which achieves speedups of more than tens of
+thousands of times when d is large.
+
+
+3 Divide-and-Conquer
+
+  The concept of divide-and-conquer has been effectively employed to tackle large-
+scale SO problems. Due to the high computational complexity of such problems,
+divide-and-conquer strategies aim to break down the original problem into smaller sub-
+problems and address each of these individually. The solutions to these sub-problems
+are then combined to yield the ﬁnal solution to the original problem. There are various
+algorithms that utilize such strategies, differing primarily in terms of the division rules
+
+123
+
+=== PAGE 11 ===
+Review of Large-Scale Simulation Optimization
+
+
+based on problem structures or optimization methods. For instance, in R&S problems,
+solutions (or alternatives) may be divided into different groups, while in discrete and
+continuous SO problems, feasible regions may be partitioned into disjoint sets.
+  We begin by discussing divide-and-conquer strategies in R&S procedures in
+Sect.3.1. This approach involves dividing the solutions into different groups and esti-
+mating them in parallel to achieve sample size efﬁciency. Additionally, we explore
+the use of divide-and-conquer strategies in random search and Bayesian optimiza-
+tion algorithms for solving discrete and continuous SO problems. Speciﬁcally, we
+examine the construction of the most promising area for random search algorithms in
+Sect.3.2, and introduce the multiresolution framework for partitioning the entire fea-
+sible region into disjoint sub-regions to identify a promising sub-region for Bayesian
+optimization in Sect.3.3. Note that the divide-and-conquer scheme is naturally suit-
+able for parallel computing, but some of works reviewed in this section may be not
+discussed/implemented in parallel computing environments.
+
+
+3.1 Divide-and-Conquer in R&S Algorithms
+
+   In moderate-scale R&S problems, the computational cost of comparison and elim-
+ination is assumed to be negligible compared to the simulation cost. This is because
+the number of solutions, denoted as k, is usually small, and each simulation replica-
+tion may take orders of magnitude longer than the O(k2) all-pairwise comparisons.
+However, as k becomes large as in large-scale R&S problems, the comparison time
+may become the bottleneck of the R&S procedures. To address this issue, Ni et al.
+[93] proposed the good selection procedure (GSP), which utilizes the idea of divide-
+and-conquer. The procedure divides the k solutions into m groups, thereby reducing
+the computational complexity of comparisons from O(k2) to O(k2/m2). Speciﬁcally,
+after dividing into m groups, the intra-group comparison is performed ﬁrst, and then
+the local optimal solutions from each group are compared to obtain the global optimal
+solution. To further improve the elimination efﬁciency, under the master–worker par-
+allel computing framework, the master retrieves the m local bests from the m groups
+at the beginning of each local comparison round to ﬁnd the global best, and then sends
+the global best to the m groups for additional comparisons.
+   In addition to improving comparison efﬁciency, the use of divide-and-conquer in
+R&S can also help achieve a lower growth rate in the expected total sample size.
+Zhong and Hong [153] established a lower bound of O(k) for the growth rate of the
+expected sample size for ﬁxed-precision R&S procedures, which is known as “sample
+optimality” and is particularly meaningful for large-scale problems. However, tradi-
+tional R&S procedures face challenges in achieving this sample optimality due to their
+decomposition of the optimization into all-pairwise comparisons, where the solutions
+compete with each other to eliminate others. To address this sample inefﬁciency, Zhong
+and Hong [153] introduced the knockout tournament (KT) procedure, which adopts
+a divide-and-conquer strategy, and proved that the KT procedure achieves the sample
+optimality. The procedure proceeds in a round-wise manner as depicted in Fig.1. In
+each round, the procedure ﬁrst pairs the solutions that are still in contention, and then
+constructs a match between every pair of solutions using an existing R&S procedure.
+
+                      123
+
+=== PAGE 12 ===
+                                                                                W.-W. Fan et al.
+
+
+
+
+
+Fig. 1 An illustration of the KT procedure in Zhong and Hong [153] where k = 8 and m = 2
+
+
+
+
+
+The winner of each match can advance to the next round of the selection, and the
+other one is eliminated. Since the procedure follows a decentralized structure, it can
+be easily implemented in a parallel computing environment. In particular, in a parallel
+computing environment with m processors (m = 2 in Fig.1), the set of solutions can
+be equally divided, and the KT procedure can be applied to each subset on a separate
+processor. After each subset determines a local best solution, a stage-wise procedure
+is employed to select the global best among them.
+   In the realm of ﬁxed-budget R&S procedures, Hong et al. [59] introduced the con-
+cept of the rate for maintaining correct selection (RMCS), which signiﬁes the minimal
+growth rate of the total sampling budget required to prevent the probability of cor-
+rect selection (PCS) from dropping to zero. A lower-order RMCS ensures a relatively
+high PCS within a limited budget. Thus, RMCS offers a theoretical framework for
+comparing different ﬁxed-budget procedures in the context of large-scale R&S. The
+lower the order of RMCS, the more efﬁcient the procedure. Traditional ﬁxed-budget
+R&S procedures, such as the OCBA and its variants, have an RMCS lower bounded
+by O(k log k). In pursuit of better RMCS, Hong et al. [59] proposed the ﬁxed-budget
+KT (FBKT) procedure, inspired by the KT procedure, which achieves an improved
+RMCS to the order of O(k), known as the optimal rate (see Sect.2.1). To implement
+the procedure in parallel computing environments with multiple processors, the solu-
+tions are equally divided among groups, and each processor is assigned to one group.
+Similar to the KT procedure, the FBKT procedure conducts a two-phase selection. In
+the ﬁrst phase, each processor identiﬁes the local best solution, while in the second
+phase, processors use the remaining budget to generate additional observations for the
+local best solutions, selecting the solution with the largest sample mean as the global
+best one.
+
+123
+
+=== PAGE 13 ===
+Review of Large-Scale Simulation Optimization
+
+
+3.2 Divide-and-Conquer in Random Search Algorithms
+
+  Random search algorithms are widely used for solving discrete SO problems. In
+each iteration, these algorithms typically sample a number of candidate solutions
+from the neighborhood of the current sample best solution, evaluate them (possibly
+with some other previously sampled solutions), and select the best solution of this
+iteration as the current sample best solution. In practice, when dealing with large-
+scale problems, the focus of algorithm design often lies in exploring promising areas,
+which are typically constructed based on divide-and-conquer strategies. Many of these
+algorithms can be proven to have either global convergence or local convergence.
+  For globally convergent random search algorithms, the nested partitions (NP)
+framework proposed by Shi and Olafsson [124] is well-known. At each iteration,
+the algorithm divides the feasible region and identiﬁes the most promising area. If a
+better solution is found in the current most promising area, the area is further explored
+through partitioning. Otherwise, NP backtracks to its parent region or to the whole fea-
+sibleregion.Asimilariterativeapproachofconstructingandpartitioningthepromising
+area is employed in the stochastic branch-and-bound algorithm (SB&B) by Norkin et
+al. [94, 95]. SB&B is an extension of the branch-and-bound algorithms used in solving
+deterministic integer optimization problems. The SB&B algorithm iteratively divides
+the feasible region into smaller subregions, estimates the boundary of the objective
+function for these subregions by solving bounding problems, and selects the subregion
+with the maximum or minimum bound as the promising area. However, ﬁnding the
+estimator of the boundary is challenging, and the partition structure becomes larger,
+hindering the application of the SB&B algorithm. To address these issues, Xu and
+Nelson [145] proposed the empirical SB&B algorithm, which addresses the ﬁrst prob-
+lem by estimating the boundary based on the performance of the sampled solutions in
+the subregion. Meanwhile, they adopt the idea of the NP to integrate the regions that
+are not the most promising area as a region to reduce the large partition structure.
+   Global convergence in random search algorithms requires the evaluation of all
+feasible solutions with an inﬁnite number of observations, which is computationally
+expensive and impractical. In contrast, locally convergent random search algorithms
+with an implementable stopping rule may be more useful. Unlike globally convergent
+algorithms, locally convergent algorithms only need to consider the solutions in their
+local neighborhood to check the local optimality of a solution. An ideal approach is
+to divide the original feasible region and assign positive probability to a promising
+subset. For example, the COMPASS algorithm by Hong and Nelson [53] adopts a
+unique structure for the most promising area, which includes all solutions closer to x∗n
+than any other simulated solution, where x∗n represents the solution with the optimal
+cumulative sample average at the end of iteration n (i.e., the current sample best
+solution). COMPASS focuses the search effort in the most promising area, which
+adapts at each iteration based on the information collected on all simulated solutions.
+As COMPASS iterates, the most promising area eventually will only contain x∗n. When
+this occurs, a statistical local optimality test is performed on x∗n and its neighbors to
+determine whether it is a local optimal solution.
+
+
+                      123
+
+=== PAGE 14 ===
+                                                                                W.-W. Fan et al.
+
+
+  The COMPASS algorithm experiences a signiﬁcant slowdown as the problem’s
+dimension increases, as discussed in Sect.2.2. To address this challenge, Hong et al.
+[56] proposed replacing uniform sampling of the most promising area with coordinate
+sampling. This adjustment increases the likelihood of sampling solutions that are
+close to the current sample best solution. Xu et al. [144] took a different approach
+by suggesting the construction of the most promising area using a hyperbox and
+still uniformly sampling from it. Their algorithm, the adaptive hyperbox algorithm
+(AHA), deﬁnes the most promising area as the largest hyperbox enclosing the current
+sample best solution and having all other simulated solutions either on the boundary
+or outside. This construction results in a much smaller hyperbox compared to the
+most promising area in the COMPASS algorithm, encompassing mostly solutions
+close to the current sample best. This design enables AHA to scale effectively in high-
+dimensional problems. Recently, Zhou et al. [157] applied the AHA algorithm to solve
+large-scale SO problems in car-sharing service design, demonstrating its effectiveness.
+  To further enhance the ﬁnite-time performance of the COMPASS algorithm and
+adapt it for commercial solvers, Xu et al. [143] developed an industrial strength COM-
+PASS (ISC) algorithm. The ISC algorithm retains the core of the COMPASS algorithm
+while incorporating additional steps to enhance its efﬁciency in solving practical large-
+scale problems. The optimization process in ISC is divided into three stages: a global
+search stage, a local search stage, and a ﬁnal clean-up stage. Speciﬁcally, the ISC
+algorithm utilizes a niching genetic algorithm in the global stage to explore the entire
+feasible set and identify several promising regions with potentially competitive locally
+optimal solutions. In the local stage, the COMPASS algorithm is employed to exploit
+local information and ﬁnd a locally optimal solution for each of the identiﬁed regions
+from the global stage. Lastly, a R&S procedure is used in the clean-up stage to select
+the best solution from all the locally optimal solutions identiﬁed. It is noteworthy that
+within the ISC framework, AHA can also be utilized as the local search algorithm
+instead of COMPASS.
+    It is worthwhile pointing out that functional properties could also be leveraged
+to screen the suboptimal solutions for large-scale SO problems. For instance, Eck-
+man et al. [27] utilized the Lipschitz continuity and convexity to select a feasible
+region that contains the optimal given existing simulation samples at different points.
+More speciﬁcally, they screened solutions by measuring the discrepancy between the
+observed data and the space of performance functions with known properties, where a
+solution is deemed implausible and eliminated if its discrepancy exceeds a predeﬁned
+cutoff. Similarly, Zhang et al. [150] developed a sequential SO framework for large-
+scale multi-dimensional discrete SO problems with a discrete convexity structure, by
+localizing potentially near-optimal solutions in a subregion and adaptively shrinking
+the subregion at each step. To construct such subregions, they designed stochastic
+cutting-plane methods, based on the properties of discrete convex functions and the
+Lovász extension [83], resulting in a low dependence of the expected total sample size
+on the problem scale and dimension.
+
+
+
+
+123
+
+=== PAGE 15 ===
+Review of Large-Scale Simulation Optimization
+
+
+3.3 Divide-and-Conquer in Gaussian Process-Related Surrogate-Based
+    Optimization
+
+  Gaussian process-related surrogate-based optimization (including many Bayesian
+optimization algorithms)1 is a well-established method for addressing discrete and
+continuous SO problems (Sun et al. [130], Xie et al. [142], Pearce et al. [101]).
+Despite its success in various ﬁelds such as material engineering (Chen et al. [14]),
+hyperparameter tuning (Snoek et al. [126]), and drug design (Negoescu et al. [89]),
+the application of surrogate-based optimization is limited to problems of moderate
+scale. One of the primary challenges lies in the computational burden associated with
+estimating the surrogate model [55], often a Gaussian process. As the surrogate model
+involves numerically inverting a large matrix to process the simulation data, it becomes
+increasingly demanding in computation when the number of design points is large and
+may eventually become more expensive than the simulation model. To address this
+challenge, an intriguing idea is to employ a multiresolution framework that adopts a
+divide-and-conquer strategy. Speciﬁcally, the multiresolution framework aims to par-
+tition the entire feasible set into disjoint local regions. Subsequently, a promising local
+region can be identiﬁed using a region-level model, and a solution-level model within
+the selected region is ﬁtted to guide detailed search within this region.
+  For large-scale discrete SO problems, Salemi et al. [118] proposed the Gaus-
+sian Markov improvement algorithm (GMIA) to identify the global optimal solution.
+Speciﬁcally, GMIA models the objective function at different points as a realization of
+a discrete Gaussian Markov random ﬁeld (GMRF) in order to understand the spatial
+relationships, and then generates a suitable acquisition function known as complete
+expected improvement (CEI) to balance exploration and exploitation. The GMIA can
+be applied in a multiresolution framework to enhance the efﬁciency of the algorithm
+for problems with large solution spaces. The multiresolution framework operates as
+follows: It initially divides the solution space into distinct regions and utilizes a region-
+level GMRF to understand the quality (i.e., response) of these regions. Within each
+region, it then constructs a solution-level GMRF to learn the quality of all feasible solu-
+tions in that region. On the one hand, for the region-level GMRF, regions are modeled
+as nodes in a connected graph, with edges connecting adjacent regions. The response
+associated with a region (i.e., node) is the average of the objective function values
+of all solutions in that region, upon which a GMRF can be ﬁtted on these nodes to
+provide global guidance in ﬁnding promising nodes by comparing the corresponding
+CEIs among all nodes. On the other hand, the quality of individual solutions within a
+region is represented as a solution-level GMRF, which can help target the most promis-
+ing solution in this region. This approach signiﬁcantly reduces the number of points
+used to calculate the inversion of the covariance matrix for each GMRF, thus saving
+the computation time. However, such a multiresolution approach may ultimately be
+
+1 Bayesian optimization is a model-based sequential approach to solving SO problems, while surrogate-
+based optimization is a broader class which design global/local optimization algorithms based on a
+metamodel approximation to the response surface of the simulation models. As quoted from Frazier [30],
+Bayesian optimization distinguishes itself from other surrogate methods by using surrogates developed
+using Bayesian statistics and in deciding where to evaluate the objective using a Bayesian interpretation of
+these surrogates.
+
+                      123
+
+=== PAGE 16 ===
+                                                                                W.-W. Fan et al.
+
+
+limited by the size of the solution-level GMRF it can handle, as it involves calculating
+CEI for each individual solution. Semelhago et al. [121] proposed the rapid Gaussian
+Markov improvement algorithm (rGMIA) to further enhance solution-level efﬁciency,
+by partitioning the solutions in each region into two sets: the search set and the ﬁxed set.
+In comparison with the original GMIA, rGMIA introduces several rapid search steps.
+During each rapid search step, it only updates the CEI for the solutions in the search
+set while ﬁxing the CEI for the solutions in the ﬁxed set. The rationale behind this
+approach is that the acquisition functions for most solutions remain largely unchanged
+when new simulation observations are included. By restricting the CEI computation
+within a small subset of promising solutions for several iterations (i.e., the rapid search
+steps), computational beneﬁts can be fully exploited.
+  For high-dimensional discrete SO, Li and Song [78] recently proposed a projected
+Gaussian Markov improvement algorithm (pGMIA) that reduces the optimization
+complexity by partitioning the problem dimensions into region and solution layers and
+projecting the solution layer dimensions onto the region layer dimensions. Roughly
+speaking, pGMIA ﬁrst ﬁts the GMRF for the region layer and selects a region layer
+node with the largest CEI. For the selected region layer node, pGMIA then ﬁts the
+solution layer GMRF and ﬁnds the solution with the largest CEI to simulate within
+this region. Given that the dimensions of both the region and solution layers are much
+smaller than the original solution space, the computational burden of high-dimensional
+discrete SO can be signiﬁcantly reduced.
+  The multiresolution framework is also well-suited for addressing continuous SO
+problems. Meng et al. [87] introduced the combined global and local search for opti-
+mization (CGLO) algorithm, which involves the initial division of the feasible set
+into separate local regions. A promising region is then selected through optimization
+over a global model constructed from a ﬁnite set of global candidate points. Subse-
+quently, a local search is conducted within the chosen region based on a local model.
+The algorithm switches back to the global step upon ﬁnding a good local solution. In
+comparison with other baseline methods (e.g., Quan et al. [110], Jalali et al. [63]), the
+global and local nature of the algorithm enables CGLO to escape suboptimal regions
+and converge toward the global optimal solution more rapidly, particularly crucial in
+scenarios with highly multi-modal response functions.
+
+
+4 Dimension Reduction
+
+   Solving high-dimensional SO problems, particularly in the pursuit of global optimal
+solutions, is known to be extremely difﬁcult. This difﬁculty is largely attributed to the
+“curse of dimensionality,” which presents itself in several distinct ways. Firstly, as the
+problem dimension (i.e., the number of decision variables) increases, the search space
+for optimal solutions expands at an exponential rate. Consequently, SO algorithms
+must navigate through an increasing number of potential solutions before reaching
+convergence. Secondly, the number of simulation observations required to obtain a
+reliable evaluation of the objective function tends to grow exponentially with the
+dimensionality, often reaching levels that may be unmanageable given available com-
+puting power. Finally, SO algorithms may easily become trapped in local optimal
+
+123
+
+=== PAGE 17 ===
+Review of Large-Scale Simulation Optimization
+
+
+solutions, as high-dimensional SO problems are more likely to contain numerous such
+solutions. To address these challenges, a common strategy involves judiciously trans-
+forming a high-dimensional problem into a lower-dimensional one, which is typically
+easier to solve.
+
+
+4.1 Low Effective Dimension
+
+   In many practical scenarios, although the objective function may involve a large
+number of variables, the actual impact on the function is often exerted by a relatively
+smallsubsetofthesevariables.Forexample,inportfoliooptimization,onlyafewselect
+stocks or bonds may predominantly determine the portfolio’s returns or associated
+risks, despite numerous potential investments being available. Similar patterns can be
+observed in the ﬁeld of machine learning, where hyper-parameter optimization for
+neural networks and deep belief networks frequently reveals that only speciﬁc key
+parameters substantially affect model performance [6]. This phenomenon is referred
+to as “low effective dimension” (LED) and forms a strong basis for the application of
+dimension reduction strategies in solving high-dimensional optimization problems.
+  One line of research papers exploits the concept of LED by concentrating on iden-
+tifying the “effective” variables or, alternatively, screening out the “ineffective” ones.
+Effective variables are those that signiﬁcantly impact the objective function. Once
+these are determined, optimization can be carried out more efﬁciently by focusing
+solely on the effective variables and keeping others at constant or nominal values,
+resulting in a low-dimensional SO problem. In this context, variable-screening (also
+known as factor screening) methods are integrated as a preliminary phase in traditional
+SO algorithms. These methods typically undertake a series of simulation runs to assess
+the inﬂuence of each input variable on the objective function and statistically eliminate
+ineffective ones. While various screening methods are available, the ideal one for high-
+dimensional SO should be able to efﬁciently identify effective variables from a large
+pool with minimal simulation runs. Sequential bifurcation (SB), a technique origi-
+nally applied to simulation by Cheng [15] and Kleijnen et al. [74], enhances efﬁciency
+through sequential group screening. It divides the surviving variables into two sub-
+groups at each step and then discards the entire subgroup if it is collectively deemed
+ineffective. Building upon this, Wan et al. [133] introduced a controlled sequential
+bifurcation (CSB) procedure, which combines multistage hypothesis testing with the
+original SB to control both type I error and power for screening. The efﬁciency of
+the CSB procedure is further improved in subsequent research by Wan et al. [134]
+and Frazier et al. [31]. The aforementioned works typically assume that each variable
+independently impacts the objective function in a linear manner. By contrast, there
+are also a stream of works dedicated to investigating nonlinear impacts of variables.
+In such contexts, works like those by Yang et al. [146], Shi et al. [125], and Li et al.
+[77] detect the effective variables by evaluating whether their corresponding gradient
+functions are substantially non-zero. Notably, Shi et al. [125] introduced an efﬁcient
+procedure based on the Morris’s elementary effects method (Morris [88]) for factor
+screening, aimed at achieving substantial simulation budget savings.
+
+
+                      123
+
+=== PAGE 18 ===
+                                                                                W.-W. Fan et al.
+
+
+   In parallel, another line of research bypasses the initial step of identifying effective
+variables and instead focuses on directly streamlining the search process for solutions
+withLED.PioneeringworkbyBergstraandBengio[6]demonstratesthatinthecontext
+of hyper-parameter optimization, random search is often more effective than widely
+used methods such as grid search and manual search. This is attributed to the thorough
+exploration of the solution space that random search can conduct and is essential for
+an SO algorithm to locate a global optimal solution. With the assumption of LED, the
+original high-dimensional space can be embedded into a low-dimensional subspace.
+This means that dense coverage of the subspace can be achieved through random
+sampling in each dimension, without the need to determine effective variables in
+advance. Building on this, Wang et al. [140] proposed a random embedding Bayesian
+optimization (REMBO) algorithm, which operates within a low-dimensional subspace
+and projects solutions back to the high-dimensional space. REMBO operates under the
+assumption that the embedding is linear, though subsequent research (e.g., Jaquier and
+Rozo [64]) has expanded upon this to consider the potential of nonlinear embeddings.
+
+
+4.2 Utilizing Special Structures
+
+   In a high-dimensional SO problem where all variables are meaningful, the LED
+hypothesis might not hold true. Therefore, screening any variable or compressing the
+problem in a low-dimensional subspace may result in a distorted solution. In such
+cases, an alternative approach to dimensionality reduction could involve exploiting
+the inherent structure of the objective function itself.
+  A common approach is to leverage the additive structure within the objective func-
+tion, assuming that the high-dimensional objective function can be decomposed into a
+sum of lower-dimensional functions, each deﬁned on a subset of the underlying vari-
+ables. Kandasamy et al. [68] exploited this additive structure by postulating that these
+subsets are disjoint. This allows each lower-dimensional function to be optimized
+independently, thus simplifying the high-dimensional optimization challenge. They
+proposed the additive Gaussian process upper conﬁdence bound (Add-GP-UCB) algo-
+rithm and proved that it can achieve a regret that grows only linearly in the dimension
+of the original problem. Building on this approach, Rolland et al. [114] explored a more
+ﬂexible additive structure that permits overlap between subsets of lower-dimensional
+components, modeling the interactions between subsets with a graph. However, a chal-
+lenge in practice is that the decomposition is often unknown and must be inferred. To
+identify an effective decomposition, Rolland et al. [114] employed a technique involv-
+ing random sampling of possible decompositions and selecting the one that maximizes
+the likelihood. Addressing the vast number of potential additive structures in high-
+dimensional spaces, Gardner et al. [38] applied a Metropolis–Hastings algorithm to
+efﬁciently navigate through the space of possible structures.
+   Leveraging the smoothness of the objective function for dimension reduction in
+optimization problems is also a widely adopted strategy. On the one hand, we may
+utilize the gradient and Hessian information to identify low-dimensional subspaces
+that are critical to optimization. Numerous methods have been developed to explore
+
+
+123
+
+=== PAGE 19 ===
+Review of Large-Scale Simulation Optimization
+
+
+such information. For instance, Constantine et al. [16] introduced the active sub-
+space methods, which employ the gradient of the objective function to uncover
+inﬂuential directions, enabling the approximation of the objective function within
+low-dimensional subspaces without sacriﬁcing critical information. Griebel [43] intro-
+duced the sparse grids approach, employing a multi-level hierarchical framework that
+selectively combines grid points from different resolutions, utilizing mixed derivatives
+uptothesecondordertoachievedimensionreductioninhigh-dimensionalproblemsby
+emphasizing areas of signiﬁcant variation and de-emphasizing regions of lesser impor-
+tance. On the other hand, the exploration of higher-order derivatives for dimension
+reduction remains relatively underdeveloped. However, there is an intuitive under-
+standing that as the degree of smoothness in a function increases, the dimensionality
+of the subspace containing that function decreases. Indeed, a variety of studies have
+indicated that many function approximation algorithms can achieve a higher rate of
+convergence when the target function exhibits a higher degree of smoothness (see
+for detailed discussion of this issue in Sect.2.3). Consequently, harnessing insights
+from higher-order smoothness could provide substantial improvements in dimension
+reduction, offering a promising avenue for reﬁning optimization strategies.
+
+
+5 Gradient-Based Algorithms
+
+   In this section, we review gradient-based algorithms for solving large-scale contin-
+uous simulation optimization problems. It is worth noting that there is also a signiﬁcant
+class of non-gradient-based (derivative-free) algorithms for addressing continuous SO
+problems. These include surrogate-based methods (also called metamodel method)
+such as trust region methods (Chang et al. [11], Osorio and Chong [96]) and response
+surface methods (Angun et al. [5], Kleijnen [73]), random search methods such as
+stochastic shrinking ball (Andradóttir and Prudius [4]) and Gaussian process-based
+random search (Wang et al. [139]), and heuristic algorithms such as simulated anneal-
+ing (Kalai and Vempala [67]) and particle swarm (Zhang et al. [152]). Compared to
+gradient-based methods, non-gradient-based algorithms can effectively handle non-
+smooth, discontinuous objective functions or problems with complex constraints.
+However, gradient-based algorithms are often preferred for large-scale SO prob-
+lems. This preference is due to their ability to utilize gradient information, which
+facilitates quicker convergence, particularly for smooth and differentiable objective
+functions. Additionally, gradient-based algorithms are more effective and scalable in
+high-dimensional spaces, efﬁciently navigating the solution space using gradient infor-
+mation. Therefore, in this section, we focus on gradient-based algorithms for solving
+SO problems.
+  The gradient-based algorithm depends on estimating the gradient of the objective
+function to determine suitable search directions and utilizes an iterative approach to
+achieve an optimal solution. The general form of the gradient-based algorithm can be
+expressed as:
+                     xn+1 =  X  xn −γnK ˆ∇f (xn)  ,                       (7)
+
+
+                      123
+
+=== PAGE 20 ===
+                                                                                W.-W. Fan et al.
+
+
+where ∇f (x) represents an estimation of the gradient of the objective function  f (x),
+  X indicates a projection back into the feasible region X ⊆ℜd, and γn and K are the
+step size and an appropriate matrix, respectively, used to determine the search length
+along each dimension of the solution.
+   Stochastic approximation is a prominent algorithm within the realm of gradient-
+based algorithms. Initially, it was devised to address the root-ﬁnding problem g(x) = 0
+for x ∈X, and has since found wide-ranging applications in ﬁnding (local) opti-
+mal solutions or stationary points, such that ∇f (x) = 0. When ˆ∇f serves as an
+unbiased estimator of ∇f , the stochastic approximation algorithm is commonly rec-
+ognized as being of the Robbins–Monro (RM) type (Robbins and Monro [113]),
+where {γn, n = 1, 2, · · · } represents a sequence of positive constants satisfying
+
+  i=1 ∞  γn = ∞and   i=1∞ γ n2 < ∞. In cases where ˆ∇f  is only asymptotically
+unbiased, for instance, when using a ﬁnite difference estimate with the difference
+approaching zero at an appropriate rate, the algorithm is referred to as being of the
+Kiefer–Wolfowitz (KW) type (Kiefer and Wolfowitz [69]). This implies that
+
+                ⎛             ⎞
+                              F x+cne1,ξ+1 −F x−cne1,ξ−1
+
+                    ˆ∇f (x) =                                                                                    (8)                                                               ⎜⎜⎜⎝                            2cn...                   ⎟⎟⎟⎠,
+                              F x+cnen,ξ+d −F x−cnen,ξ−d
+                                                      2cn
+
+where ei is a vector with the ith component as 1 and the rest as 0, and ξ+i  and ξ−i  are
+random variables in the performance function. The sequences {γn, n = 1, 2, · · · } and
+{cn, n = 1, 2, · · · } should satisfy
+
+
+           ∞       ∞          ∞
+          cn →0,      γn = ∞,      γncn < ∞, and    γ n2 c−2n < ∞.
+                  n=1          n=1               n=1
+
+   In the realm of large-scale machine learning, stochastic gradient descent (SGD),
+stemming from stochastic approximation, has emerged as a popular algorithm based
+on gradients. Consider a data set with k input–output pairs {(si, yi), i = 1, · · · , k}
+and a loss function ℓ(h(s, x), y), where h(s, x) and y denote the predicted and true
+outputs, respectively. The objective of SGD is to minimize the empirical risk function
+ fn(x) =   i=1k   ℓ(h(si, x), yi)/k. The update rule for SGD is given by
+
+                       xn+1 =  X(xn −γn ˆ∇fin(xn)),                        (9)
+
+where ˆ∇fin(xn) represents an estimate of the gradient with respect to the sample in,
+and the sample in is chosen randomly from {1, · · · , k}. Typically, explicit forms of the
+loss function ℓand the predicted function h(s, x) are available and, therefore, unbiased
+estimates of the gradient of the empirical loss can be obtained. The stepsize γn is the
+same as in the RM algorithm.
+    It is evident from the aforementioned algorithms that the estimation of gradients is
+a critical step in constructing gradient-based algorithms. Therefore, in the subsequent
+
+123
+
+=== PAGE 21 ===
+Review of Large-Scale Simulation Optimization
+
+
+section, we ﬁrst review the development of gradient estimation methods over the past
+two decades, followed by a review of gradient-based algorithms for solving large-scale
+problems.
+
+
+5.1 Gradient Estimation
+
+   Gradient estimation, also referred to as sensitivity analysis, is essential not only for
+developing gradient-based algorithms, but also for evaluating the signiﬁcance of model
+parameters. In the realm of ﬁnance, the gradient of ﬁnancial product prices in relation
+to model parameters is sometimes known as Greeks, and is utilized for risk hedging.
+Therefore, gradient estimation stands as a critical research issue in simulation and has
+been a subject of study for many years. Gradient estimation methods can be broadly
+categorized into indirect and direct techniques. Indirect methods primarily involve
+estimating gradient values using sample functions and gradient representations, with
+speciﬁc methods including the ﬁnite difference method and the simultaneous perturba-
+tion method. On the other hand, direct gradient estimation methods utilize information
+from sample functions, their gradients, and the distribution of random variables to
+estimate gradient values, with perturbation analysis and likelihood ratio (LR)/score
+function methods being common approaches. For a deeper understanding of these
+methods, please refer to Fu [35].
+  Over the  last two decades, research  into gradient estimation has primarily
+focused on addressing discontinuities in simulation samples, estimating gradients
+of non-expectation form functions (e.g., quantiles), and developing effective gradi-
+ent estimators for large-scale problems. In addressing discontinuities, Hong and Liu
+[51] developed an estimator for probability sensitivities, enabling the estimation of
+probability sensitivities using the same simulation observations used to estimate prob-
+abilities for both terminating and steady-state simulations. Additionally, it applies
+importance sampling to accelerate the rate of convergence of the estimator. Liu and
+Hong [82] introduced a generalized pathwise method accommodating the discontinu-
+ities and proposed kernel estimators that require minimal analytical expressions and
+are easy to implement. Peng et al. [104] proposed a new unbiased gradient estimator,
+the generalized likelihood ratio (GLR) estimator, to handle discontinuous sample per-
+formances with structural parameters. It extends existing methods, such as IPA and
+LR, to a broader framework. Glynn et al. [42] proposed a new sensitivity estimator
+for distortion risk measures that can handle discontinuous sample paths and distortion
+functions and establish a central limit theorem for the new estimator. Peng et al. [105]
+developed unbiased estimators for the density and its derivatives for the output of a
+generic stochastic model using Monte Carlo simulation and proposed a gradient-based
+simulated maximum likelihood estimation method to estimate unknown parameters
+in stochastic models without assuming an analytical likelihood function.
+   Previous research on gradient estimation has typically focused on functions in
+the form of expectation, such as  f (x) = E[F(x, ξ)]. There has been relatively less
+research on functions that are not in the form of expectations, such as quantiles.
+Hong [49] demonstrated that quantile sensitivities can be expressed as conditional
+
+
+                      123
+
+=== PAGE 22 ===
+                                                                                W.-W. Fan et al.
+
+
+expectations and introduces a batched estimator based on IPA. Fu et al. [36] pro-
+posed to estimate quantile sensitivities using conditional Monte Carlo simulations
+and develop a framework to estimate quantile sensitivities efﬁciently by incorporating
+conditional expectations and probabilities. Jiang and Fu [65] provided an alternative
+derivation of the IPA estimator for quantile sensitivity, simplifying the proofs for
+strong consistency and convergence rate of the unbatched estimator, and established
+strong consistency and a central limit theorem for the batched estimator. Apart from
+quantiles, Hong and Liu [52] derived a closed-form expression for conditional Value-
+at-Risk (CVaR) sensitivity and introduced an estimator of the CVaR sensitivity with
+asymptotic properties.
+   In large-scale optimization problems, such as training neural networks, the BP
+method is a commonly used approach for gradient estimation. The BP method has a
+strong connection to the classical IPA method (Peng et al. [106]), but its computational
+complexity surpasses that of IPA, as discussed in Sect.2.4. Recent works on the BP
+focus on improving its computational efﬁciency, such as reducing memory consump-
+tion (Gruslys et al. [44]) and meta learning (Kirsch and Schmidhuber [72]). Apart
+from the BP, automatic differentiation, initially proposed by Linnainmaa [80], has
+also garnered attention and is now integrated into many programming languages and
+packages (van Merriënboer et al. [132], Paszke et al. [98]). Automatic differentiation
+can be seen as an interpretation of a computer program that includes the calculation
+of derivatives alongside the standard computation process. Essentially, any numerical
+computation can be broken down into a series of basic operations for which derivatives
+are well deﬁned. By applying the chain rule to combine the derivatives of these basic
+operations, we can determine the derivative of the entire computation Rall and Corliss
+[111]. It is worth noting that gradient information can not only be used in gradient-
+basedalgorithms,butalsotoimprovetheﬁttingaccuracyofhigh-dimensionalsurfaces,
+e.g., improving the kriging method (Chen et al. [13] and Bouhlel and Martins [8]),
+thereby enhancing surrogate-based methods.
+
+
+5.2 Gradient-Based Algorithms in Large-Scale Problems
+
+   Despite being an early proposed method, gradient-based algorithms have under-
+gone signiﬁcant advancements in both methodology and application over the past
+two decades. Particularly with the rapid progress in computer science, gradient-based
+algorithms have become an important method for solving large-scale optimization
+problems such as training neural networks. Therefore, in this subsection, we focus
+on reviewing the development of gradient-based algorithms, especially those of the
+SGD, in addressing large-scale problems. For further exploration into the develop-
+ment of other variants of gradient-based algorithms, please refer to Lan [75] for more
+details. Note that traditional gradient-based algorithms are designed to solve continu-
+ous problems, but recent research has extended their application to discrete problems,
+e.g., Zhang et al. [149].
+   Generally, gradient descent (GD) is a commonly used method for training machine
+learning models. However, for problems with large data sizes, SGD proves superior
+to GD. Bottou [7] revealed the tradeoffs for the case of small-scale and large-scale
+
+123
+
+=== PAGE 23 ===
+Review of Large-Scale Simulation Optimization
+
+
+learning problems and demonstrates the superiority of SGD in large-scale problems.
+Speciﬁcally, let ε > 0 denote the preset training error. The total number of iterations
+required to achieve an optimization accuracy of ε is proportional to log(1/ε) when the
+loss function is strongly convex. This implies that, with k samples, the total computa-
+tional cost for achieving ε-optimality for GD is proportional to k log(1/ε). Conversely,
+for SGD, the total computational cost of ε-optimality is proportional to 1/ε. Notice
+that the ε-optimality of SGD does not depend on the size of the data set k, so SGD is
+a more suitable approach for handling large-scale datasets compared to GD.
+  Recent research has primarily focused on two aspects to enhance the efﬁciency
+of SGD. The ﬁrst aspect aims to alleviate the negative impact of noisy gradient esti-
+mates, which can hinder SGD’s convergence under a ﬁxed stepsize setting and lead to
+slow, sub-linear convergence rates when using decreasing stepsizes. Previous studies
+have explored three noise reduction methods to address this issue: dynamic sampling,
+gradient aggregation, and iterate averaging. Dynamic sampling techniques progres-
+sively enlarge the mini-batch size during gradient computation to reduce noise, leading
+to more precise gradient estimates as the optimization progresses (Byrd et al. [10],
+Hashemi et al. [46]). Gradient aggregation techniques enhance the accuracy of the
+search directions by retaining gradient estimates corresponding to samples utilized
+in prior iterations, revising some of these estimates in each iteration, and deﬁning
+the search direction as a weighted average of these estimates. Representative variants
+include stochastic variance reduced gradient (Johnson and Zhang [66]), stochastic
+average gradient (Roux et al. [116]), and SAGA (Defazio et al. [18]). Iterate averaging
+techniques achieve noise reduction by maintaining an average of iterates computed
+during the optimization process, rather than averaging gradient estimates (Polyak
+[108], Polyak and Juditsky [109], Nemirovski et al. [91]).
+  The second aspect involves mitigating the adverse effects of the high nonlinearity
+and ill-conditioning of the objective function by integrating second-order information.
+These techniques enhance the convergence rates of batch methods or improve the con-
+stants in front of the sub-linear convergence rate of the SGD. Algorithms incorporating
+second-order information typically take the following form:
+
+                     xn+1 =  X(xn −γnK−1k  ˆ∇fin(xn)).                   (10)
+
+
+Here, Kk represents the second-order information of the objective function. Intuitively,
+methods such as the Gauss–Newton method and the quasi-Newton method compute
+the Hessian matrix or its inverse and use it as the second-order information. The
+Gauss–Newton method generates an estimate of the Hessian using only ﬁrst-order
+data, ensuring positive semi-deﬁniteness even in cases where the Hessian is indeﬁnite
+Schraudolph [119]. Quasi-Newton methods, like BFGS (Dennis and Moré [20]) and
+L-BFGS (Liu and Nocedal [81], Schraudolph et al. [120]), dynamically update a
+Hessian approximation using an algorithm instead of computing the actual Hessian
+at each iteration. These methods are effective for optimizing problems with millions
+of variables, making them suitable for large-scale optimization problems. In addition
+to Hessian-based second-order information, the natural gradient method deﬁnes a
+search direction in the space of realizable distributions rather than within the space
+
+                      123
+
+=== PAGE 24 ===
+                                                                                W.-W. Fan et al.
+
+
+of the real parameter vector, utilizing the Fisher information matrix as the second-
+order information (Park et al. [97], Marceau-Caron and Ollivier [85], Martens [86]).
+Furthermore, to tackle larger-scale problems, some algorithms aim to avoid matrix
+multiplications. For instance, the conjugate gradient method updates iterations using
+Hessian vector products instead of the full Hessian matrix (Dembo et al. [19], Byrd
+et al. [9], Roosta-Khorasani and Mahoney [115]), while RMSProp, AdaDelta, and
+AdaGrad methods restrict attention to diagonal or block-diagonal scaling matrices
+(Duchi et al. [26], Tieleman and Hinton [131], Zeiler [148], Kingma and Ba [71]).
+
+
+6 Parallelization
+
+   In practical terms, large-scale SO problems require simulating thousands to mil-
+lions of solutions, each with multiple observations, which may result in unmanageable
+computational costs. With the advancement of multi- to many-core environments, it is
+natural to harness parallel computing to expedite large-scale SO. There are two distinct
+approaches to parallel SO. The ﬁrst approach involves parallelizing the optimization
+process while maintaining the simulation of a single replication on a single processor.
+The second approach encompasses parallelizing not only the optimization process, but
+also the simulation itself. For the ﬁrst approach, the challenges lie in synchronizing
+different simulation replications handled on different processors. These challenges are
+discussed for parallel R&S in Sect.6.1, and parallel Bayesian optimization in Sect.6.2,
+respectively. As for the second approach, the difﬁculty lies in ﬁnding a general parallel
+computing framework that is applicable to different simulation models. The concept
+of tensorization is discussed to take advantage of widely available parallel computing
+tools and to signiﬁcantly reduce the barrier of parallelization in Sect.6.3. It is impor-
+tant to note that parallelization naturally incorporates the idea of divide-and-conquer,
+which has been extensively introduced in Sect.3. We review the parallel SO separately
+with the following reasons. Firstly, the parallelization of the SO algorithm presents dis-
+tinct challenges, e.g., the synchronization and communication issues across different
+processors. Secondly, some novel SO algorithms have enjoyed the recent development
+in AI and machine learning areas, enabling them to be implemented by greatly tak-
+ing the advantage of parallel computing environments. Therefore, this section focuses
+more on the challenges and opportunities that arise from parallelization, as well as
+strategies to tackle them, as opposed to the implementation of parallelization in the
+divide-and-conquer scheme.
+
+
+6.1 Parallel R&S
+
+  R&S procedures typically involve simulating each alternative with multiple repli-
+cations and then comparing the average performance of the alternatives to determine
+the best option. It is clear that these procedures are well-suited for parallelization
+due to the ease of parallelizing the simulation replications. However, difﬁculties arise
+when the replication times of different alternatives are different or stochastic, making
+
+
+123
+
+=== PAGE 25 ===
+Review of Large-Scale Simulation Optimization
+
+
+it challenging to synchronize multiple processors. Careless handling of this issue can
+lead to signiﬁcant loss of efﬁciency.
+  Many R&S procedures attempt to address this issue by avoiding synchronization.
+In a master-worker parallel computing environment, widely used for parallel R&S
+procedures, a master processor dispatches the jobs (i.e., simulation replications for
+different alternatives) to multiple worker processors. The asynchronous handling of the
+simulation observations typically means that the order of the job completions (referred
+to as the output sequence) from the workers may differ from the order in which the
+master assigns the jobs (referred to as the input sequence). This misalignment may
+lead to signiﬁcant statistical issues for classical sequential R&S procedures when the
+simulation run times depend on the simulation results (Luo et al. [84]). Several studies
+in the literature have focused on adapting the existing fully sequential procedures
+(e.g., the KN procedure of Kim and Nelson [70]) to accommodate this situation. One
+natural approach is to restore the order of the input sequence in the output sequence.
+This approach is termed “vector ﬁlling” by Luo et al. [84] and “zipping” by Ni et
+al. [92]. However, this approach may require a large amount of memory and could
+potentially lead to issues in the event of communication interruptions (i.e., signiﬁcant
+delays in returning a simulation result to the master). To tackle these challenges,
+Luo et al. [84] introduced the asymptotic parallel selection (APS) procedure, which
+demonstrates that the error resulting from ignoring the difference between the input
+and output sequences is negligible in a reasonable asymptotic regime.
+   In addition to the synchronization issue, all-pairwise comparisons (often needed
+for fully sequential R&S procedures) on the master and the communications between
+the master and workers are also crucial concerns in parallel R&S (Hong et al. [58]),
+especially for very large-scale R&S problems. Zhong et al. [154] proposed the paral-
+lel Paulson’s procedure (PPP), which modiﬁes the well-known Paulson’s procedure
+(Paulson[100]),andbreaksall-pairwisecomparisonsintocomparisonswiththe“best”,
+thus reducing the complexity of comparison calculation from O(k2) to O(k), which
+is different from and more efﬁcient than the divide-and-conquer method used by
+Ni et al. [93] (also introduced in Sect.3.2). To reduce the frequent communication
+between processors, the PPP procedure divides the surviving alternatives into m groups
+and instructs each worker to perform the simulations for one group of alternatives,
+signiﬁcantly reducing the communication times.
+   Similarly, Pei et al. [102] introduced a framework known as parallel adaptive sur-
+vivor selection (PASS), which involves individual comparisons of alternatives to a
+standard that dynamically adapts as surviving alternative observations accumulate. In
+the bisection-PASS (bi-PASS) variant (Pei et al. [103]), the standard is estimated by
+the weighted sample mean of current not-yet-eliminated alternatives. Within such a
+framework, the complexity of comparison becomes O(k), and the elimination process
+becomes more efﬁcient than other procedures, due to the large number of eliminated
+alternatives at each iteration. It is evident that both the PASS and bi-PASS procedures
+facilitate relatively fast communication, as only a few scalar quantities are communi-
+cated between the master and any worker. However, these procedures do not guarantee
+a single selection, but aim to retain all good alternatives. To assess the performance of
+
+
+                      123
+
+=== PAGE 26 ===
+                                                                                W.-W. Fan et al.
+
+
+the retained set, Pei et al. [103] proposed a new guarantee on the expected false elimi-
+nation rate (EFER), which emphasizes retaining a proportion of good systems relative
+to the total number of good systems, instead of using the classical PCS guarantee.
+
+
+6.2 Parallel Bayesian Optimization
+
+   Traditional Bayesian optimization algorithms typically comprise two primary com-
+ponents: a surrogate model and an acquisition function. The surrogate model, often
+implemented as a Gaussian process, offers a Bayesian posterior probability distribu-
+tion of the objective function  f (x) at a candidate solution x. Upon observing  f at a
+new solution, this posterior distribution is updated. The acquisition function gauges
+the potential effectiveness of a solution x if it were to be evaluated, based on the cur-
+rent posterior distribution of  f . Subsequently, the acquisition function is optimized to
+select the most suitable solution for evaluation next.
+  Bayesian optimization algorithms are inherently sequential, typically evaluating
+one solution at a time. When implementing these algorithms in parallel computing
+environments, it becomes necessary to evaluate multiple solutions simultaneously.
+While this does not pose a signiﬁcant challenge for building surrogate models, it
+does complicate the selection of suitable solutions using the acquisition function. Two
+fundamental approaches exist to address this issue: the synchronous approach and the
+asynchronous approach.
+  The synchronous approach involves selecting a batch of solutions based on the
+acquisition function, assigning them to multiple processors, and waiting until all of
+them are evaluated before moving to the next iteration. While the concept of this
+approach is straightforward, the challenge lies in optimizing the acquisition func-
+tion to select multiple solutions. Many methods propose addressing this challenge by
+considering a multi-solution approximation of the original acquisition function that
+is easier to optimize, or by proposing approximation algorithms that solve the opti-
+mization problem approximately. For instance, Ginsbourger et al. [39] extended the
+expected improvement (EI) function to the q-EI function, allowing the selection of q
+solutions simultaneously. Wang et al. [136] developed an efﬁcient algorithm, combin-
+ing the IPA gradient estimator and multi-start gradient descent, to optimize the q-EI
+function. Shah and Ghahramani [122] extended the acquisition function of Hernández-
+Lobato et al. [47] and proposed the predictive entropy search (PES). Wu and Frazier
+[141] developed the parallel version of the knowledge gradient algorithm (referred
+as q-KG) and proposed to maximize the q-KG using a similar algorithm as Wang et
+al. [136]. One drawback of synchronous BO is that it must await the completion of
+all q points before selecting a new set of points. When the runtime for evaluations at
+different points varies, the utilization of computing resource may be inefﬁcient when
+employing synchronous parallel approaches, which could occur commonly in expen-
+sive computer experiments, such as optimizing the number of units or the number of
+layers of a neural network (De Ath et al. [17]).
+  The asynchronous approach does not wait for all solutions to be evaluated. Instead,
+it selects the next solution to evaluate whenever a processor becomes idle, signiﬁcantly
+reducing the waiting time, especially when the simulation times of different solutions
+
+123
+
+=== PAGE 27 ===
+Review of Large-Scale Simulation Optimization
+
+
+are different or stochastic. However, the challenge lies in considering the solutions
+beingevaluatedonotherprocessors.Ignoringthesesolutionsmayresultintheselection
+of a solution similar to the running solutions, thereby reducing the efﬁciency of parallel
+computing. To overcome this challenge, some studies attempt to promote diversity in
+exploration by integrating the location information of the running solutions into the
+acquisition function. For instance, building on the Gaussian process upper conﬁdence
+bound (GP-UCB) algorithm proposed by Srinivas et al. [128], Desautels et al. [21]
+introducedtheGaussianprocessbatchupperconﬁdencebound(GP-BUCB)algorithm,
+which takes into account the impact of the running solutions on the posterior variance
+of the Gaussian process. By updating the variance using all the solutions, including
+those whose observations are not yet available, GP-BUCB can encourage exploration
+in regions that have not been sampled yet. Wang et al. [136] constrained the remaining
+solutions in the q-EI optimization to be different from the previous simulated solutions
+as well as the running solution, thus ensuring some variation among them. Although
+asynchronous BO demonstrates evident improvements in resource utilization, it relies
+onincompleteinformationregardingthesolutionsstillunderevaluationwhenselecting
+the subsequent solution, which may result more number of evaluations compared to
+synchronous BO (Alvi et al. [2]).
+
+
+6.3 Tensorization of Simulation Model
+
+  The previously mentioned approaches concentrate on parallelizing the optimization
+process, but do not address parallelizing the individual simulation replications. How-
+ever, there are simulation optimization challenges where the simulation itself poses
+a difﬁculty. This scenario often arises when the simulation is utilized to model an
+exceedingly complex system, and its execution may consume a considerable amount
+of time using traditional simulation algorithms. For example, Wang and Hong [138]
+examined the inventory optimization issue in a production system with potentially 500
+000 products, where traditional simulation algorithms may require hours to execute
+a single replication. With the evolution of deep learning, various computational tools
+like TensorFlow (Abadi et al. [1]) and PyTorch (Paszke et al. [99]) have been designed
+for rapid tensor operations. These tools can effectively harness the parallel computing
+capabilities offered by multi-core CPUs and many-core GPUs to expedite calcula-
+tions in complex models. Therefore, to achieve substantial acceleration for large-scale
+simulation models, a crucial lesson gleaned from the success of deep learning is the
+tensorization of the simulation model. In this section, we explore the recent advance-
+ments in the parallelization of single replications across diverse simulation models
+using tensorization.
+  The inventory simulation model discussed above shares a critical resemblance with
+recurrent neural networks (RNN), as noted by Wang and Hong [138]. They proposed an
+RNN-inspired simulation approach that signiﬁcantly accelerates simulations, enabling
+the resolution of large-scale inventory optimization problems within reasonable time-
+frames. A key aspect of their approach involves tensorization of the simulation model,
+enabling the use of efﬁcient computational tools available in software packages and
+substantially reducing the barriers to parallelization. Their numerical experiments
+
+                      123
+
+=== PAGE 28 ===
+                                                                                W.-W. Fan et al.
+
+
+demonstrate that while tensorization does not enhance the theoretical computational
+complexity, it dramatically reduces the runtime of the simulation algorithm by orders
+of magnitude.
+  The simulation of queueing networks often relies on discrete-event simulation as a
+popular method. However, parallelizing queueing network simulation using discrete-
+event simulation presents challenges due to the need for a global event list to maintain
+the correct event order and capture the effects of event interactions. Addressing the
+effective management of large-scale queueing networks, Hong et al. [60] introduced a
+simulation method tailored for large-scale Markovian queueing networks by incorpo-
+rating an Euler approximation. This method can accommodate time-varying dynamics
+and is optimized for efﬁcient implementation through vectorization (or tensorization)
+techniques. By formulating the algorithms in terms of vector and matrix operations,
+they enable the utilization of parallel computing capabilities inherent in multi-core
+CPU and many-core GPU architectures, along with leveraging efﬁcient computa-
+tional tools designed for vector operations. The use of vectorization allows for the
+simultaneous handling of multiple node tasks, leading to a signiﬁcant acceleration in
+computationspeedandrenderingthismethodhighlysuitableforsimulatinglarge-scale
+queueing networks.
+
+
+7 Concluding Remarks
+
+  There are several remarks that we want to conclude this review article. Firstly, large-
+scale SO problems differ fundamentally from their moderate counterparts, requiring
+different theories, algorithms, and, above all, a completely different mindset to solve
+them. Secondly, large-scale R&S problems have been extensively researched, with
+potential for further enhancing the efﬁciency of algorithms. However, the potential for
+fundamental breakthroughs may be limited. Thirdly, insufﬁcient attention has been
+given to high-dimensional SO, including both discrete and continuous problems, leav-
+ing ample room for the development of new theories and algorithms. We believe that
+both dimension reduction and the utilization of high-order smoothness are crucial
+for the development of efﬁcient high-dimensional SO algorithms. Finally, paralleliza-
+tion is essential for large-scale SO, and the effective utilization of many-core GPUs
+presents a signiﬁcant opportunity for advancing theory and algorithm design in this
+ﬁeld.
+
+Acknowledgements The last author would like to thank Jun-Kai Zhao, Si-Chen Li, Sheng-Chi Zhu for
+partial literature collections.
+
+Author Contributions All authors have equally contributed to the preparation and writing of the manuscript.
+
+Statement During the preparation of this paper, the authors used ChatGPT in order to improve the read-
+ability and the English language of this paper. After using this service, the authors reviewed and edited the
+content as needed and take full responsibility for the content of the paper.
+
+Conﬂict of Interest The authors declare that they have no conﬂict of interest.
+
+OpenAccess ThisarticleislicensedunderaCreativeCommonsAttribution4.0InternationalLicense,which
+permits use, sharing, adaptation, distribution and reproduction in any medium or format, as long as you give
+
+123
+
+=== PAGE 29 ===
+Review of Large-Scale Simulation Optimization
+
+
+appropriate credit to the original author(s) and the source, provide a link to the Creative Commons licence,
+and indicate if changes were made. The images or other third party material in this article are included
+in the article’s Creative Commons licence, unless indicated otherwise in a credit line to the material. If
+material is not included in the article’s Creative Commons licence and your intended use is not permitted
+by statutory regulation or exceeds the permitted use, you will need to obtain permission directly from the
+copyright holder. To view a copy of this licence, visit http://creativecommons.org/licenses/by/4.0/.
+
+
+References
+
+
+   [1] Abadi, M., Agarwal, A., Barham, P., Brevdo, E., Chen, Z., Citro, C., Corrado, G.S., Davis, A., Dean,
+          J., Devin, M., et al.: TensorFlow: Large-scale machine learning on heterogeneous distributed systems
+       (2016). arXiv:1603.04467
+   [2]  Alvi, A., Ru, B., Calliess, J.P., Roberts, S., Osborne, M.A.: Asynchronous batch Bayesian optimi-
+       sation with improved local penalisation. In: Proceedings of the 36th International Conference on
+      Machine Learning, vol. 97, pp. 253–262 (2019)
+   [3]  Andradóttir, S., Kim, S.H.: Fully sequential procedures for comparing constrained systems via
+       simulation. Nav. Res. Logist. 57(5), 403–421 (2010)
+   [4]  Andradóttir, S., Prudius, A.A.: Adaptive random search for continuous simulation optimization. Nav.
+      Res. Logist. 57(6), 583–604 (2010)
+   [5] Angun, E., Kleijnen, J., den Hertog, D., Gurkan, G.: Response surface methodology with stochastic
+       constraints for expensive simulation. J. Oper. Res. Soc. 60(6), 735–746 (2009)
+   [6]  Bergstra, J., Bengio, Y.: Random search for hyper-parameter optimization. J. Mach. Learn. Res.
+       13(2), 281–305 (2012)
+   [7] Bottou, L.: Large-scale machine learning with stochastic gradient descent. In: Proceedings of COMP-
+      STAT’2010, 19th International Conference on Computational Statistics Paris France, pp. 177–186.
+       Physica-Verlag HD (2010)
+   [8] Bouhlel,M.A.,Martins,J.:Gradient-enhancedkrigingforhigh-dimensionalproblems.Eng.Comput.
+       35(1), 157–173 (2019)
+   [9] Byrd, R.H., Chin, G.M., Neveitt, W., Nocedal, J.: On the use of stochastic Hessian information in
+       optimization methods for machine learning. SIAM J. Optim. 21(3), 977–995 (2011)
+ [10] Byrd, R.H., Chin, G.M., Nocedal, J., Wu, Y.: Sample size selection in optimization methods for
+      machine learning. Math. Program. 134(1), 127–155 (2012)
+ [11] Chang, K.H., Hong, L.J., Wan, H.: Stochastic trust-region response-surface method (STRONG)–a
+     new response-surface framework for simulation optimization. Informs J. Comput. 25(2), 230–243
+      (2013)
+ [12] Chen, C.H., Lin, J., Yücesan, E., Chick, S.E.: Simulation budget allocation for further enhancing
+       the efﬁciency of ordinal optimization. Discrete Event Dyn. Syst. 10, 251–270 (2000)
+ [13] Chen, X., Ankenman, B., Nelson, B.L.: Enhancing stochastic kriging metamodels with gradient
+       estimators. Oper. Res. 61, 512–528 (2013)
+ [14] Chen, Y., Zhang, Q., Li, M., Cai, W.: Sequential selection for accelerated life testing via approximate
+      Bayesian inference. Nav. Res. Logist. 69(2), 336–351 (2022)
+ [15] Cheng, R.C.H.: Searching for important factors: Sequential bifurcation under uncertainty. In:
+      Proceedings of the 1997 Winter Simulation Conference, pp. 275–280. IEEE, New York (1997)
+ [16] Constantine, P.G., Dow, E., Wang, Q.: Active subspace methods in theory and practice: Applications
+       to kriging surfaces. SIAM J. Sci. Comput. 36(4), A1500–A1524 (2014)
+ [17] De Ath, G., Everson, R.M., Fieldsend, J.E.: Asynchronous ε-greedy Bayesian optimisation. In:
+       Uncertainty in Artiﬁcial Intelligence, pp. 578–588 (2021)
+ [18] Defazio, A., Bach, F.R., Lacoste-Julien, S.: SAGA: A fast incremental gradient method with sup-
+       port for non-strongly convex composite objectives. In: Advances in Neural Information Processing
+      Systems, volume 1, pp. 1646–1654. Curran Associates, Inc., New York (2014)
+ [19] Dembo, R.S., Eisenstat, S.C., Steihaug, T.: Inexact Newton methods. SIAM J. Numer. Anal. 19(2),
+      400–408 (1982)
+ [20] Dennis, J.E., Moré, J.J.: A characterization of superlinear convergence and its application to quasi-
+     Newton methods. Math. Comput. 28(126), 549–560 (1974)
+
+
+                      123
+
+=== PAGE 30 ===
+                                                                                W.-W. Fan et al.
+
+
+ [21] Desautels, T., Krause, A., Burdick, J.W.: Parallelizing exploration-exploitation tradeoffs in Gaussian
+       process bandit optimization. J. Mach. Learn. Res. 15, 3873–3923 (2014)
+ [22] Ding, L., Tuo, R., Zhang, X.: High-dimensional simulation optimization via Brownian ﬁelds and
+       sparse grids (2021). arXiv:2107.08595
+ [23] Ding, L., Hu, T., Jiang, J., Li, D., Wang, W., Yao, Y.: Random smoothing regularization in kernel
+       gradient descent learning (2023). arXiv:2305.03531
+ [24] Döring, M., Györﬁ, L., Walk, H.: Rate of convergence of k-nearest-neighbor classiﬁcation rule. J.
+      Mach. Learn. Res. 18(227), 1–16 (2018)
+ [25] Du, J., Gao, S., Chen, C.H.: A contextual ranking and selection method for personalized medicine.
+      Manuf. Serv. Oper. Manage. 26(1), 167–181 (2024)
+ [26] Duchi, J., Hazan, E., Singer, Y.: Adaptive subgradient methods for online learning and stochastic
+       optimization. J. Mach. Learn. Res. 12(7), 2121–2159 (2011)
+ [27] Eckman, D.J., Plumlee, M., Nelson, B.L.: Plausible screening using functional properties for
+       simulations with large solution spaces. Oper. Res. 70(6), 3473–3489 (2022)
+ [28] Fan, W., Hong, L.J., Zhang, X.: Distributionally robust selection of the best. Manage. Sci. 66(1),
+      190–208 (2020)
+ [29]  Frazier,  P.I.: Bayesian optimization. In: Recent Advances in Optimization and Modeling of
+      contemporary problems, pp. 255–278. INFORMS, Catonsville (2018)
+ [30]  Frazier, P.I.: A tutorial on Bayesian optimization (2018). arXiv:1807.02811
+ [31]  Frazier, P.I., Jedynak, B., Chen, L.: Sequential screening: A Bayesian dynamic programming analysis
+       of optimal group-splitting. In: Proceedings of the 2012 Winter Simulation Conference, pp. 1–12.
+      IEEE, New York (2012)
+ [32] Fu, M.C.: Optimization for simulation: Theory vs. practice. INFORMS J. Comput. 14(3), 192–215
+      (2002)
+ [33] Fu, M.C.: What you should know about simulation and derivatives. Nav. Res. Logist. 55(8), 723–736
+      (2008)
+ [34] Fu, M.C.: Handbook of Simulation Optimization. Springer, New York (2015)
+ [35] Fu, M.C.: Stochastic gradient estimation. In: Fu, M.C. (ed.). Handbook of Simulation Optimization.
+      volume 216, pp. 105–147. Springer, New York (2015)
+ [36] Fu, M.C., Hong, L.J., Hu, J.Q.: Conditional Monte Carlo estimation of quantile sensitivities. Manage.
+       Sci. 55(12), 2019–2027 (2009)
+ [37] Gao, W.,Zhou, Z.H.: Towards convergence rate analysis of random forests for classiﬁcation. In:
+      Advances in Neural Information Processing Systems, vol. 33, pp. 9300–9311. Curran Associates,
+        Inc., New York (2020)
+ [38] Gardner, J., Guo, C., Weinberger, K., Garnett, R., Grosse, R.: Discovering and exploiting additive
+       structure for Bayesian optimization. In: Artiﬁcial Intelligence and Statistics, pp. 1311–1319 (2017)
+ [39] Ginsbourger, D., Le Riche, R., Carraro, L.: A Multi-points Criterion for Deterministic Parallel Global
+      Optimization Based on Gaussian Processes. Technical report, Ecole Nationale Supérieure des Mines
+      (2008)
+ [40] Glasserman, P., Tayur, S.: Sensitivity analysis for base-stock levels in multiechelon production-
+       inventory systems. Manage. Sci. 41(2), 263–281 (1995)
+ [41] Glynn, P., Juneja, S.: A large deviations perspective on ordinal optimization. In: Proceedings of the
+      2004 Winter Simulation Conference, pp. 565–573. IEEE, New York (2004)
+ [42] Glynn, P.W., Peng, Y., Fu, M.C., Hu, J.Q.: Computing sensitivities for distortion risk measures.
+    INFORMS J. Comput. 33(4), 1520–1532 (2021)
+ [43] Griebel, M. Sparse grids and related approximation schemes for higher dimensional problems. In:
+       Pardo, L.M., Pinkus, A., Endre, S., Todd, M.J. (eds.). Foundations of Computational Mathematics,
+      Santander 2005, pp. 106–161. Cambridge University Press, Cambridge (2006)
+ [44] Gruslys, A., Munos, R., Danihelka, I., Lanctot, M., Graves, A.: Memory-efﬁcient backpropagation
+      through time. In: Advances in Neural Information Processing Systems, vol. 29, pp. 4132–4140.
+      Curran Associates, Inc., New York (2016)
+ [45] Hamm, T., Steinwart, I.: Adaptive learning rates for support vector machines working on data with
+      low intrinsic dimension. Ann. Stat. 49(6), 3153–3180 (2021)
+ [46] Hashemi, F.S., Ghosh, S., Pasupathy, R.: On adaptive sampling rules for stochastic recursions. In:
+      Proceedings of the 2014 Winter Simulation Conference, pp. 3959–3970. IEEE, New York (2014)
+
+
+
+123
+
+=== PAGE 31 ===
+Review of Large-Scale Simulation Optimization
+
+
+ [47] Hernández-Lobato, J.M., Hoffman, M.W., Ghahramani, Z.: Predictive entropy search for efﬁcient
+       global optimization of black-box functions. In: Advances in Neural Information Processing Systems,
+        vol. 27, pp. 918–926. Curran Associates, Inc, New York (2014)
+ [48] Ho, Y.C., Cao, X., Cassandras, C.: Inﬁnitesimal and ﬁnite perturbation analysis for queueing
+       networks. Automatica. 19(4), 439–445 (1983)
+ [49] Hong, L.J.: Estimating quantile sensitivities. Oper. Res. 57(1), 118–130 (2009)
+ [50] Hong, L.J., Jiang, G.: Ofﬂine simulation online application: A new framework of simulation-based
+       decision making. Asia-Paciﬁc J. Oper. Res. 36(06), 1940015 (2019)
+ [51] Hong, L.J., Liu, G.: Pathwise estimation of probability sensitivities through terminating or steady-
+        state simulations. Oper. Res. 58(2), 357–370 (2009)
+ [52] Hong, L.J., Liu, G.: Simulating sensitivities of conditional value at risk. Manage. Sci. 55(2), 281–293
+      (2009)
+ [53] Hong, L.J., Nelson, B.L.: Discrete optimization via simulation using COMPASS. Oper. Res. 54(1),
+      115–129 (2006)
+ [54] Hong, L.J., Nelson, B.L.: A brief introduction to optimization via simulation. In: Proceedings of the
+      2009 Winter Simulation Conference, pp. 75–85. IEEE, New York (2009)
+ [55] Hong,  L.J., Zhang, X.: Surrogate-based simulation optimization. In: Tutorials in Operations
+      Research: Emerging Optimization Methods and Modeling Techniques with Applications, pp.
+      287–311. INFORMS, Catonsville (2021)
+ [56] Hong, L.J., Nelson, B.L., Xu, J.: Speeding up COMPASS for high-dimensional discrete optimization
+       via simulation. Oper. Res. Lett. 38(6), 550–555 (2010)
+ [57] Hong, L.J., Luo, J., Nelson, B.L.: Chance constrained selection of the best. INFORMS J. Comput.
+       27(2), 317–334 (2015)
+ [58] Hong, L.J., Fan, W., Luo, J.: Review on ranking and selection: A new perspective. Front. Eng. Manag.
+       8(3), 321–343 (2021)
+ [59] Hong, L.J., Jiang, G., Zhong, Y.: Solving large-scale ﬁxed-budget ranking and selection problems.
+    INFORMS J. Comput. 34(6), 2930–2949 (2022)
+ [60] Hong, L.J., Song, Y., Wang, T.: Fast discrete-event simulation of Markovian queueing networks
+      through Euler approximation (2024). arXiv:2402.13259
+ [61] Hunter,S.R.,Applegate,E.A.,Arora,V.,Chong,B.,Cooper,K.,Rincón-Guevara,O.,Vivas-Valencia,
+       C.: An introduction to multiobjective simulation optimization. ACM Trans. Model. Comput. Simul.
+       29(1), 1–36 (2019)
+ [62]  Jalali, H., Nieuwenhuyse, I.V.: Simulation optimization in inventory replenishment: A classiﬁcation.
+      IISE Trans. 47(11), 1217–1235 (2015)
+ [63]  Jalali, H., Van Nieuwenhuyse, I., Picheny, V.: Comparison of kriging-based algorithms for simulation
+       optimization with heterogeneous noise. Eur. J. Oper. Res. 261(1), 279–301 (2017)
+ [64]  Jaquier, N., Rozo, L.: High-dimensional Bayesian optimization via nested Riemannian manifolds. In:
+      Advances in Neural Information Processing Systems, vol. 33, pp. 20939–20951. Curran Associates,
+       Inc, New York (2020)
+ [65]  Jiang, G., Fu, M.C.: Technical note-on estimating quantile sensitivities via inﬁnitesimal perturbation
+       analysis. Oper. Res. 63(2), 435–441 (2015)
+ [66] Johnson, R., Zhang, T.: Accelerating stochastic gradient descent using predictive variance reduction.
+        In: Advances in Neural Information Processing Systems, vol. 26, pp. 315–323. Curran Associates,
+       Inc, New York (2013)
+ [67]  Kalai, A.T., Vempala, S.: Simulated annealing for convex optimization. Math. Oper. Res. 31(2),
+      253–266 (2006)
+ [68] Kandasamy, K., Schneider, J., Póczos, B.: High dimensional Bayesian optimisation and bandits via
+       additive models. In: International Conference on Machine Learning, vol. 84, pp. 298–307 (2015)
+ [69]  Kiefer, J., Wolfowitz, J.: Stochastic estimation of the maximum of a regression function. Ann. Math.
+        Stat. 23(3), 462–466 (1952)
+ [70] Kim, S.H., Nelson, B.L.: A fully sequential procedure for indifference-zone selection in simulation.
+    ACM Trans. Model. Comput. Simul. 11(3), 251–273 (2001)
+ [71] Kingma, D.P., Ba, J.: Adam: A method for stochastic optimization (2014). arXiv:1412.6980
+ [72] Kirsch, L., Schmidhuber, J.: Meta learning backpropagation and improving it. In: Advances in
+      Neural Information Processing Systems, vol. 34, pp. 14122–14134. Curran Associates, Inc, New
+      York (2021)
+
+
+                      123
+
+=== PAGE 32 ===
+                                                                                W.-W. Fan et al.
+
+
+ [73] Kleijnen, J.P.: Response surface methodology for constrained simulation optimization: An overview.
+      Simul. Model. Pract. Theory 16(1), 50–64 (2008)
+ [74] Kleijnen, J., Bettonvil, B., Persson, F.: Screening for the important factors in large discrete-event
+       simulation models: Sequential bifurcation and its applications. In: Dean, A., Lewis, S. (eds.). Screen-
+       ing: Methods for Experimentation in Industry. Drug Discovery, and Genetics, pp. 287–307. Springer,
+     New York (2006)
+ [75] Lan, G.: First-Order and Stochastic Optimization Methods for Machine Learning. Springer Nature,
+     New York (2020)
+ [76]  Li, H., Lee, L.H., Chew, E.P., Lendermann, P.: MO-COMPASS: A fast convergent search algorithm
+       for multi-objective discrete optimization via simulation. IISE Trans. 47(11), 1153–1169 (2015)
+ [77]  Li, W., Chen, N., Hong, L.J.: Dimension reduction in contextual online learning via nonparametric
+       variable selection. J. Mach. Learn. Res. 24(136), 1–84 (2023)
+ [78]  Li, X., Song, E.: Projected Gaussian markov improvement algorithm for high-dimensional discrete
+       optimization via simulation. ACM Trans. Model. Comput. Simul. 34(3), 1–29 (2024)
+ [79]  Li, Z., Fan, W., Hong, L.J.: The (surprising) sample optimality of greedy procedures for large-scale
+      ranking and selection. Manage. Sci. 71(2), 1238–1259 (2025)
+ [80] Linnainmaa, S.: The representation of the cumulative rounding error of an algorithm as a Taylor
+      expansion of the local rounding errors. Master’s thesis, University of Helsinki, Helsinki (1970)
+ [81] Liu, D.C., Nocedal, J.: On the limited memory BFGS method for large scale optimization. Math.
+      Program. 45(1–3), 503–528 (1989)
+ [82] Liu, G., Hong, L.J.: Kernel estimation of the Greeks for options with discontinuous payoffs. Oper.
+      Res. 59(1), 96–108 (2010)
+ [83] Lovász, L.: Submodular functions and convexity. In: Bachem, A., Korte, B., Grötschel, M. (eds.).
+      Mathematical Programming The State of the Art, pp. 235–257. Springer, Berlin, Heidelberg (1983)
+ [84] Luo, J., Hong, L.J., Nelson, B.L., Wu, Y.: Fully sequential procedures for large-scale ranking-and-
+       selection problems in parallel computing environments. Oper. Res. 63(5), 1177–1194 (2015)
+ [85] Marceau-Caron, G., Ollivier, Y.: Practical Riemannian neural networks (2016). arXiv:1602.08007
+ [86] Martens, J.: New insights and perspectives on the natural gradient method. J. Mach. Learn. Res.
+       21(1), 5776–5851 (2020)
+ [87] Meng, Q., Wang, S., Ng, S.H.: Combined global and local search for optimization with Gaussian
+       process models. INFORMS J. Comput. 34(1), 622–637 (2022)
+ [88] Morris, M.D.: Factorial sampling plans for preliminary computational experiments. Technometrics.
+       33(2), 161–174 (1991)
+ [89] Negoescu, D.M., Frazier, P.I., Powell, W.B.: The knowledge-gradient algorithm for sequencing
+      experiments in drug discovery. INFORMS J. Comput. 23(3), 346–363 (2011)
+ [90] Nelson, B.L., Swann, J., Goldsman, D., Song, W.: Simple procedures for selecting the best simulated
+      system when the number of alternatives is large. Oper. Res. 49(6), 950–963 (2001)
+ [91] Nemirovski, A., Juditsky, A.B., Lan, G., Shapiro, A.: Robust stochastic approximation approach to
+       stochastic programming. SIAM J. Optim. 19(4), 1574–1609 (2009)
+ [92] Ni, E.C., Hunter, S.R., Henderson, S.G.: Ranking and selection in a high performance computing
+      environment. In: Proceedings of the 2013 Winter Simulations Conference, pp. 833–845. IEEE, New
+      York (2013)
+ [93] Ni, E.C., Ciocan, D.F., Henderson, S.G., Hunter, S.R.: Efﬁcient ranking and selection in parallel
+      computing environments. Oper. Res. 65(3), 821–836 (2017)
+ [94] Norkin,  V.I., Ermoliev, Y.M., Ruszczy´nski, A.: On optimal allocation of indivisibles under
+       uncertainty. Oper. Res. 46(3), 381–395 (1998)
+ [95] Norkin, V.I., Pﬂug, G.C., Ruszczy´nski, A.: A branch and bound method for stochastic global
+       optimization. Math. Program. 83, 425–450 (1998)
+ [96] Osorio, C., Chong, L.: A computationally efﬁcient simulation-based optimization algorithm for
+       large-scale urban transportation problems. Transp. Sci. 49(3), 623–636 (2015)
+ [97] Park, H., Amari, S.I., Fukumizu, K.: Adaptive natural gradient learning algorithms for various
+       stochastic models. Neural Netw. 13(7), 755–764 (2000)
+ [98] Paszke, A., Gross, S., Chintala, S., Chana, G., Yang, E., DeVito, Z., Lin, Z., Desmaison, A., Antiga,
+        L., Lerer, A.: Automatic differentiation in pytorch. In: NIPS Workshop (2017)
+ [99] Paszke, A., Gross, S., Massa, F., Lerer, A., Bradbury, J., Chanan, G., Killeen, T., Lin, Z., Gimelshein,
+       N., Antiga, L., et al. Pytorch: An imperative style, high-performance deep learning library. In:
+
+
+123
+
+=== PAGE 33 ===
+Review of Large-Scale Simulation Optimization
+
+
+      Advances in Neural Information Processing Systems, vol. 32, pp. 8024–8035. Curran Associates,
+       Inc, New York (2019)
+[100] Paulson, E.: A sequential procedure for selecting the population with the largest mean from k normal
+       populations. Ann. Math. Stat. 35(1), 174–180 (1964)
+[101] Pearce, M., Poloczek, M., Branke, J.: Bayesian optimization allowing for common random numbers.
+      Oper. Res. 70(6), 3457–3472 (2022)
+[102]  Pei, L., Nelson, B.L., Hunter, S.: A new framework for parallel ranking & selection using an adaptive
+       standard. In: Proceedings of the 2018 Winter Simulation Conference, pp. 2201–2212. IEEE, New
+      York (2018)
+[103]  Pei, L., Nelson, B.L., Hunter, S.R.: Parallel adaptive survivor selection. Oper. Res. 72(1), 336–354
+      (2024)
+[104] Peng, Y., Fu, M.C., Hu, J.Q., Heidergott, B.: A new unbiased stochastic derivative estimator for
+       discontinuous sample performances with structural parameters. Oper. Res. 66(2), 487–499 (2018)
+[105] Peng, Y., Fu, M.C., Heidergott, B., Lam, H.: Maximum likelihood estimation by monte carlo
+       simulation: Toward data-driven stochastic modeling. Oper. Res. 68(6), 1896–1912 (2020)
+[106] Peng, Y., Xiao, L., Heidergott, B., Hong, L., Lam, H.: A new likelihood ratio method for training
+        artiﬁcial neural networks. INFORMS J. Comput. 34(1), 638–655 (2021)
+[107] Peng, Y., Chen, C.H., Fu, M.C.: Simulation optimization in the new era of AI. In: Tutorials in
+      Operations Research: Advancing the Frontiers of OR/MS: From Methodologies to Applications, pp.
+      82–108. INFORMS, Catonsville (2023)
+[108] Polyak, B.: New method of stochastic approximation type. Autom. Remote Control. 51, 937–946
+      (1990)
+[109] Polyak, B.T., Juditsky, A.B.: Acceleration of stochastic approximation by averaging. SIAM J.
+       Control. Optim. 30(4), 838–855 (1992)
+[110] Quan, N., Yin, J., Ng, S.H., Lee, L.H.: Simulation optimization via kriging: A sequential search
+       using expected improvement with computing budget constraints. IISE Trans. 45(7), 763–780 (2013)
+[111]  Rall, L.B., Corliss, G.F.: An introduction to automatic differentiation. Comput. Differ. Tech. Appl.
+       Tools. 89, 1–18 (1996)
+[112]  Raskutti, G., Wainwright, M.J., Yu, B.: Early stopping and non-parametric regression: An optimal
+       data-dependent stopping rule. J. Mach. Learn. Res. 15(1), 335–366 (2014)
+[113] Robbins, H., Monro, S.: A stochastic approximation method. Ann. Math. Stat. 22(3), 400–407 (1951)
+[114] Rolland, P., Scarlett, J., Bogunovic, I., Cevher, V.: High-dimensional Bayesian optimization via
+       additive models with overlapping groups. In: International Conference on Artiﬁcial Intelligence and
+        Statistics, pp. 298–307 (2018)
+[115] Roosta-Khorasani, F., Mahoney, M.W.: Sub-sampled Newton methods. Math. Program. 174, 293–
+      326 (2019)
+[116] Roux, N.L., Schmidt, M., Bach, F.R.: A stochastic gradient method with an exponential convergence
+        rate for ﬁnite training sets. In: Advances in Neural Information Processing Systems, vol. 2, pp.
+      2663–2671. Curran Associates, Inc, New York (2012)
+[117] Rumelhart, D.E., Hinton, G.E., Williams, R.J.: Learning representations by back-propagating errors.
+       Nature. 323(6088), 533–536 (1986)
+[118] Salemi, P.L., Song, E., Nelson, B.L., Staum,  J.: Gaussian Markov random ﬁelds for discrete
+       optimization via simulation: Framework and algorithms. Oper. Res. 67(1), 250–266 (2019)
+[119] Schraudolph, N.N.: Fast curvature matrix-vector products for second-order gradient descent. Neural
+      Comput. 14(7), 1723–1738 (2002)
+[120] Schraudolph, N.N., Yu,  J., Günter, S.: A stochastic quasi-Newton method for online convex
+       optimization. In: Artiﬁcial Intelligence and Statistics, pp. 436–443 (2007)
+[121] Semelhago, M., Nelson, B.L., Song, E., Wächter, A.: Rapid discrete optimization via simulation
+      with Gaussian Markov random ﬁelds. INFORMS J. Comput. 33(3), 915–930 (2021)
+[122] Shah, A., Ghahramani, Z.: Parallel predictive entropy search for batch global optimization of expen-
+       sive objective functions. In: Advances in Neural Information Processing Systems, vol. 28, pp.
+      3330–3338. Curran Associates, Inc, New York (2015)
+[123] Shen, H., Hong, L.J., Zhang, X.: Ranking and selection with covariates for personalized decision
+      making. INFORMS J. Comput. 33(4), 1500–1519 (2021)
+[124]  Shi, L., Olafsson, S.: Nested partitions method for global optimization. Oper. Res. 48(3), 390–407
+      (2000)
+
+
+                      123
+
+=== PAGE 34 ===
+                                                                                W.-W. Fan et al.
+
+
+[125]  Shi, W., Chen, X., Shang, J.: An efﬁcient Morris method-based framework for simulation factor
+       screening. INFORMS J. Comput. 31(4), 745–770 (2019)
+[126] Snoek, J., Larochelle, H., Adams, R.P.: Practical Bayesian optimization of machine learning algo-
+       rithms. In: Advances in Neural Information Processing Systems, vol. 25, pp. 2951–2959. Curran
+       Associates, Inc, New York (2012)
+[127]  Spall, J.C.: Feedback and weighting mechanisms for improving Jacobian estimates in the adaptive
+      simultaneous perturbation algorithm. IEEE Trans. Autom. Control. 54(6), 1216–1229 (2009)
+[128]  Srinivas, N., Krause, A., Kakade, S., Seeger, M.: Gaussian process optimization in the bandit setting:
+     No regret and experimental design. In: Proceedings of the 27th International Conference on Machine
+       Learning, pp. 1015–1022. Omnipress, Madison (2010)
+[129] Stone, C.J.: Optimal global rates of convergence for nonparametric regression. Ann. Stat. 10(4),
+      1040–1053 (1982)
+[130] Sun, L., Hong, L., Hu, Z.: Balancing exploitation and exploration in discrete optimization via
+       simulation through a Gaussian process-based search. Oper. Res. 62(6), 1416–1438 (2014)
+[131] Tieleman, T., Hinton, G.: Lecture 6.5–RMSprop: Divide the gradient by a running average of its
+       recent magnitude. COURSERA: Neural Netw. Mach. Learn. 4, 26–31 (2012)
+[132] van Merriënboer, B., Wiltschko, A.B., Moldovan, D.: Tangent: automatic differentiation using source
+      code transformation in python (2017). arXiv:1711.02712
+[133] Wan, H., Ankenman, B.E., Nelson, B.L.: Controlled sequential bifurcation: A new factor-screening
+      method for discrete-event simulation. Oper. Res. 54(4), 743–755 (2006)
+[134] Wan, H., Ankenman, B.E., Nelson, B.L.: Improving the efﬁciency and efﬁcacy of controlled
+       sequential bifurcation for simulation factor screening. INFORMS J. Comput. 22(3), 482–492 (2010)
+[135] Wang, H.: Retrospective optimization of mixed-integer stochastic systems using dynamic simplex
+       linear interpolation. Eur. J. Oper. Res. 217(1), 141–148 (2012)
+[136] Wang, J., Clark, S.C., Liu, E., Frazier, P.I.: Parallel Bayesian global optimization of expensive
+       functions. Oper. Res. 68(6), 1850–1865 (2020)
+[137] Wang, L., Demeulemeester, E.: Simulation optimization in healthcare resource planning: A literature
+       review. IISE Trans. 55(10), 985–1007 (2023)
+[138] Wang, T., Hong, L.J.: Large-scale inventory optimization: A recurrent neural networks-inspired
+       simulation approach. INFORMS J. Comput. 35(1), 196–215 (2023)
+[139] Wang, X., Hong, L.J., Jiang, Z., Shen, H.: Gaussian process-based random search for continuous
+       optimization via simulation. Oper. Res. 73(1), 385–407 (2025)
+[140] Wang, Z., Hutter, F., Zoghi, M., Matheson, D., De Feitas, N.: Bayesian optimization in a billion
+      dimensions via random embeddings. J. Artif. Intell. Res. 55, 361–387 (2016)
+[141] Wu, J., Frazier, P.: The parallel knowledge gradient method for batch Bayesian optimization. In:
+      Advances in Neural Information Processing Systems, vol. 29, pp. 3134–3142. Curran Associates,
+       Inc, New York (2016)
+[142] Xie, J., Frazier, P.I., Chick, S.E.: Bayesian optimization via simulation with pairwise sampling and
+       correlated prior beliefs. Oper. Res. 64(2), 542–559 (2016)
+[143] Xu, J., Nelson, B.L., Hong, J.L.: Industrial strength COMPASS: a comprehensive algorithm and
+       software for optimization via simulation. ACM Trans. Model. Comput. Simul. 20(1), 1–29 (2010)
+[144] Xu, J., Nelson, B.L., Hong, L.J.: An adaptive hyperbox algorithm for high-dimensional discrete
+       optimization via simulation problems. INFORMS J. Comput. 25(1), 133–146 (2013)
+[145] Xu, W.L., Nelson, B.L.: Empirical stochastic branch-and-bound for optimization via simulation.
+      IISE Trans. 45(7), 685–698 (2013)
+[146] Yang, L., Lv, S., Wang, J.: Model-free variable selection in reproducing kernel Hilbert space. J.
+      Mach. Learn. Res. 17(82), 1–24 (2016)
+[147] Yang, Y., Dunson, D.: Bayesian manifold regression. Ann. Stat. 44(2), 876–905 (2013)
+[148]  Zeiler, M.D.: Adadelta: An adaptive learning rate method (2012). arXiv:1212.5701
+[149] Zhang, H., Zheng, Z., Lavaei, J.: Gradient-based algorithms for convex discrete optimization via
+       simulation. Oper. Res. 71(5), 1815–1834 (2023)
+[150] Zhang, H., Zheng, Z., Lavaei, J.: Stochastic localization methods for convex discrete optimization
+       via simulation. Oper. Res. 73(2), 927–948 (2025)
+[151] Zhang, Q., Hu, J.: Actor-critic-like stochastic adaptive search for continuous simulation optimization.
+      Oper. Res. 70(6), 3519–3537 (2022)
+
+
+
+123
+
+=== PAGE 35 ===
+Review of Large-Scale Simulation Optimization
+
+
+[152] Zhang, S., Xu, J., Lee, L.H., Chew, E.P., Wong, W.P., Chen, C.H.: Optimal computing budget
+       allocation for particle swarm optimization in stochastic optimization. IEEE Trans. Evol. Comput.
+       21(2), 206–219 (2017)
+[153] Zhong, Y., Hong, L.J.: Knockout-tournament procedures for large-scale ranking and selection in
+        parallel computing environments. Oper. Res. 70(1), 432–453 (2022)
+[154] Zhong, Y., Liu, S., Luo, J., Hong, L.J.: Speeding up Paulson’s procedure for large-scale problems
+       using parallel computing. INFORMS J. Comput. 34(1), 586–606 (2022)
+[155] Zhou, C., Ma, N., Cao, X., Lee, L.H., Chew, E.P.: Classiﬁcation and literature review on the inte-
+       gration of simulation and optimization in maritime logistics studies. IISE Trans. 53(10), 1157–1176
+      (2021)
+[156] Zhou, E., Bhatnagar, S.: Gradient-based adaptive stochastic search for simulation optimization over
+      continuous space. INFORMS J. Comput. 30(1), 154–167 (2017)
+[157] Zhou, T., Fields, E., Osorio, C.: A data-driven discrete simulation-based optimization algorithm for
+       car-sharing service design. Transp. Res. Part B Methodol. 178, 102818 (2023)
+
+
+
+
+
+                      123

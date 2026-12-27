@@ -1,0 +1,1561 @@
+
+=== PAGE 1 ===
+                            Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+                                           Contents lists available at ScienceDirect
+
+                Comput. Methods Appl. Mech. Engrg.
+
+
+                                     journal homepage: www.elsevier.com/locate/cma
+
+
+
+Heteroscedastic Gaussian Process Regression for material
+structure–property relationship modeling
+Ozge Ozbayram a,∗, Audrey Olivier b, Lori Graham-Brady a
+
+a Department of Civil and Systems Engineering, Johns Hopkins University, United States of America
+b Sonny Astani Department of Civil and Environmental Engineering, University of Southern California, United States of America
+
+
+A R T I C L E   I N F O           A B S T R A C T
+
+
+Keywords:                                       Uncertainty quantification is a critical aspect of machine learning models for material property
+Gaussian Process Regression                         predictions. Gaussian Process Regression (GPR) is a popular technique for capturing uncer-
+Heteroscedasticity                                      tainties, but most existing models assume homoscedastic aleatoric uncertainty (noise), which
+Uncertainty quantification                   may not adequately represent the heteroscedastic behavior observed in real-world datasets. Het-
+Materials modeling
+                                                   eroscedasticity arises from various factors, such as measurement errors and inherent variability
+                                                   in material properties. Ignoring heteroscedasticity can lead to lower model performance, biased
+                                                uncertainty estimates, and inaccurate predictions. Existing Heteroscedastic Gaussian Process
+                                               Regression (HGPR) models often employ complicated structures to capture input-dependent
+                                                noise but may lack interpretability. In this paper, we propose an HGPR approach that combines
+                                   GPR with polynomial regression-based noise modeling to capture and quantify uncertainties
+                                                   in material property predictions while providing interpretable noise models. We demonstrate
+                                               the effectiveness of our approach on both synthetic and physics-based simulation datasets,
+                                                including mechanical properties (effective stress) of porous materials. We also introduce an
+                                           approximated expected log predictive density method for model selection, which eliminates
+                                               the need for retraining the model during leave-one-out cross-validation, allowing for efficient
+                                            hyperparameter tuning and model evaluation. By capturing heteroscedastic behavior, enhancing
+                                                      interpretability, and improving model selection, our approach contributes to the development
+                                                   of more robust and reliable machine learning models for material property predictions, enabling
+                                            informed decision-making in material design and optimization.
+
+
+
+
+1. Introduction
+
+
+   Uncertainty quantification (UQ) plays a crucial role in assessing the reliability and robustness of machine learning models,
+particularly in the context of material property predictions to improve the reliability of materials predictions and decisions [1].
+Two main types of uncertainties are often considered: epistemic uncertainty, which arises from the lack of knowledge or limited
+data, and aleatoric uncertainty, which stems from the inherent randomness or variability in the system [2,3]. Modeling material
+structure–property relationships requires considering both types of uncertainties [4].
+   Various approaches have been employed to address UQ based on machine learning tools in the context of solid mechanics.
+Probabilistic learning techniques are used to address complex material behaviors and uncertainties, to identify material parameters
+in additively manufactured structures [5], simulate multiscale nonlinear random materials [6], and approximate fracture paths
+in random heterogeneous materials [7]. While recent efforts [8–10] have demonstrated that Bayesian neural networks, which
+
+
+  ∗Corresponding author.
+     E-mail address:  oozbayr1@jh.edu (O. Ozbayram).
+
+https://doi.org/10.1016/j.cma.2024.117326
+Received 15 June 2024; Received in revised form 9 August 2024; Accepted 19 August 2024
+Available online 26 August 2024
+0045-7825/© 2024 Elsevier B.V. All rights are reserved, including those for text and data mining, AI training, and similar technologies.
+
+=== PAGE 2 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 1. Scatter plot of effective stress values versus void volume fraction obtained from 2D ABAQUS simulations for microstructures with elliptical voids of
+different aspect ratios. Despite having the same void volume fraction, the microstructures with elongated voids (aspect ratio 3, (a)) exhibit a larger range of
+effective stress values compared to those with circular voids (aspect ratio 1, (b)), illustrating the heteroscedastic behavior of the predicted effective stress.
+
+
+
+place probability distributions over neural network weights, can be effective at capturing epistemic uncertainties, Gaussian Process
+Regression (GPR) is better suited for scenarios with limited data. GPR inherently captures uncertainties associated with the model’s
+outputs, and, unlike neural networks, they can provide reliable predictions and uncertainty estimates with smaller sample sizes,
+which is often a concern in materials science and solid mechanics problems. GPR has been successfully applied to various material
+design problems [11–19]. Recently, latent map Gaussian processes have been utilized for multi-fidelity modeling, enhancing the
+ability to handle mixed categorical and numerical inputs while improving the accuracy of predictions by learning relations between
+data sources in a manifold [20–23].
+   Most existing GPR models assume homoscedastic aleatoric uncertainty (noise), meaning that the noise variance is constant across
+all input values [24]. This assumption may not adequately capture the varying noise levels often observed in real-world datasets.
+In the context of material property predictions (surrogate modeling), aleatoric uncertainty often results from stochastic mechanical,
+geometric and/or loading properties that are not adopted as explanatory inputs to the surrogate model. As an example, Fig. 1
+illustrates an example where aleatoric uncertainty results from the random placement and orientation of microstructural features
+within the material, such as voids or inclusions, and the heteroscedastic behavior emerges because the spatial distribution and
+shape characteristics of microstructural features significantly influence the overall material properties. The scatter plot shows the
+relationship between effective stress values and void volume fraction, derived from 2D ABAQUS simulations of microstructures
+containing elliptical voids with varying aspect ratios. Although the boundary conditions remain unchanged, the effective stress values
+exhibit heteroscedasticity based on the void placement, orientation, and the aspect ratio of the elliptical axes. This heteroscedastic
+behavior can be understood through the concept of scale separation. For example, compared to microstructures with circular voids
+(aspect ratio of 1), microstructures with elliptical voids of aspect ratio of 3 exhibit greater scatter, or aleatoric uncertainty, in
+the predicted effective stress, in particular for higher volume fraction of voids. This increased heteroscedasticity suggests that the
+representative volume element (RVE) for microstructures with elongated voids should be larger to maintain effective scale separation
+and emphasizes the importance of capturing and modeling the heteroscedastic behavior in material property predictions.
+   Ignoring heteroscedasticity and assuming a constant noise variance can lead to suboptimal model performance, biased uncertainty
+estimates, and inaccurate predictions, especially in regions of the input parameter space with high heteroscedasticity [25,26]. For
+example, an assumption of homoscedasticity would assign the same level of variability in effective stress to every volume fraction and
+every aspect ratio in Fig. 1, which is clearly inaccurate. This can have significant implications for material design and optimization,
+as it may lead to incorrect decisions and suboptimal material properties. To address this limitation, it is essential to develop GPR
+models that can effectively capture and account for heteroscedastic noise in the data.
+   The existing literature on Heteroscedastic Gaussian Process Regression (HGPR) models often employs sophisticated model
+structures to capture input-dependent noise. For example, [27–30] combine multiple GPR models to predict heteroscedastic
+uncertainty for the permeability of porous membranes, the amorphicity of 3D-printed specimens, and the remaining useful life
+of industrial machinery. Another approach uses a sparse kernel in the GPR model to make noise-dependent variance predictions
+for plastic structural analysis [31]. Additionally, some methods integrate support vector regression (SVR) and extreme learning
+machine (ELM) to predict variance in GPR models to account for heteroscedasticity [32]. Another HGPR method proposes a
+scalable adaptive batch sampling scheme that minimizes the uncertainty in the optimal design by actively deciding when to
+replicate and when to explore new sampling locations, specifically addressing heteroscedastic noise in simulation models [33].
+Additionally, a non-stationary HGPR model using Gibbs kernel has been proposed to separate aleatoric and epistemic uncertainties,
+
+                                                                2
+
+=== PAGE 3 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+demonstrating effectiveness in active learning scenarios [34]. For multi-objective optimization in expensive robotic experiments,
+variational HGPR has been employed to handle input-dependent noise, effectively balancing exploration and exploitation [35].
+Other HGPR methods for large simulation experiments have also emerged, leveraging the Woodbury identity for computational
+efficiency and incorporating latent variable processes to model input-dependent noise in sequential design schemes [36,37].
+   While these approaches have shown promising results, they often rely on complex model architectures, which can make it difficult
+to directly interpret the relationship between the input features and the predicted noise variance. As a result, it becomes challenging
+to gain insights into the underlying physical mechanisms driving the heteroscedastic behavior and make informed decisions based
+on the model’s predictions.
+    Interpretability and simplicity are essential considerations when developing machine learning models for material science
+applications [38]. Interpretability allows gaining insights into the underlying factors that contribute to the variability in materials
+properties, facilitating the development of targeted strategies for material design and optimization [39]. From an uncertainty
+quantification (UQ) perspective, interpretable models are crucial for several reasons. They are used to identify key sources of
+uncertainty, helping prioritize data collection efforts and experimental design. They allow for validation of uncertainty estimates
+against domain knowledge and physical constraints. Interpretable models facilitate informed decision-making in risk assessment and
+robust design by providing clear insights into prediction reliability [40]. Additionally, they guide model improvement by clarifying
+the nature and sources of uncertainties [41]. While Gaussian Process (GP) models have been shown to offer good interpretability
+in literature, including analytical variance-based global sensitivity analysis in GPs [42–44], there remains a need for methods that
+can explicitly model and interpret heteroscedastic noise in materials design contexts.
+   Simplicity, on the other hand, allows for a more straightforward training process [45]. For example, a one-shot approach
+can be used instead of iterative training of multiple GPs, which can be computationally expensive and time-consuming. Overly
+complex heteroscedastic models - those with elaborate structures such as nested Gaussian Processes or integrate different machine
+learning techniques (like SVR or ELM) - often lack interpretability and computational simplicity in exchange of potentially increased
+predictive power. The intricate nature of these models may lead to an imbalance in predictive performance, causing a trade-off
+in accuracy of mean and variance predictions. They are susceptible to incorrectly capturing varying patterns in the data with
+elaborate noise patterns rather than appropriate mean fits, potentially compromising the overall reliability of the model’s outputs.
+It is thus desirable to use the simplest uncertainty predictor that can adequately capture heteroscedasticity while still allowing
+accurate mean predictions. Simplicity also enables the separation of aleatory and epistemic uncertainties, which is important for
+accurate propagation of uncertainties in material property predictions, and to guide the allocation of computational and experimental
+resources towards regions of high epistemic uncertainty.
+   To address the challenges of heteroscedasticity, interpretability, and simplicity, we propose an HGPR approach that combines
+advanced microstructure characterization techniques with input-dependent noise modeling through polynomial regression. By
+leveraging polynomial regression for noise modeling, we enhance the interpretability and simplicity of the HGPR model, enabling
+a better understanding of the factors contributing to heteroscedasticity in the data. Our approach aims to capture and quantify
+uncertainties in material property predictions while providing a clear functional relationship between the input features and the
+noise variance. We demonstrate the effectiveness of our approach on both a simple one-dimensional function and on a dataset
+of microstructures and the associated predictions of effective stress from finite elements (FE), demonstrating its ability to provide
+accurate mean predictions and reliable uncertainty estimates.
+   This paper is organized as follows: Section 2 introduces the mathematical formulation of our proposed HGPR approach. Section 3
+demonstrates the effectiveness of our approach on a synthetic one-dimensional problem. Section 4 presents the application of our
+approach to a physics-based simulation dataset. Finally, Section 5 concludes the paper and discusses future research directions.
+
+
+2. Heteroscedastic Gaussian process regression model
+
+
+   In this study, we propose a heteroscedastic Gaussian Process Regression (HGPR) model for capturing input-dependent noise
+patterns in materials modeling. The approach extends the standard Gaussian Process Regression framework by incorporating
+a polynomial regression method to model the heteroscedastic noise, enhancing uncertainty quantification while preserving the
+simplicity and interpretability of the model. We also introduce prior distributions for hyperparameters to guide the learning process
+and improve model performance, particularly in situations with limited training data. To enable efficient model selection, we employ
+an approximated Expected Log Predictive Density (ELPD) algorithm that balances model complexity and predictive performance.
+Additionally, we introduce rescaling for predictions to facilitate interpretation and decision-making.
+
+
+2.1. Quantifying epistemic and aleatoric uncertainties with Gaussian processes
+
+
+   The current formulation assumes the following probability model for the data:
+
+    𝑦= 𝑓(𝐱) + 𝜖;  𝜖∼(0, 𝜎2(𝐱))                                                                                             (1)
+
+where 𝐱is a 𝑝-dimensional input, 𝑦a one-dimensional output, and 𝜎2(𝐱) denotes the noise level, that is, the aleatoric uncertainty.
+We model the underlying input–output mapping via a Gaussian Process (GP) [46]. In building distributions over functions, GPs can
+quantify lack of knowledge about the true underlying input-mapping function, that is, the epistemic uncertainty.
+   More specifically, we model the underlying function using a GP prior:
+
+     𝑓∼(𝑚(𝐱), 𝑘(𝐱, 𝐱′))                                                                                                       (2)
+
+                                                                3
+
+=== PAGE 4 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+where the mean function 𝑚(𝐱), assumed to be zero, and the covariance function 𝑘(𝐱, 𝐱′) of a real process 𝑓(𝐱) are defined as:
+
+      𝑚(𝐱) = E[𝑓(𝐱)] = 0                                                                                                         (3)
+
+       𝑘(𝐱, 𝐱′) = E[(𝑓(𝐱) −𝑚(𝐱))(𝑓(𝐱′)] −𝑚(𝐱′)) = E[𝑓(𝐱)𝑓(𝐱′)]                                                                     (4)
+
+The mean function 𝑚(𝐱), assumed to be zero in this work, predicts the expected value of the function, while the covariance function
+𝑘(𝐱, 𝐱′) measures the correlation between function points 𝑓(𝐱) and 𝑓(𝐱′) at input points 𝐱and 𝐱′.
+   To effectively manage multiple input dimensions, the covariance function is adapted using an Automatic Relevance Determination
+Radial Basis Function (ARD-RBF) kernel [47]. It allows the model to adjust the influence of each dimension independently by scaling
+the input variables with different length scales 𝑙in a diagonal matrix Λ, as follows:
+               (                 )
+                                                                                                                                  (5)       𝑘(𝐱, 𝐱′) = exp −12(𝐱−𝐱′)𝑇Λ−1(𝐱−𝐱′)
+           ⎡ 𝑙1   0 …   0 ⎤
+           ⎢ 0    𝑙2 …   0 ⎥    Λ = ⎢                ⎥                                                                                                     (6)
+           ⎢ ⋮   ⋮  ⋱   ⋮ ⎥
+                       ⎢⎣           0   0 …    𝑙𝑝 ⎥⎦
+The length scales 𝑙1, 𝑙2, … , 𝑙𝑝are learned from the data during the training process, which is described further in Section 2.2.2. As
+a result, the ARD-RBF kernel allows the model to independently adjust the influence of each input dimension on the covariance,
+providing flexibility in capturing complex patterns and interactions in the data.
+   While the ARD-RBF kernel was chosen for its versatility in capturing smooth functions, we also explored alternative kernels to
+validate our selection. Specifically, we tested Matern 1.5 and 2.5 kernels. Our analysis revealed that these kernels exhibited similar
+performance trends to the ARD-RBF kernel for the case studies in this work. As a result, we used ARD-RBF kernel throughout this
+work.
+   Under known covariance models  𝑘(⋅, ⋅) and 𝜎2(⋅) (known form and hyperparameters), and assuming zero mean, the joint
+distribution of the training outputs 𝐲and test outputs 𝐟∗(at new, unseen inputs 𝐗∗) is:
+     [𝐲 ]    ([0] [𝐾(𝐗, 𝐗) + 𝑑𝑖𝑎𝑔(𝜎2(𝐗))         𝐾(𝐗, 𝐗∗)      ])     ∼           ,                                                                                                            (7)
+          𝐟∗         0         𝐾(𝐗∗, 𝐗)        𝐾(𝐗∗, 𝐗∗) + 𝑑𝑖𝑎𝑔(𝜎2(𝐗∗))
+where 𝐗∈R𝑁×𝑝and 𝐗∗∈R𝑀×𝑝denote matrices of 𝑁training and 𝑀test input points, respectively, (cross-)covariance matrices
+𝐾(𝐗, 𝐗) ∈R𝑁×𝑁, 𝐾(𝐗, 𝐗∗) ∈R𝑁×𝑀and so forth are computed using the ARD-RBF kernel function, and 𝜎2(𝐗) is the inherent noise in
+the data (aleatoric uncertainty). Using the fact that the Gaussian distribution is closed under conditioning, the posterior predictive
+distribution for the test outputs 𝐟∗, given the training inputs 𝐗, training outputs 𝐲, and test inputs 𝐗∗, is given by:
+       𝐟∗|𝐗, 𝐲, 𝐗∗∼(𝐟∗, Cov(𝐟∗))                                                                                                 (8)
+     𝐟∗= 𝐾(𝐗∗, 𝐗)⊤(𝐾(𝐗, 𝐗) + 𝑑𝑖𝑎𝑔(𝜎2(𝐗)))−1𝐲                                                                                  (9)
+       Cov(𝐟∗) = 𝐾(𝐗∗, 𝐗∗) −𝐾(𝐗∗, 𝐗)⊤(𝐾(𝐗, 𝐗) + 𝑑𝑖𝑎𝑔(𝜎2(𝐗)))−1𝐾(𝐗∗, 𝐗) + 𝑑𝑖𝑎𝑔(𝜎2(𝐗∗))                                      (10)
+
+where 𝐟∗is the mean prediction and Cov(𝐟∗) is the covariance matrix of the predicted outputs.
+   As more data points are observed, the covariance matrices 𝐾, computed using Eq. (5), will converge to the true underlying
+correlations, making the predictions from Eqs. (9) and (10) more accurate, and reducing the variance of the posterior predictive
+distribution. However, the aleatoric uncertainty, captured by the noise term 𝜎2(𝐗), remains unchanged as it is inherent to the data
+generation process.
+   The posterior predictive covariance Cov(𝐟∗), given in Eq. (10), can be decomposed into an epistemic and aleatoric components.
+The predicted epistemic uncertainty arises from lack of knowledge or limited data:
+
+       𝐶𝑜𝑣(𝐟∗)𝑒𝑝𝑖𝑠= 𝐾(𝐗∗, 𝐗∗) −𝐾(𝐗, 𝐗∗)𝑇[𝐾(𝐗, 𝐗) + 𝑑𝑖𝑎𝑔(𝜎2(𝐗))]−1𝐾(𝐗, 𝐗∗)                                                 (11)
+
+In the above, the term 𝐾(𝐗∗, 𝐗∗) represents the prior uncertainty at test points 𝐗∗, which is reduced as more data points are observed,
+based on the similarity between the test inputs and the training data, captured by the cross-covariance term 𝐾(𝐗, 𝐗∗).
+   The aleatoric uncertainty, which stems from the inherent noise or variability in the data, is captured by the noise term
+
+      𝐶𝑜𝑣(𝐟∗)𝑎𝑙𝑒= 𝑑𝑖𝑎𝑔(𝜎2(𝐗∗))                                                                                           (12)
+
+which does not depend on the training data 𝐗and is thus not reduced as more data becomes available, unlike the epistemic term.
+Most works on GPs assume either noise-free observations or homoscedasticity, where 𝜎2(𝐗) = 𝑘2al and 𝑘al is a hyperparameter
+optimized alongside the kernel length scales. However, as previously mentioned, this assumption is inaccurate for many real-world
+datasets. It leads to inappropriate predictions of both aleatory and epistemic uncertainties. This inaccuracy arises from the fact that
+the epistemic uncertainty, 𝐶𝑜𝑣(𝐟∗)𝑒𝑝𝑖𝑠(Eq. (11)), is influenced by the aleatory noise 𝜎2(𝐗) evaluated at the training data points 𝐗,
+as shown in Eq. (1). When the noise is incorrectly assumed to be homoscedastic, it can distort the model’s understanding of both
+the inherent data variability and the uncertainty due to limited observations.
+   Developing effective heteroscadastic GP models, however, is not trivial. GPs are highly flexible function approximators, and
+combining them with highly complex noise models can lead to over-estimation of the noise variance and under-fitting of the
+
+                                                                4
+
+=== PAGE 5 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+mean predictions or vice-versa. In this work, we propose a heteroscadastic noise model based on polynomial regression to preserve
+interpretability (Section 2.2.1), and leverage regularization (Section 2.2.2) and efficient model selection (Section 2.2.3) to tackle
+the challenges previously mentioned, thus improving prediction of both the inherent variability in the data (aleatoric uncertainty)
+and the model’s confidence based on the available data (epistemic uncertainty).
+
+
+2.2. An interpretable heteroscedastic Gaussian process model
+
+
+2.2.1. Modeling heteroscedasticity with polynomial regression
+   To capture the heteroscedastic noise in the data, we model the noise variance using polynomial regression. By incorporating
+terms up to the 𝑑th degree, our model can capture complex, input-dependent noise patterns while maintaining interpretability. This
+noise variance for a one-dimensional input space is modeled as:
+
+                                                                    2
+                                    ⎛       ⎛⎡ 𝜃1 ⎤ 𝑇⎡ 𝑥 ⎤ ⎞⎞
+                                    ⎜       ⎜⎢                                                ⎥  ⎢ 𝑥2 ⎥ ⎟⎟                                                𝜃2      𝜎2(𝐗) = (𝑘al exp (𝜽⊤𝐗(𝑑)))2 = ⎜𝑘al 𝑒𝑥𝑝 ⎜⎢  ⎥  ⎢  ⎥ ⎟⎟                                                                  (13)
+                                    ⎜       ⎜⎢ ⋮ ⎥  ⎢ ⋮ ⎥ ⎟⎟
+                                                 𝑥𝑑                                               𝜃𝑑 ⎥⎦   ⎢⎣                                                                       ⎜⎝              ⎜⎝⎢⎣                                                                                                            ⎥⎦ ⎟⎠⎟⎠
+where 𝐗(𝑑) is the input matrix augmented with its powers up to the 𝑑th degree, 𝜽∈R𝑑is a vector of polynomial coefficients, and
+𝑘al > 0 is a scaling factor. The exponential function ensures the positivity of the noise variance. When 𝑑= 0, the model reduces to
+the homoscedastic noise case, making it a special case of our framework.
+   For multi-dimensional input spaces, the noise model is extended to accommodate multi-feature learning:
+      𝜎2(𝐗) = (𝑘al exp (𝜽⋅𝐗(𝑑)))2                                                                                         (14)
+               ⎛       ⎛⎡ 𝜃11   𝜃12 …   𝜃1𝑝 ⎤  ⎡ 𝑥1   𝑥2 …   𝑥𝑝 ⎤⎞ ⎞2
+                      ⎜                       ⎢                                            ⎥               ⎜                                               ⎢                                                                 ⎥                                                                  ⎟                                                                   ⎟                                              𝑥2                                                   𝑥2
+                                                           1                                                                 2 …   𝑥2𝑝        =                      ⎜                       ⎢ 𝜃21   𝜃22 …   𝜃2𝑝                                            ⎥ ⋅                                               ⎢                                                                 ⎥                                                                  ⎟                                                                   ⎟                                                       (15)               ⎜ 𝑘al exp
+               ⎜       ⎜⎢ ⋮    ⋮  ⋱   ⋮ ⎥  ⎢ ⋮    ⋮  ⋱   ⋮ ⎥⎟ ⎟
+                …   𝜃𝑑𝑝 ⎥⎦   ⎢⎣𝑥𝑑1   𝑥𝑑2                              ⎜⎝             ⎜⎝⎢⎣ 𝜃𝑑1   𝜃𝑑2                          …   𝑥𝑑𝑝 ⎥⎦⎟⎠ ⎟⎠
+        (    ( 𝑑   𝑝    ))2
+         ∑ ∑
+        =   𝑘al exp          𝜃𝑖𝑗𝑥𝑖𝑗                                                                                      (16)
+                              𝑖=1 𝑗=1
+
+where 𝑝denotes the feature index of the multi-dimensional input. This formulation captures noise characteristics that vary across
+different features and offers clear insights into how individual features contribute to variability. We neglect cross-terms to mitigate
+the associated increase in computational time (parameters 𝜃must be optimized as explained in the next section) and to preserve
+interpretability.
+   Substituting Eq. (14) into Eqs. (9) and (10), the predictive distribution in Eq. (8) now achieves a practical trade-off between
+interpretability and capturing inter-dependence by combining a Gaussian Process Regression model for mean prediction, allowing for
+flexible modeling of non-linear relationships between the features, with interpretable polynomial regression, neglecting cross-terms,
+for noise modeling.
+   Both the kernel 𝑘(⋅, ⋅) and noise model 𝜎2(⋅) depend on some hyperparameters that are typically not known a priori and
+must be learned from data. For homoscedastic models, hyperparameter tuning is typically performed by maximizing the marginal
+likelihood [46]. Herein, to avoid learning overly complex noise models that would under-fit the mean, we leverage regularization
+and model selection via the expected log-predictive density.
+
+
+2.2.2. Regularization with prior distributions
+  We employ Maximum A Posteriori (MAP) estimation, which combines the likelihood of the data with prior distributions on the
+hyperparameters. Regularization terms in the loss function for each hyperparameter are found by assigning prior distributions. The
+MAP estimate is obtained by minimizing the following loss function:
+                   ∑
+        Loss(𝑙, 𝜽, 𝑘al) = −(𝑙, 𝜽, 𝑘al) + 𝑅𝜃(𝜃) + 𝑅𝑘al(𝑘al) +      𝑅𝑙(𝑙𝑖)                                                            (17)
+                                                                𝑖=1∶𝑝
+
+where 𝑅𝜃(𝜃), 𝑅𝑘al(𝑘al), and 𝑅𝑙(𝑙𝑖) are the regularization terms for the polynomial coefficients, scaling factor, and length scale,
+respectively, and 𝑝denotes the number of features in the dataset. The log-likelihood function (𝑙, 𝜽, 𝑘al), which is dependent on
+the hyperparameters, is given by:
+       (𝑙, 𝜽, 𝑘al) = −1 𝐲⊤(𝐾(𝐗, 𝐗) + 𝜎2(𝐗)𝐈)−1𝐲−1 log |𝐾(𝐗, 𝐗) + 𝜎2(𝐗)𝐈| −𝑁 log(2𝜋)                                        (18)                   2                        2                      2
+The MAP loss function can be interpreted in a Bayesian framework. The negative log-likelihood term, −(𝑙, 𝜽, 𝑘al), represents the
+fit to the data, while the regularization terms correspond to the negative log of prior distributions on the hyperparameters. This
+approach allows us to incorporate prior knowledge or preferences about the hyperparameter values into our optimization procedure.
+   In a GP setting, typically, a flat prior over the hyperparameters is assumed, and the optimum values are found by maximizing
+the log marginal likelihood. However, when dealing with limited training data, setting prior distributions for the hyperparameters
+
+                                                                5
+
+=== PAGE 6 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 2. Prior distributions of the hyperparameters, 𝑙, 𝑘al, 𝜽((a),(b), and (c) respectively), illustrating how the priors are expected to influence the learning and
+to guide the optimization process towards stable solutions.
+
+
+
+can provide a reasonable range of values, improve the model’s performance, and guide the learning process towards stable and
+interpretable solutions.
+   The prior distributions for the parameters 𝑘al and 𝑙are assumed to be log-normal to ensure positivity, and for the polynomial
+coefficients 𝜽are assumed to be normally distributed. The parameters of these distributions are plotted in Fig. 2 and kept constant
+throughout this work. They were chosen by sampling from these distributions, and visualizing the corresponding prior GP functions
+(affected by the lengthscale parameters which govern the kernel 𝑘(⋅, ⋅)) and prior noise functions 𝜎2(⋅) (affected by parameters
+𝑘al, 𝜽). For instance, since the number of components of 𝜽increases with the number of input features, we found that choosing a
+prior variance for 𝜽that decreases with the number of features helps to avoid unnaturally high values of the noise variance 𝜎2(⋅).
+  A more detailed derivation for 𝜆2𝜃and selection of 𝜆2𝑘𝑎𝑙and 𝜆2𝑙is provided in Appendix B.
+   Based on the chosen prior distributions for each hyperparameter, as shown in Fig. 2, the regularization terms in the loss function
+are derived as follows:
+      𝑅𝜃(𝜃) = −1 ‖𝜽‖22                                                                                                 (19)
+                2𝜆2𝜃
+              √       (𝑙𝑛(𝑘𝑎𝑙) −𝜇𝑘𝑎𝑙)2
+       𝑅𝑘𝑎𝑙(𝑘𝑎𝑙) = −𝑙𝑛(𝑘𝑎𝑙𝜆𝑘𝑎𝑙  2𝜋) −                                                                                      (20)                                        2𝜆2
+                                                                 𝑘𝑎𝑙
+           √           −𝜇𝑙)2        𝑅𝑙(𝑙𝑖) = −𝑙𝑛(𝑙𝑖𝜆𝑙  2𝜋) −(𝑙𝑛(𝑙𝑖)                                                                                      (21)
+                                 2𝜆2𝑙
+These regularization terms have a direct correspondence to specific prior distributions in a Bayesian framework. 𝑅𝜃(𝜃) corresponds
+to a Gaussian prior on the polynomial coefficients, 𝜃. This is equivalent to L2 regularization, which is commonly used in machine
+learning to prevent overfitting. 𝑅𝑘𝑎𝑙(𝑘𝑎𝑙) and 𝑅𝑙(𝑙𝑖) correspond to log-normal priors on the scaling factor 𝑘𝑎𝑙and length scales 𝑙𝑖.
+   By incorporating these prior distributions, the HGPR model can effectively balance model complexity, adapt to the dimensionality
+of the problem, and improve its performance, especially when dealing with limited training data. A case study is presented in
+Section 3.2.
+
+
+2.2.3. Model selection using approximate expected log predictive density
+   Selecting the appropriate polynomial degree and number of features is crucial for achieving optimal performance with the HGPR
+model. The choice of these hyperparameters plays a significant role in balancing the model’s complexity and its ability to capture
+the underlying patterns in the data while avoiding overfitting. This trade-off between model complexity and predictive performance
+is a fundamental aspect of model selection in HGPR.
+   To guide this selection process, the Expected Log Predictive Density (ELPD) provides a robust measure of the model’s predictive
+performance [48]. ELPD evaluates the out-of-sample predictive performance by assessing how well the model can generalize to
+new, unseen data. It does so by systematically excluding one observation at a time and computing the predictive density for that
+observation using the parameters estimated from the remaining data through Leave-One-Out (LOO) Cross-Validation [49]. Higher
+ELPD values indicate better predictive performance, making it a reliable criterion for model comparison and selection.
+   The ELPD for LOO Cross-Validation is given by:
+
+      ∑𝑁
+     ELPDLOO =    log 𝑝(𝑦𝑖|𝐷−𝑖)                                                                                         (22)
+                      𝑖=1
+
+   Here, 𝑁is the total number of observations in the dataset, 𝑦𝑖is the 𝑖th observation, and 𝐷−𝑖is the dataset excluding the 𝑖th
+observation. 𝑝(𝑦𝑖|𝐷−𝑖) represents the predictive density for the 𝑖th observation, computed using the parameters estimated from 𝐷−𝑖.
+The predictive density for each data point is calculated as follows:
+
+       𝑝(𝑦𝑖|𝐷−𝑖) = 𝐟𝑖|𝐗−𝑖, 𝐲−𝑖, 𝐗𝑖∼𝑁(̄𝐟𝑖, 𝐶𝑜𝑣(𝐟𝑖))                                                                             (23)
+
+                                                                6
+
+=== PAGE 7 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+        ̄𝐟𝑖= 𝐾(𝑋𝑖, 𝐗−𝑖)[𝐾(𝐗−𝑖, 𝐗−𝑖) + 𝑑𝑖𝑎𝑔(𝜎(𝐗−𝑖))]−1𝑦𝑖                                                                       (24)
+       𝐶𝑜𝑣(𝐟𝑖) = 𝐾(𝑋𝑖, 𝑋𝑖) −𝐾(𝑋𝑖, 𝐗−𝑖)[𝐾(𝐗−𝑖, 𝐗−𝑖) + 𝑑𝑖𝑎𝑔(𝜎2(𝐗−𝑖))]−1𝐾(𝐗−𝑖, 𝑋𝑖) + 𝑑𝑖𝑎𝑔(𝜎2(𝑋𝑖))                                (25)
+
+where 𝐗−𝑖and 𝐲−𝑖represent the dataset without the 𝑖th data point.
+   In the context of HGPR, the ELPD metric is particularly valuable as it accounts for both the accuracy of predictions and the
+quality of uncertainty estimates. This dual consideration is crucial for HGPR models, where the goal is not only to make accurate
+predictions but also to provide reliable uncertainty quantification.
+   Exact LOO Cross-Validation can be computationally expensive because it requires training the model multiple times, once for
+each data point that is left out. The process of repeatedly estimating posterior distributions for each excluded data point contributes
+to the high computational cost associated with exact LOO Cross-Validation [50].
+   To address this computational challenge, we propose an approximated ELPD algorithm that significantly reduces the computa-
+tional burden while preserving the reliability of the performance evaluations. Instead of retraining the model for each data point, we
+optimize the hyperparameters only once using the entire dataset. The predictions for each left-out observation 𝑦𝑖given the dataset
+𝐷−𝑖still follow Eqs. (23) and (25). However, the pre-optimized hyperparameters from the full dataset training are reused to make
+predictions for each data point.
+   This approximation is possible with GPs, because training consists of two stages: optimization of hyperparameters and condi-
+tioning on the data. By separating these two steps, we can reuse the optimized hyperparameters for making predictions on left-out
+data points without the need for retraining the model, and maintain the reliability of the performance evaluations. As a result, we
+can obtain efficient comparison of different polynomial degrees and feature subsets.
+
+
+2.2.4. Rescaling predictions for interpretation and decision-making
+   To ensure numerical stability and improve the model’s convergence during training, we normalize the input–output pairs to the
+[0, 1] range.
+
+              𝑋−𝑥𝑚𝑖𝑛
+       𝑋𝑛𝑜𝑟𝑚𝑎𝑙𝑖𝑧𝑒𝑑=                                                                                                       (26)
+                         𝑟𝑥
+               𝑌−𝑦𝑚𝑖𝑛
+       𝑌𝑛𝑜𝑟𝑚𝑎𝑙𝑖𝑧𝑒𝑑=                                                                                                       (27)
+                         𝑟𝑦
+
+However, for the model’s predictions to be directly comparable with the test data and meaningful for interpretation, we need to
+rescale the mean and variance predictions back to the original data scale.
+   The mean predictions, initially calculated on a normalized scale, must be rescaled to the original data scale. This is achieved by
+reversing the normalization equation, effectively scaling up the normalized predictions by the range of the original data and then
+shifting them by the minimum observed value.
+
+     𝐟∗= 𝐟∗𝑟𝑦+ 𝑦min                                                                                                    (28)
+
+where 𝐟∗represents the normalized mean predictions, 𝑟𝑦is the range of the target values, and 𝑦min is the minimum observed target
+value.
+   After rescaling the mean predictions, we need to address the uncertainty estimates. We scale the total uncertainty in Eq. (10)
+using 𝜎2𝑌and 𝜎2𝑌𝑛𝑜𝑟𝑚𝑎𝑙𝑖𝑧𝑒𝑑, while aleatoric uncertainty in Eq. (12) is additionally scaled using 𝑋𝑛𝑜𝑟𝑚𝑎𝑙𝑖𝑧𝑒𝑑to account for both input and
+output transformations. The specific transformation equations are given below.
+   Rescaling the epistemic uncertainty is crucial as it adjusts the model’s uncertainty estimates to reflect the true variability observed
+in the original data scale.
+                    𝜎2𝑌
+      𝜎2epistemic =           Cov(𝑓∗)epis = 𝑟2𝑦Cov(𝑓∗)epis                                                                      (29)                 𝜎2
+                           𝑌normalized
+where 𝜎2𝑌is the variance of the target values 𝑦in their original scale, and 𝜎2𝑌normalized is the variance of the normalized target values
+𝐲normalized.
+   Since aleatoric uncertainty is modeled using polynomial regression on the input data, the parameters should be scaled back to
+the original data’s scale using both input and output information. By rescaling the mean and covariance predictions, we ensure that
+the model’s outputs are directly applicable and meaningful in real-world contexts, where decisions are often based on the original
+measurement scales.
+   The rescaled aleatoric variance component can be expressed as:
+         (    ( 𝑑         ))2
+         ∑
+       𝜎∗2aleatory =  𝑘∗𝑎𝑙exp     𝜃∗𝑖𝑋𝑖𝑛𝑜𝑟𝑚𝑎𝑙𝑖𝑧𝑒𝑑                                                                                (30)
+                                 𝑖=1
+where 𝑑is the order of the polynomial function, 𝑘∗𝑎𝑙is the optimized aleatoric uncertainty parameter. The rescaled parameters 𝑘𝑎𝑙
+and 𝜃𝑖are defined as follows:
+     √                  (     √     √   𝜎2𝑌            ∑𝑑   (−𝑥min )𝑖)     𝑘𝑎𝑙= √          𝑘∗al exp     𝜃∗𝑖                                                                                    (31)              𝜎2                                                𝑟𝑥                       𝑌normalized            𝑖=1
+
+                                                                7
+
+=== PAGE 8 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+              𝑑 ( )        (  )𝑖    ∑   𝑖             )𝑖−𝑗   1     𝜃𝑗=        𝜃∗𝑖 (−𝑥min                                                                                              (32)
+               𝑖=𝑗   𝑗                   𝑟𝑥
+                                                                                                                            (𝑖 )
+Here, 𝜃∗𝑖is the optimized polynomial function parameter, 𝑟𝑥is the range of the original features, and   𝑗  represent the binomial
+coefficient.
+   The coefficients of our polynomial noise model (𝜃𝑖in Eq. (32)) directly represent the contribution of each input feature to the
+heteroscedastic noise. A larger absolute value of 𝜃𝑖indicates a stronger influence of the 𝑖th power on the noise variance.
+   Our method explicitly separates epistemic (model uncertainty) and aleatory (inherent variability) components (Eqs. (29) and
+(30)). This separation enhances interpretability further by allowing users to distinguish between irreducible variability in the data
+and uncertainty due to limited observations or model limitations.
+   The rescaling of our predictions and uncertainty estimates back to the original data scale (Eqs. (28)–(30)) ensures that our results
+can be directly interpreted in the context of real-world material properties and experimental measurements. This facilitates practical
+interpretation and decision-making based on the model outputs.
+   The proposed Heteroscedastic Gaussian Process Regression (HGPR) model incorporates polynomial regression for modeling
+heteroscedastic noise, prior distributions for hyperparameters, an approximated ELPD algorithm for model selection, and a rescaling
+method for predictions. These components work together to create a model that can effectively capture complex heteroscedastic noise
+patterns, provide accurate predictions, and quantify uncertainties. In the next sections, performance of this model is evaluated on
+datasets of different complexities.
+
+
+3. Performance on the 1D datasets
+
+
+   In this section, a 1D synthetic dataset supports a study of the proposed HGPR model performance. Using a synthetic dataset
+allows for control over the aleatory uncertainty, enabling an accurate assessment of the tool, which is not possible in real-world
+scenarios where the true aleatory uncertainty is unknown. Additionally, we have partial control over the epistemic uncertainty by
+adjusting the amount and distribution of the data.
+   The 1D dataset is generated based on the following mathematical model:
+
+     𝑋∈[0, 10]                                                                                                        (33)
+
+     𝑓(𝑋) = 0.1𝑋+ 0.2𝑋sin(𝑋)                                                                                         (34)
+
+     𝜖∼(0, 1) ⋅(0.135 exp((0.15𝑋)𝑛))                                                                                   (35)
+
+    𝑦= 𝑓(𝑋) + 𝜖                                                                                                       (36)
+
+where 𝑛represents the polynomial degree of the noise function, influencing the level of input-dependent noise.
+   To evaluate the HGPR’s performance, we chose 𝑛= 3 to model a noticeable heteroscedastic noise effect. The dataset, consisting
+of 100 data points, is illustrated in Fig. 3, with a 95% confidence interval to highlight the variability induced by the noise model.
+The optimization process for the HGPR model involves setting specific initial values for the hyperparameters based on preliminary
+tests. The initial hyperparameter values are as follows: a length scale 𝑙0 of 0.1, a 𝑘al0 value of 1, and a 𝜃0 value of 1. During the
+optimization, prior distributions for the hyperparameters, shown in Fig. 2, are used.
+   For estimating the model parameters, we selected the Adam optimizer with a learning rate of 0.01. This choice was based on a
+comparative study between Adam and LBFGS optimizers using this 1D problem (dataset size: 𝑁= 100). Our analysis revealed that
+both optimizers produced similar results in terms of model accuracy and convergence for this dataset size. However, we observed
+that Adam maintained consistent performance as the number of data points increased, while LBFGS became progressively slower
+with larger datasets. Given the varying dataset sizes in our study and the need for computational efficiency, Adam was selected for
+its scalability.
+   By studying the performance of the HGPR model on this synthetic 1D dataset, we aim to demonstrate its effectiveness in capturing
+heteroscedastic noise and quantifying both aleatoric and epistemic uncertainties. The insights gained from this analysis will provide
+a strong foundation for applying the model to more complex datasets in the example that follows.
+
+
+3.1. Aleatoric uncertainty modeling with HGPR
+
+
+3.1.1. Determining the optimal polynomial order for uncertainty modeling
+   To determine the most effective polynomial degree (𝑑) for modeling aleatoric uncertainty in the HGPR model, we employed
+both the Expected Log Predictive Density (ELPD) calculated with the full Leave-One-Out Cross-Validation (ELPDLOO) and with
+the approximated version of ELPD (ELPDapprox) described in Section 2.2.3 that reuses hyperparameters optimized with the full
+dataset. The HGPR model was trained with 100 data points for 2000 epochs assuming different polynomial orders (𝑑) to describe
+the aleatoric uncertainty 𝜎2(𝑋). The results, given in Fig. 4, demonstrate that both methods yield similar trends, leading us to adopt
+the computationally efficient ELPDapprox for subsequent analyses.
+   Using the elbow method, a technique that identifies the point at which increasing complexity yields diminishing returns, we
+observed that polynomial degrees beyond 3 do not significantly enhance model performance. This is consistent with the fact that
+the underlying data set has noise defined by a polynomial of order 𝑛= 3. While higher polynomial degrees may lead to slight
+improvements in ELPD scores, they also increase the model’s complexity, increasing the number of parameters that need to be
+
+                                                                8
+
+=== PAGE 9 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 3. Visualization of the one-dimensional dataset with 𝑛= 3. The graph includes 100 data points used in the training and a 95% confidence interval,
+illustrating the variability of the noise as a function of 𝑋, highlighting the heteroscedastic nature of the data.
+
+
+
+
+
+Fig. 4. Comparative ELPD predictions as a function of the assumed polynomial degree, d, describing the aleatoric uncertainty, using 𝐸𝐿𝑃𝐷𝐿𝑂𝑂(a) and 𝐸𝐿𝑃𝐷𝑎𝑝𝑝𝑟𝑜𝑥
+(b) methods, highlighting the similarity in trend detection and supporting the choice of 𝐸𝐿𝑃𝐷𝑎𝑝𝑝𝑟𝑜𝑥for efficiency. It should be noted that the data used in this
+comparison has an underlying aleatoric uncertainty of 3rd degree.
+
+
+              Table 1
+              Impact of Polynomial Degree on optimized Model Parameters, showing how increasing the degree beyond 3 offers minimal
+              improvements in terms of hyperparameter adjustments and higher order terms approach zero.
+
+                Degree         Length Scale            𝑘𝑎𝑙              𝜃1               𝜃2               𝜃3               𝜃4                𝜃5
+
+              0              0.289                0.84         0           0           0           0            0
+              1              0.286               0.084         0.290        0           0           0            0
+              2              0.289               0.109         0.049         0.025        0           0            0
+              3              0.289               0.119         0.035         0.012         0.002        0            0
+              4              0.288               0.123         0.044         0.009         0.001         0.0001        0
+              5              0.288               0.123         0.050         0.008         0.001         0.0001         0.00001
+
+
+
+
+estimated and potentially leading to overfitting. This is especially problematic when working with limited data. Therefore, this
+analysis supports the assumption of a polynomial degree 𝑑= 3 as optimal for this dataset.
+   The impact of varying 𝑑on the predictions for specific model parameters, 𝑙, 𝑘𝑎𝑙and 𝜃𝑖is summarized in Table 1. This analysis
+confirms that the polynomial fit with 𝑑> 3 leads to negligible improvements over the polynomial fit with 𝑑= 3. The coefficients 𝜃4
+and 𝜃5, corresponding to the fourth and fifth-order terms in the polynomial, are close to zero, implying that these higher-order terms
+contribute minimally to the overall uncertainty. The other weights (𝜃1, 𝜃2, and 𝜃3) change very little as the order of the polynomial
+is increased beyond 3. The scaling factor of the aleatoric uncertainty 𝑘al also converges at degree 3. The lengthscale parameter
+converges immediately at degree 0, indicating that the model has already captured the underlying spatial correlation in the data.
+The analysis of model parameters and ELPD results supports the choice of a third-order polynomial (𝑑= 3) for modeling aleatoric
+uncertainty and balancing the model complexity.
+   The 𝐸𝐿𝑃𝐷𝑎𝑝𝑝𝑟𝑜𝑥approach provides a systematic way to identify the appropriate fit to the heteroscedastic noise when the
+underlying relationship is unknown. By comparing the ELPD scores for different polynomial degrees, we can explore the space
+
+                                                                9
+
+=== PAGE 10 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 5. Comparison of mean and variance predictions using homoscedastic GPR (polynomial degree of 0) (a) and heteroscedastic GPR (polynomial degree of 3)
+(b) for the data with the exact noise equation 𝜎(𝑋) = 0.135exp(0.0033𝑋3). The heteroscedastic model, using a third-degree polynomial, shows improved accuracy
+in modeling both mean and variance, reflecting its superior capability to adapt to the variable noise inherent in the dataset.
+
+
+
+of possible aleatoric uncertainty models and identify the one that best captures the noise characteristics without overfitting. This is
+particularly valuable in real-world applications where the true nature of the heteroscedastic noise is often not known a priori.
+
+
+3.1.2. Comparing the accuracy of different HGPR models in capturing noise characteristics
+    Fig. 5 compares the mean and variance predictions using homoscedastic (a) and heteroscedastic (b) GPR models for the 1D
+dataset. The homoscedastic model, using a zero-degree polynomial, exhibits higher error, with a mean absolute error (MAE),
+computed on the test set, of 0.234 for mean predictions and 1.34 for aleatoric variance. The aleatoric uncertainty error is high
+as a result of constant noise variance across the input space. In contrast, the heteroscedastic model, which uses a third-degree
+polynomial to better account for variable noise, achieves significantly lower MAEs of 0.203 and 0.170 for mean predictions and
+aleatoric variance, respectively.
+    It is also worth noting that, although it is not an exhaustive comparison, we compared our HGPR model with the heteroscedastic
+GPR implementation of the GPyTorch library [51]. The HGPR model outperforms the GPyTorch model with lower mean absolute
+errors (MAEmean = 0.203 vs 0.397), better captures varying noise levels, especially in high heteroscedasticity regions (𝑋> 8), and
+offers improved interpretability through its polynomial variance modeling. Both models use an RBF kernel and zero mean, but the
+proposed approach differs in its treatment of variance.
+
+
+3.2. Investigating the impact of prior distributions on hyperparameter optimization
+
+
+   To study the impact of prior distributions on the optimization of hyperparameters and to understand how the range of optimized
+hyperparameters varies, experiments were conducted across datasets generated with a range of seed values, ranging from 0 to 299.
+The training process was performed using varying dataset sizes of 10, 50, and 300 data points to explore the effect of training data
+volume and chosen prior distributions on hyperparameter convergence. The hyperparameters 𝑘al, 𝑙, and 𝜃were iteratively optimized
+across these datasets. The distribution of these optimized values was analyzed to identify any trends, as shown in Fig. 6.
+   The histograms reveal a notable trend: as the size of the training dataset increases, the variance in the optimized hyperparameters
+decreases, indicating a tighter convergence around specific values. This trend is particularly evident when comparing results from
+training sets of 10 and 50 data points, which show rapid convergence and a reduced range of optimized parameter values.
+   These observations highlight the significant role that both the volume of training data and the chosen prior distributions play in
+the optimization process. With smaller datasets, the distribution of optimized hyperparameters tends to align closely with the initial
+priors outlined in Fig. 2, demonstrating the priors’ critical role in guiding the optimization under conditions of limited data. Larger
+datasets, on the other hand, lead to more precise parameter estimations, enhancing the model’s robustness and reliability.
+    Fig. 7 illustrates more specifically the importance of regularization (prior selection) on the optimization of lengthscale parameters
+when using the HGPR model. Figures (a) and (c) show the optimized lengthscale parameters (𝑙∗) for various initial lengthscale values
+(𝑙0) without and with regularization, respectively. Regularization, as seen in (c), significantly stabilizes the optimization process by
+reducing the sensitivity to initializations, as shown by the overlapping optimized values for different 𝑙0, leading to more consistent
+model performance. Figures (b) and (d) show the HGPR model predictions with a polynomial degree of 𝑑= 1, emphasizing the effects
+of no regularization and regularization. The predictions given in (b) have zero mean as a result of high 𝑙∗, causing the training data
+to be explained through noise. The regularized model (d) demonstrates improved accuracy for both mean and variance predictions,
+confirming the benefits of incorporating prior distributions to guide the optimization. These results highlight the importance of
+regularization in enhancing model robustness.
+
+                                                                10
+
+=== PAGE 11 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 6. Histograms illustrating the distribution of optimized 𝑘al (a), 𝑙(b), and 𝜃values (c),(d),(e) across different training set sizes: 10, 50, and 300 data points.
+The red curve represents the PDF assumed for regularization. (For interpretation of the references to color in this figure legend, the reader is referred to the
+web version of this article.)
+
+
+
+   The findings emphasize the importance of selecting appropriate prior distributions and ensuring an adequate volume of training
+data for optimal hyperparameter optimization. Based on these results, the prior distribution setup outlined in Fig. 2 is accepted and
+used here for subsequent analyses. This consistent application of the prior distributions ensures a fair comparison and evaluation of
+the model’s performance across different scenarios.
+
+
+3.3. Assessing uncertainty calibration
+
+
+   In this section, we assess the calibration of epistemic uncertainty predictions. Unlike aleatoric uncertainty, which can be estimated
+from the data, epistemic uncertainty arises from the model’s lack of knowledge and cannot be directly measured from the dataset.
+As a result, we cannot compute typical error metrics like Mean Absolute Error (MAE) for epistemic uncertainty. Instead, we rely on
+calibration statistics, outlined in [52], to evaluate the quality of the uncertainty predictions.
+   Calibration metrics compare the predicted uncertainties with the observed model errors. The idea behind calibration is that a
+well-calibrated model should predict high uncertainty when the error is high and low uncertainty when the error is low. To assess
+calibration, we analyze the distribution of normalized residuals, defined as (𝑦𝑡𝑟𝑢𝑒−𝑦𝑝𝑟𝑒𝑑)∕𝜎𝑝𝑟𝑒𝑑, where 𝑦𝑡𝑟𝑢𝑒is the true value, 𝑦𝑝𝑟𝑒𝑑
+is the predicted value, and 𝜎𝑝𝑟𝑒𝑑is the predicted standard deviation (uncertainty). If the uncertainty predictions are accurate, the
+normalized residuals should follow a standard Gaussian distribution.
+  We also used scoring rules to measure the quality of the prediction interval. It evaluates the quality of prediction intervals by
+considering both the width of the intervals and whether the observed values fall within them, rewarding narrower intervals that
+correctly capture the true values and penalizing intervals that fail to do so [53].
+           1 ∑𝑛 (          2                   2             )
+    𝐼𝑆=      (𝑈𝑖−𝐿𝑖) +                 𝐿𝑖) +                 𝑈𝑖)                                                    (37)           𝑛              𝛼(𝐿𝑖−𝑦𝑖)1(𝑦𝑖<     𝛼(𝑦𝑖−𝑈𝑖)1(𝑦𝑖>
+                  𝑖=1
+
+Here 𝑛is the number of observations, 𝑈𝑖and 𝐿𝑖are the upper and lower bounds of the prediction interval for the 𝑖th observation,
+𝑦𝑖is the observed value for the 𝑖th observation, 𝛼= 0.05 to obtain the 95% confidence interval.
+   Calibration plots, as shown in Fig. 8, compare the empirical cumulative distribution function (ECDF) of the normalized residuals
+against the cumulative distribution function (CDF) of a standard Gaussian. A perfectly calibrated model would have the ECDF of the
+normalized residuals aligned with the CDF of the standard Gaussian, resulting in a diagonal line (𝑦= 𝑥). The area between the ECDF
+and the diagonal line is known as the miscalibration area, which quantifies the degree of miscalibration. A smaller miscalibration
+area indicates better calibration.
+   To assess the calibration of epistemic uncertainty predictions, we divide the dataset into training and test subsets with a 60%–40%
+split. We then evaluate the effect of training on the uncertainty measures for both homoscedastic and heteroscedastic models with a
+polynomial degree of 3. Fig. 8 compares the calibration of predicted uncertainties against actual outcomes using both prior (based
+
+                                                                11
+
+=== PAGE 12 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 7. Impact of regularization on the optimization of lengthscale parameters and HGPR model predictions for the 1D dataset. Optimized lengthscale parameters
+(𝑙∗) for different initializations (𝑙0) obtained by HGPR with varying polynomial degrees are shown in (a) without regularization and (c) with regularization. Note
+the differing 𝑦-axis scales in (a) and (c). HGPR model predictions for the 1D dataset with a polynomial degree of 1 are illustrated in (b) without regularization
+and in (d) with regularization. The use of prior distributions in (c) guides the optimization process and reduces the model’s sensitivity to the initialization of
+lengthscale parameters compared to (a), where no regularization is applied. The optimized values in (c) overlap for different 𝑙0 values, resulting in more stable
+results as shown in (d).
+
+
+
+on initial model assumptions without training) and posterior distributions (after model training) for the test data. Fig. 8(d),(e),(f)
+show error vs predicted uncertainty plots. The equality line acts as a reference point to assess how well the predicted uncertainties
+align with observed errors. Points close to this line indicate well-calibrated uncertainties. Points below suggest underestimation of
+uncertainty, while points above suggest overestimation.
+    Initially, the model’s predictions exhibit high variance (prior distribution), which is reduced after incorporating training data
+(posterior distribution). After training, there is a marked improvement in calibration. Although the homoscedastic model reduces the
+predicted uncertainty, it still has almost constant uncertainty throughout the dataset. The heteroscedastic GPR improves the variance
+predictions and provides more tailored variance estimates. The model calibration emphasizes this finding. The homoscedastic model
+reduces the miscalibration area from 0.26, found using the priors, to 0.09, demonstrating significant enhancement. However, the
+heteroscedastic model outperforms the homoscedastic model by further reducing the miscalibration area to 0.02 in the posterior
+distribution, highlighting its superior accuracy and reliability through adept adaptation to the variable noise inherent in the dataset.
+   By employing a heteroscedastic GPR model, the predictions exhibit better calibration and provide more reliable uncertainty
+estimates compared to the homoscedastic model, in the assessment of both aleatoric and epistemic uncertainty.
+
+
+3.4. Analyzing the impact of missing data on epistemic uncertainty predictions
+
+
+   To assess the HGPR model’s ability to capture epistemic uncertainty caused by missing data, we introduce a modified version of
+the previous dataset by removing data points between [2.5,4.5]. The modified 1D dataset, illustrated in Fig. 9, is obtained by the
+following mathematical model:
+
+     𝑋∈[0, 2.5] ∪[4.5, 10]                                                                                              (38)
+
+     𝑓(𝑋) = 0.1𝑋+ 0.2𝑋sin(𝑋)                                                                                         (39)
+
+                                                                12
+
+=== PAGE 13 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 8. Comparison of uncertainty quantification measures before (prior) and after (posterior) model training for the 1D dataset. The figure shows a marked
+reduction in miscalibration area, highlighting the improved accuracy and reliability of the heteroscedastic GPR model in capturing the underlying data variability.
+
+
+
+
+
+Fig. 9. Visualization of the modified one-dimensional dataset with 𝑛= 3, where the data points between [2.5, 4.5] are removed. The graph includes 100 data
+points used in the training and a 95% confidence interval, illustrating the variability of the noise as a function of 𝑋, highlighting the heteroscedastic nature of
+the data.
+
+
+     𝜖∼(0, 1) ⋅(0.135 exp((0.15𝑋)𝑛))                                                                                   (40)
+
+    𝑦= 𝑓(𝑋) + 𝜖                                                                                                       (41)
+
+
+
+                                                                13
+
+=== PAGE 14 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 10. The impact of training data size on epistemic uncertainty for the heteroscedastic GPR model with polynomial degree 3, highlighting areas of increased
+epistemic uncertainty due to missing data.
+
+
+
+   Similar to the original 1D dataset, the selection of polynomial order for the modified dataset is determined using ELPDapprox.
+Increasing the polynomial degree beyond 3 results in negligible improvements in model performance. Consequently, the polynomial
+degree of the heteroscedastic GPR model (𝑑) is set to 3 for an optimal balance between complexity and performance.
+   To investigate the impact of missing data on the model’s uncertainty predictions, we compare the epistemic uncertainty estimates
+for varying training data sizes. Fig. 10 illustrates how epistemic uncertainty varies with changes in dataset size. As expected,
+increasing the number of training data points generally reduces epistemic uncertainty. However, the absence of data within the
+interval [2.5, 4.5] maintains a significant level of epistemic uncertainty in this region, even with larger training datasets. This
+observation supports the heteroscedastic GPR model’s sensitivity to data distribution and its ability to identify regions of high
+uncertainty where data is incomplete.
+    Fig. 11 further illustrates the performance of the heteroscedastic GPR model on the modified one-dimensional dataset, fitted
+using a polynomial degree of 𝑑= 3 and 100 training data points. The 95% confidence intervals for both aleatoric and epistemic
+uncertainty predictions are represented in the plot. The aleatoric uncertainty (a) increases towards the right end of the domain, where
+the inherent noise in the dataset is more prominent. The epistemic uncertainty (b) is notably higher within the interval [2.5, 4.5],
+where training data points were intentionally removed, demonstrating the model’s ability to identify regions of high uncertainty
+due to data sparsity. Interestingly, the epistemic uncertainty is also slightly larger in the right end of the domain, appropriately
+predicting a larger error in the mean prediction in this part of the domain.
+   This example highlights the distinct but interrelated roles of aleatoric and epistemic uncertainty in model predictions. While
+aleatoric uncertainty accounts for noise inherent in the data itself, epistemic uncertainty is reducible and linked to the model’s
+knowledge gaps, which can be particularly evident in regions with sparse data. In regions of high aleatory uncertainty, more data
+is typically needed to appropriately learn the mean, thus also driving an increase in epistemic uncertainty. By quantifying and
+distinguishing between these two types of uncertainty, the heteroscedastic GPR model provides valuable insights into the reliability
+of its predictions and the impact of data distribution on model performance.
+
+
+4. Performance on multi-feature material dataset
+
+
+   To demonstrate the practical applicability of our HGPR model, we evaluate its performance on a multi-feature material dataset.
+This dataset  is derived from microstructure simulations and aims to build a link between the geometrical attributes of the
+microstructure and the effective properties of a representative volume element (RVE). It also exhibits complex, input-dependent
+noise patterns that are representative of the behavior of many physics-based simulation datasets.
+   By applying our HGPR model to this dataset, we aim to show its strengths in capturing the heteroscedastic noise inherent in the
+materials data and providing accurate uncertainty estimates. This evaluation highlights the potential of our approach to support
+material design and optimization tasks by offering reliable predictions and the associated uncertainty quantification.
+
+                                                                14
+
+=== PAGE 15 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 11. HGPR model fit to a modified one-dimensional dataset using a polynomial degree of 𝑑= 3 and 100 training data points. It also represents the 95%
+confidence intervals for both aleatoric (a) and epistemic (b) uncertainty predictions. The aleatoric uncertainty increases with the increasing inherent noise in the
+dataset, particularly towards the right end of the domain. In contrast, the epistemic uncertainty is notably higher within the interval [2.5, 4.5], where training
+data points were intentionally removed. This plot demonstrates the ability of the HGPR model to capture both types of uncertainty effectively.
+
+
+
+4.1. Microstructure generation and ABAQUS simulations
+
+
+   Two-phase microstructures with elliptical voids are generated using Poisson Processes, as outlined in [54]. These microstructures
+are particularly relevant to porous materials in real-world applications, where the spatial arrangement and shape characteristics of
+voids play a crucial role in determining the material’s strength. The generation process involves three main steps:
+
+    1. Define the Input Parameters:
+
+                • Ellipse Parameters (𝑎, 𝑏): The aspect ratio of the major and minor axes of the ellipses.
+                • Area Fraction (𝜙): The fraction of void space in the microstructure.
+                • Minimum Distance (𝑑𝑚𝑖𝑛): The minimum allowed distance between the centers of ellipses to ensure there is no overlap.
+
+    2. Generate Ellipse (Void) Centers:
+
+                • Center coordinates for non-overlapping ellipses are generated using random sampling from a two-dimensional uniform
+             distribution within the microstructure boundaries. The generated coordinates are then checked for geometric constraints
+               (e.g., minimum distance between ellipses). Orientations are assigned to each ellipse according to a uniform distribution
+           over [0, 2𝜋].
+
+    3. Mesh and Model with FEM:
+
+                • The generated void centers and sizes are used to create a geometric model of the microstructure. The model is then
+          meshed and analyzed using the Finite Element Method (FEM) in ABAQUS [55].
+
+   Microstructural variability is introduced by changing the aspect ratios of the ellipses (1, 1.5, 2, 2.5, and 3) and varying the
+volume fraction of the voids (3% to 15%), representing materials with low to moderate porosity levels. These aspect ratios cover
+a wide range of void shapes, from spherical to highly elongated, allowing for a comprehensive investigation of the impact of void
+morphology on the material’s mechanical behavior.
+   For each of the five aspect ratios, twenty instantiations of microstructures are generated with volume fractions varying from 3%
+to 15%, representing materials with low to moderate porosity levels, resulting in a total of 1000 distinct structures. This setup not
+only captures the variability introduced by the aleatoric uncertainty associated with the random placement/orientation of the voids,
+but it also facilitates robust statistical evaluations.
+   To ensure the reliability and accuracy of the simulations, a mesh convergence study was conducted, balancing computational
+resources with simulation accuracy. A mesh with approximately 70000 elements provides accurate results while remaining
+computationally feasible. ABAQUS simulations are completed using 3-node linear plane strain triangle elements (CPE3) assuming
+elastic material with an elastic modulus of 100 GPa and a Poisson’s ratio of 0.3. A unit displacement loading is applied on the right
+side of the structure, while the left side is fixed. A unit displacement loading is applied on the right side of the structure, while
+the left side is fixed. Fig. 12 shows the ABAQUS mesh setup, boundary conditions (a), and the stress distribution of the selected
+microstructure (b).
+   The stress distribution plot demonstrates the model’s ability to capture the local stress concentrations around the elliptical voids.
+Using the stress distribution, effective stress values can be computed as:
+          𝑁 (   )
+     ∑  𝑆𝑖11𝑉𝑖      𝑆𝑒𝑓𝑓          11 =      𝑉                                                                                                   (42)
+                 𝑖=1
+
+                                                                15
+
+=== PAGE 16 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 12. Mesh setup and boundary conditions for ABAQUS simulations (a) featuring a fine mesh with approximately ≈70000 elements. A unit displacement
+loading is applied on the right side of the structure, while the left side is fixed. The 𝑆11 distribution for the given mesh (b).
+
+
+
+
+
+Fig. 13. Overall framework to map the structures to their effective stresses. (i) FEM simulations of microstructures to obtain 𝑆𝑒𝑓𝑓11  values. (ii) Characterizing the
+microstructures using 2-point spatial correlations and PCA, using PC scores as inputs (X) to HGPR model and making predictions for 𝑆𝑒𝑓𝑓11  (𝑦± (𝜎𝑎𝑙𝑒+ 𝜎𝑒𝑝𝑖𝑠)).
+
+
+where 𝑁is the total number of mesh elements, 𝑆𝑖11 is the stress in the 11 direction for the 𝑖th element, 𝑉𝑖is the volume of the 𝑖th
+element, and 𝑉is the total volume of all of the elements. Fig. 13 shows the overall framework followed during the generation of
+the physics-based simulation dataset with the FEM simulations (i).
+   𝑆𝑖      11 obtained from the 1000 simulations in Fig. 1 reveal an important trend: as the aspect ratio of the voids increases, the variance
+in stress values also increases. This observation suggests the presence of data-dependent (heteroscedastic) noise, emphasizing the
+need for a modeling approach that can account for this variability in the data.
+   For microstructure characterization, the generated microstructures are pixelized into a grid after the FEM simulations. Each
+pixel is assigned a value based on whether it falls inside or outside the elliptical voids. This pixelization process allows for efficient
+computation of spatial correlations and principal component analysis (PCA) to provide insights into the microstructural variability
+and its impact on the material’s behavior, presented in Section 4.2.
+
+
+4.2. Microstructure characterization
+
+
+   The integration of 2-point spatial correlations and Principal Component Analysis (PCA) provides effective dimension reduction
+to represent the high-dimensional images of microstructures effectively. These techniques have proven effective in capturing the
+spatial distribution, variability, and physical characteristics of microstructural features, as demonstrated in previous studies modeling
+structure–property linkages [56–61]. 2-point spatial correlations provide a comprehensive description of the microstructure, while
+PCA enables the reduction of high-dimensional data into a more manageable and interpretable form.
+   2-Point spatial statistics employ the correlation function 𝑓(𝑟) to quantitatively assess changes in a material’s structure over
+distance 𝑟, capturing the spatial distribution and variability of microstructural features. This function is expressed as:
+             1 ∑𝑆𝑟
+       𝑓(𝑟) =       𝑀(𝑥𝑖)𝑀(𝑥𝑖+ 𝑟),                                                                                     (43)
+               |𝑆𝑟| 𝑖=0
+where 𝑀(𝑥𝑖) represents the local feature at point 𝑥𝑖, 𝑟is a spatial separation vector within the material, and |𝑆𝑟| is the total number of
+valid vector placements within the microstructure. By calculating the spatial correlation for every possible pair of points separated
+
+                                                                16
+
+=== PAGE 17 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 14. Microstructures with aspect ratios 1 (a) and 3 (b) for ellipsoidal voids and their void autocorrelation maps (c) and (d), demonstrating how the intensity
+of the correlations reflects the structural characteristics. The cutoff value for the 2-point statistics is chosen as 25 pixels, based on a sensitivity analysis, to
+optimize the details captured in the maps while maintaining computational efficiency.
+
+
+by vector 𝑟and averaging the sum over |𝑆𝑟|, this tool enables a detailed examination of the microstructure. This 2-point spatial
+correlation function contains information about the shape, orientation, and connectivity of voids within the material. It is calculated
+using the Material Knowledge Systems in Python (PyMKS) framework, which provides a comprehensive set of tools for materials
+informatics and microstructure analysis [62].
+   Sample microstructures with circular voids (aspect ratio 1) and elongated voids (aspect ratio 3), along with the associated void
+autocorrelation maps, are illustrated in Fig. 14, demonstrating the ability of these correlation maps to effectively capture critical
+void details. Because of noisy estimates of the correlation function at large values of the separation vector, a cutoff value of 25 pixels
+was applied to the 2-point statistics, beyond which the correlation function is assigned a value of zero. This cutoff value was based
+on a sensitivity analysis, which involved evaluating the impact of different cutoff values on the captured microstructural details.
+   To reduce the dimensionality of the autocorrelation maps and effectively create features for the GPR model, PCA is performed.
+PCA identifies patterns within data, transforming high-dimensional datasets into a lower-dimensional space, addressing compu-
+tational challenges and the ’curse of dimensionality’. It transforms the original data into a new set of uncorrelated variables, the
+principal components, which are aligned with the directions of maximum variance within the dataset. In this study, the PCA module
+from scikit-learn, a widely-used Python library in machine learning, is used to perform this analysis [63].
+   The relevance of the PC scores in representing physical properties of the microstructures is investigated through their correlation
+with the volume fraction and aspect ratio of the ellipses. As shown in Fig. 15(b), 𝑃𝐶1 positively correlates with volume fraction,
+indicating that higher values of 𝑃𝐶1 correspond to structures with greater porosity. In contrast, 𝑃𝐶2 negatively correlates with the
+aspect ratio, suggesting that lower values are associated with more elongated voids (Fig. 15(c)). These observations highlight the
+ability of PCA to capture the key physical characteristics of the microstructures.
+    Fig. 13 (ii) shows the HGPR framework. PC scores are used as the features of the HGPR model. The number of PC scores used
+in the HGPR model is determined with the approximate ELPD method, given in Section 2.2.3.
+
+
+4.3. Heteroscedastic GPR predictions
+
+
+4.3.1. Determining the optimal number of features and polynomial order for uncertainty modeling
+   To optimize the configuration of our Gaussian Process Regression (GPR) models, a grid search was conducted across various
+combinations of features and polynomial degrees. The aim was to maximize the Expected Log Predictive Density (ELPD), specifically
+ELPDapprox. The configurations yielding the optimum ELPDapprox scores were selected for the final models. Fig. 16 shows these scores
+for different combinations.
+   Applying the elbow method to the results, the homoscedastic model (polynomial degree of 0) was selected with three features,
+which simplifies the model while maintaining performance. Similarly, the heteroscedastic model was optimized to include three
+features and a third-order polynomial degree, enhancing its ability to capture the variable noise inherent in more complex datasets.
+
+                                                                17
+
+=== PAGE 18 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 15. Correlation map of PC scores with volume fraction and aspect ratio of ellipsoidal voids (a), illustrating the physical feature correlations. Higher
+𝑃𝐶1 values indicate increased porosity (b), while lower 𝑃𝐶2 values suggest more elongated voids (c), reflecting the PCA’s effectiveness in capturing essential
+microstructural characteristics.
+
+
+
+
+
+Fig. 16. ELPDapprox scores for models with varying numbers of features and polynomial degrees. For the homoscedastic model (polynomial degree of 0),
+performance does not improve beyond three features. The elbow method identifies optimal performance for the heteroscedastic model with three features at a
+third-order polynomial.
+
+
+
+
+
+                                                                18
+
+=== PAGE 19 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 17. Parity plots of the test dataset using the homoscedastic GPR model (a) and the heteroscedastic GPR model (b). Error bars indicate the total uncertainty.
+The homoscedastic model displays constant uncertainty across the test set, whereas the heteroscedastic model adapts to variations in noise, capturing the
+input-dependent uncertainty effectively.
+
+
+
+4.3.2. Comparing the accuracy of different HGPR models in capturing noise characteristics and quantifying the improvement in uncertainty
+calibration
+   After selecting the number of features and polynomial degrees, the dataset was split into training and test subsets. The 60%–40%
+split was chosen to ensure a robust evaluation of the model’s performance, particularly its uncertainty quantification capabilities,
+on a larger test set. Our dataset of 1000 samples provides 600 training samples, which we found sufficient for effective learning.
+Comparative studies with more common 70%–30% and 80%–20% splits showed only minor variations in performance metrics
+and consistent aleatoric uncertainty patterns, supporting the validity of our chosen split for this study’s objectives. Performance
+evaluations of both the homoscedastic and heteroscedastic models were conducted on the test set.
+   The parity plot in Fig. 17(a) illustrates the test set fit after training the homoscedastic GPR model (polynomial degree of 0) with
+the predicted noise equation. The model achieved an 𝑟2 score of 0.959 for mean predictions, indicating high predictive accuracy.
+However, this model assumes constant noise across the input space, resulting in uniform variance predictions, which does not
+accurately reflect the underlying variability in material properties.
+   In contrast, the parity plot in Fig. 17(b) displays the fit for the heteroscedastic GPR model with the predicted noise equation,
+which incorporates a third-order polynomial. This model also achieved an 𝑟2 score of 0.959. However, it captures input-dependent
+noise, evident from the variable uncertainty across different test conditions. This model effectively handles increasing aleatoric
+uncertainty with the increasing aspect ratio of ellipsoidal voids and at lower stress levels, demonstrating its capability to adapt to
+complex noise patterns inherent in the material data.
+   To evaluate the effectiveness of the training process, we compare the prior (pre-training) and posterior (post-training) distribu-
+tions of the homoscedastic and heteroscedastic models. These comparisons are illustrated in Fig. 18. The posterior distribution shows
+a notable improvement in predicted variance and a significant reduction in miscalibration, indicating the models’ enhanced ability
+to align predictions closely with actual outcomes. The miscalibration area significantly decreases from 0.23 in the prior distribution
+to 0.04 in the posterior distribution of the homoscedastic model and 0.02 in the heteroscedastic model, highlighting the successful
+calibration of the models through training.
+  We further quantified miscalibration across different aspect ratios of ellipsoidal voids to investigate how model performance
+varies with structural changes. The negative log-likelihood (NLL) is another metric used to assess the quality of uncertainty estimates.
+It is defined as:
+       ∑𝑁    𝑁𝐿𝐿= −1     log 𝑝(𝑦𝑖|𝑥𝑖, 𝑙, 𝑘𝑎𝑙, 𝜃)                                                                                  (44)         𝑁
+                       𝑖=1
+where 𝑁is the number of data points, 𝑦𝑖is the true value, 𝑥𝑖is the input, and 𝑙, 𝑘𝑎𝑙, 𝜃represent the model parameters. A lower NLL
+indicates better uncertainty estimates, and the goal is to minimize the negative log-likelihood during model training. The results,
+detailed in Table 2, show varying levels of miscalibration, NLL, and mean absolute error for mean predictions for both homoscedastic
+and heteroscedastic models, with the heteroscedastic model generally achieving better performance.
+   The miscalibration area in the homoscedastic GPR model is the highest for an aspect ratio of 1.0 since the homoscedastic model
+predicts an average uncertainty over all aspect ratios, which results in an overestimation of the uncertainties for data points with
+aspect ratio of 1, and a higher miscalibration area. The heteroscedastic GPR with a third-order polynomial provides more calibrated
+predictions and the calibrated predictions lower the miscalibration area.
+   For an aspect ratio of 2 and 2.5, both models’ miscalibration areas are the same, 0.08 and 0.18 respectively. The homoscedastic
+model’s mean predictions are balanced with the variance predictions, resulting in more calibrated predictions. This behavior aligns
+
+                                                                19
+
+=== PAGE 20 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 18. Uncertainty quantification measures for the prior and posterior distributions of the homoscedastic and heteroscedastic GPR models. The figure
+demonstrates the reduction in predicted uncertainty and miscalibration areas. While predicted uncertainty  is constant in the homoscedastic posterior, the
+heteroscedastic model predicts varying uncertainties. Miscalibration areas, on the other hand, reduced from 0.23 to 0.04 in the homoscedastic posterior and 0.02
+in the heteroscedastic posterior, indicating the heteroscedastic model’s improved capability to predict variable noise levels accurately.
+
+
+
+       Table 2
+        Miscalibration area (Miscal. Area), negative log-likelihood (NLL), mean absolute error (MAE) for mean predictions, interval score (IS) for each
+         ellipsoid aspect ratio (AR) obtained using homoscedastic and heteroscedastic GPR models, illustrating the enhanced performance and adaptability
+        of the heteroscedastic model across varying microstructural configurations. The arrow symbols (↓) in the table header indicate that lower values
+        are better for the metrics. The ± values represent exactly one standard deviation, computed using 20 different datasets.
+
+                Homoscedastic GPR                                                 Heteroscedastic GPR
+
+                  Miscal. Area↓   NLL↓           MEA𝑚𝑒𝑎𝑛↓       IS ↓             Miscal. Area↓   NLL↓           MEA𝑚𝑒𝑎𝑛↓       IS ↓
+
+                 Overall
+
+                0.07 ± 0.01     192.4 ± 10.57    0.55 ± 0.04    4.17 ± 0.01    0.06 ± 0.02     143.84 ± 9.72    0.54 ± 0.04    3.26 ± 0.01
+
+        A.R    Per Aspect Ratio
+
+         1.0    0.16 ± 0.01     22.7 ± 4.38      0.21 ± 0.04    3.27 ± 0.16    0.09 ± 0.03     1.79 ± 2.6       0.16 ± 0.03    1.43 ± 0.13
+         1.5    0.12 ± 0.01     31.8 ± 3.55      0.28 ± 0.04    3.25 ± 0.15    0.03 ± 0.02     19.25 ± 6.07     0.27 ± 0.04    2.07 ± 0.54
+         2.0    0.08 ± 0.03     30.6 ± 4.60      0.48 ± 0.06    3.73 ± 0.29    0.08 ± 0.03     29.45 ± 4.26     0.49 ± 0.06    3.77 ± 0.47
+         2.5    0.18 ± 0.03     44.4 ± 11.63     0.73 ± 0.10    4.20 ± 1.50    0.18 ± 0.03     42.95 ± 8.13     0.75 ± 0.11    3.80 ± 1.05
+         3.0    0.09 ± 0.03     62.9 ± 12.29     1.11 ± 0.09    9.01 ± 1.72    0.06 ± 0.03     50.40 ± 11.56    1.07 ± 0.09    5.46 ± 1.19
+
+
+
+
+well with the heteroscedastic GPR’s predictions for these specific aspect ratios. However, for the homoscedastic model, aspect ratios
+
+of 1.0, 1.5, and 3.0 act as outliers, leading to poorer performance compared to the heteroscedastic model. The heteroscedastic
+
+model’s ability to adapt to the varying noise levels across different aspect ratios enables it to provide more accurate and calibrated
+
+predictions for these outliers.
+
+                                                                20
+
+=== PAGE 21 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 19. Parity plots of the test dataset using the heteroscedastic GPR model for different training sizes. Error bars represent the predicted aleatoric uncertainties,
+illustrating changes in the model’s uncertainty quantification as training size increases.
+
+
+
+   As a result, the heteroscedastic GPR model’s ability to learn complex noise patterns highlights its potential for accurate and
+reliable predictions in material design and optimization scenarios. The improved performance in terms of miscalibration area and
+negative log-likelihood across different aspect ratios demonstrates the heteroscedastic model’s superiority in capturing the varying
+noise levels inherent in the microstructural data. This highlights the key difference between the two models: the homoscedastic model
+quantifies uncertainty on average, while the heteroscedastic model allows for more precise and granular uncertainty predictions.
+
+
+4.3.3. Analyzing the impact of training size on the uncertainty predictions
+   To investigate the effects of training data size on model performance, particularly how it influences aleatoric and epistemic
+uncertainties, a study was conducted using the heteroscedastic GPR model. Training data sizes of 20, 50, 100, 200, 300, and 400
+were used, with each configuration split into training and test datasets using a 60%–40% split. This study allows us to observe how
+the quantity of data impacts the model’s ability to accurately predict and quantify uncertainty.
+   The results, illustrated in Fig. 19, show how aleatoric uncertainty, the uncertainty inherent in the observations themselves, varies
+with training size. This visualization helps in understanding how well the heteroscedastic model adapts to and quantifies inherent
+data variability under different amounts of training data. It is seen that with the increasing size of the training data, the model is
+able to capture the underlying noise trends successfully.
+    Similarly, Fig. 20 focuses on epistemic uncertainty, which reflects the model’s knowledge gaps and decreases as more data
+becomes available. These plots demonstrate the reduction in epistemic uncertainty as the training size increases, highlighting the
+model’s improving confidence in its predictions with larger datasets.
+    It is worth noting that increasing dataset size decreases the epistemic uncertainty. In this case, for larger datasets, the total
+uncertainty corresponds to aleatoric uncertainty, which allows us to use UQ metrics given in Fig. 18 to assess the accuracy of
+aleatoric uncertainty predictions.
+   This study emphasizes the importance of training data size in effectively reducing epistemic uncertainty and enhancing the
+predictive accuracy of heteroscedastic models, which is crucial for practical applications where prediction confidence is critical. The
+findings support the need for sufficient training data to ensure reliable and accurate predictions in material design and optimization
+tasks.
+
+
+5. Conclusion
+
+
+   In this study, we developed a heteroscedastic Gaussian Process Regression (HGPR) model to capture complex, input-dependent
+noise patterns in material behavior modeling. Our approach introduces a polynomial regression method to model heteroscedastic
+noise, providing flexibility in capturing various noise patterns while enhancing the interpretability of the model. By employing
+prior distributions for hyperparameters and an approximated Expected Log Predictive Density (ELPD) algorithm for efficient model
+selection, we improved model performance and balanced complexity with predictive performance.
+
+                                                                21
+
+=== PAGE 22 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+Fig. 20. Parity plots of the test dataset using the heteroscedastic GPR model for various training sizes. Error bars represent the predicted epistemic uncertainties,
+showing how the model’s knowledge-based uncertainty decreases as more data is provided for training.
+
+
+
+   The evaluation of our HGPR model on 1D datasets and a multi-feature material dataset demonstrated  its superiority in
+capturing complex noise structures and handling physics-based simulation data with input-dependent noise. We observed significant
+improvements in uncertainty calibration and prediction accuracy using the heteroscedastic approach.
+  A key strength of our HGPR model lies in its interpretability. The polynomial equations obtained for the noise variance provide
+a clear relationship between the input features and the heteroscedastic noise. By capturing the complex noise patterns inherent
+in material data and providing interpretable noise models, our approach can enhance the understanding of material behavior and
+support the development of robust and reliable materials.
+   Despite the promising results, there are some limitations to our approach that should be addressed in future research. One
+drawback is the feature engineering aspect, particularly the use of 2-point statistics and PCA, which may not be efficient for
+complex structures such as polycrystalline materials. Future work could explore more advanced feature extraction techniques or
+the integration of domain knowledge to improve the model’s ability to handle complex material systems.
+   Another limitation is the computational efficiency of GPR when dealing with large datasets. As the size of the training data
+increases, the computational cost of GPR grows cubically 𝑂(𝑁3), which can become prohibitive for large-scale applications. This
+issue could be mitigated by investigating more efficient implementations of GPR or by exploring alternative modeling techniques
+that scale better with large datasets [64,65].
+   Another important development point to be tackled in future research regards extension to multiple outputs, crucial when
+dealing with interdependent material properties or components of effective tensors. With respect to the mean function modeled
+with a GP, the Linear Model of Coregionalization (LMC) approach [66] models correlations between different output dimensions,
+by constructing a multi-output covariance function as a combination of independent latent processes, each contributing to the
+correlation between outputs. This structure enables the model to capture both the similarities in the input space and the relationships
+between different outputs. Our heteroscedastic noise model could then be applied in this setting by learning a different aleatoric
+noise variance function for each of the latent processes.
+   Additionally, the model’s predictions could be used to guide targeted experiments and simulations, potentially reducing the
+need for expensive physical testing and saving costs in material design. For instance, the integration of our HGPR model with active
+learning schemes could guide the algorithm to obtain more data in regions where heteroscedasticity is higher, effectively reducing
+the uncertainty in these areas with minimum number of data points. By leveraging the improved predictions and uncertainty
+estimates provided by our approach, the design space could be more effectively explored. It could also enable the inverse design of
+materials with desired mechanical properties, opening up new possibilities for materials discovery and optimization.
+   In conclusion, our heteroscedastic Gaussian Process Regression model demonstrates superior performance in capturing input-
+dependent noise patterns and providing accurate uncertainty estimates in material behavior modeling. By distinguishing between
+aleatoric and epistemic uncertainties and providing interpretable polynomial equations for the underlying noise pattern, our
+approach offers a more reliable and comprehensible understanding of material behavior, with potential applications in material
+design, selection, and optimization.
+
+                                                                22
+
+=== PAGE 23 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+CRediT authorship contribution statement
+
+
+   Ozge Ozbayram: Writing – original draft, Visualization, Methodology, Formal analysis, Conceptualization. Audrey Olivier:
+Writing – review & editing, Supervision, Project administration, Formal analysis, Conceptualization. Lori Graham-Brady: Writing
+– review & editing, Supervision, Project administration, Funding acquisition, Formal analysis, Conceptualization.
+
+
+Declaration of competing interest
+
+
+   The authors declare that they have no known competing financial interests or personal relationships that could have appeared
+to influence the work reported in this paper.
+
+
+Data availability
+
+
+   Data will be made available on request.
+
+
+Acknowledgments
+
+
+   Research was sponsored by the Army Research Laboratory, United States and was accomplished under Cooperative Agreement
+Number W911NF-22-2-0121. The views and conclusions contained in this document are those of the authors and should not
+be interpreted as representing the official policies, either expressed or implied, of the Army Research Laboratory or the U.S.
+Government. The U.S. Government is authorized to reproduce and distribute reprints for Government purposes notwithstanding
+any copyright notation herein.
+
+
+Appendix A. Nomenclature
+
+
+   See Table 3.
+
+
+Appendix B. Prior distribution selection
+
+
+
+B.1. Selecting prior for the polynomial regression parameter (𝜃)
+
+
+   The regularization of the 𝜽values must be adjusted based on the number of features in the training data to ensure that the
+mean and variance of the aleatoric noise remain independent of the input dimension. A Taylor series approximation reveals that the
+variance of the aleatoric noise increases with the dimension if the prior variance of the polynomial parameters is not properly scaled.
+To demonstrate this, we compute the expected value and variance of the aleatoric noise, denoted as 𝐸[𝜎2𝑎𝑙(𝐗; 𝜃)] and 𝑉𝑎𝑟[𝜎2𝑎𝑙(𝐗; 𝜃)],
+respectively.
+   Assuming a zero mean, E[𝜃] = 0, the variance can be derived as:
+
+        E[𝜎2𝑎𝑙(𝐗; 𝜃)] ≈𝜎2𝑎𝑙(𝑋; E[𝜃]) = E[𝑘𝑎𝑙]                                                                                 (45)
+                 (           )2           (           )2
+                             𝜕𝜎2𝑎𝑙(𝑋; 𝜃)    ∑            𝜕𝜎2𝑎𝑙(𝑋; 𝜃)
+      Var[𝜎2𝑎𝑙(𝐗; 𝜃)] ≈Var[𝑘𝑎𝑙]                |E[𝜃]  +           Var[𝜃𝑖𝑗]                |E[𝜃]                                        (46)
+                                      𝜕𝑘𝑎𝑙               𝑖=1∶𝑝,𝑗=1∶𝑑                𝜕𝜃𝑖𝑗
+              ∑     (          )2
+             = Var[𝑘𝑎𝑙](𝑒0)2 +          𝜆2𝜃  E[𝑘𝑎𝑙]𝑒0𝑋𝑗𝑖                                                               (47)
+                                             𝑖=1∶𝑝,𝑗=1∶𝑑
+                ∑   (   )2
+             = Var[𝑘𝑎𝑙] + 𝜆2𝜃E[𝑘𝑎𝑙]2         𝑋𝑗𝑖                                                                    (48)
+                                                  𝑖=1∶𝑝,𝑗=1∶𝑑
+
+where 𝑝is the number of features and 𝑑is the polynomial degree. For small values of 𝐗, such as 𝐗= 𝟎, the variance of the aleatoric
+noise is approximately equal to the variance of the scaling factor 𝑘𝑎𝑙:
+
+      Var[𝜎2𝑎𝑙(𝟎; 𝜃)] ≈Var[𝑘𝑎𝑙]                                                                                             (49)
+
+   This indicates that the variance of the aleatoric noise is independent of the feature dimensions when the input values are small.
+However, for large values of 𝐗, such as 𝐗= 𝟏, the variance of the aleatoric noise is given by:
+
+      Var[𝜎2𝑎𝑙(𝟏; 𝜃)] ≈Var[𝑘𝑎𝑙] + 𝜆2𝜃E[𝑘𝑎𝑙]2𝑝                                                                                 (50)
+
+   This shows that the variance of the aleatoric noise depends on the number of features 𝑝when the input values are large. To
+maintain the independence of the aleatoric noise variance from the input dimension, we propose setting the prior variance of the
+polynomial parameters to 𝜆2𝜃= 1∕𝑝. This approach ensures that the model is regularized more strongly as the number of features
+increases, effectively balancing the model complexity with the dimensionality of the problem.
+
+                                                                23
+
+=== PAGE 24 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+                 Table 3
+                   Table of Notation.
+
+                  Symbol                      Description
+
+                    𝑝                      Number of input features
+                    𝐱                           𝑝-dimensional input vector
+                    𝑦                         Output value
+                     𝑓(𝐱)                        Underlying function
+                       𝜖                           Noise term
+                      𝜎2(𝐱)                       Input-dependent noise variance
+                     𝑚(𝐱)                   Mean function of Gaussian Process
+                        𝑘(𝐱, 𝐱′)                      Covariance function of Gaussian Process
+              𝚲                          Diagonal matrix of length scales
+                                     𝑙𝑖                          Length scale for 𝑖th input dimension
+              𝐗                          Matrix of training inputs
+                  𝐗∗                          Matrix of test inputs
+                    𝐲                           Vector of training outputs
+                            𝐟∗                             Posterior distribution of the test outputs
+                  𝐾(𝐗, 𝐗)                     Covariance matrix of training inputs
+                   𝐾(𝐗∗, 𝐗∗)                   Covariance matrix of test inputs
+                  𝐾(𝐗, 𝐗∗)                     Cross-covariance matrix
+                         𝐟∗                     Mean predictions for the test inputs
+                      𝐶𝑜𝑣(𝐟∗)                     Covariance predictions for the test inputs
+                         𝐶𝑜𝑣(𝐟∗)𝑒𝑝𝑖𝑠                   Epistemic uncertainty predictions for the test inputs
+                        𝐶𝑜𝑣(𝐟∗)𝑎𝑙𝑒                     Aleatoric predictions for the test inputs
+                           𝑘al                           Scaling factor for aleatoric uncertainty
+                 𝜽                           Vector of polynomial coefficients for noise modeling
+                   𝑑                         Degree of polynomial for noise modeling
+                                          Log-likelihood function
+            𝑁                            Total number of data points
+                     𝑅𝜃(𝜃)                        Regularization term for 𝜃
+                         𝑅𝑘𝑎𝑙(𝑘𝑎𝑙)                      Regularization term for 𝑘𝑎𝑙
+                        𝑅𝑙(𝑙)                         Regularization term for 𝑙
+                     𝜇𝜃                     Mean of prior distribution of 𝜃
+                             𝜇𝑘𝑎𝑙                    Mean of prior distribution of 𝑘𝑎𝑙
+                         𝜇𝑙                     Mean of prior distribution of 𝑙
+                      𝜆2𝜃                          Variance of prior distribution of 𝜃
+                      𝜆2𝑘𝑎𝑙                         Variance of prior distribution of 𝑘𝑎𝑙
+                      𝜆2𝑙                          Variance of prior distribution of 𝑙
+                  ELPD𝐿𝑂𝑂                   Expected Log Predictive Density, computed with Leave-One-Out (LOO) cross validation
+                      ELPD𝑎𝑝𝑝𝑟𝑜𝑥                  Approximated Expected Log Predictive Density
+                           𝑋𝑛𝑜𝑟𝑚𝑎𝑙𝑖𝑧𝑒𝑑                   Normalized input values
+                             𝑦𝑛𝑜𝑟𝑚𝑎𝑙𝑖𝑧𝑒𝑑                   Normalized output values
+                         𝑟𝑥                       The range of input values
+                          𝑟𝑦                       The range of output values
+                        𝑥𝑚𝑖𝑛                   Minimum input value
+                         𝑦𝑚𝑖𝑛                    Minimum observed value
+                      𝑘∗al                        Optimized scaling factor for aleatoric uncertainty
+                     𝜽∗                         Optimized vector of polynomial coefficients for noise modeling
+                            𝑙∗                         Optimized lengthscale values
+                     𝑆𝑒𝑓𝑓11                             Effective stress in 11 direction
+                         𝑉𝑖                       Volume of the 𝑖th element in finite element model mesh
+                 𝑉                            Total volume of elements in finite element model mesh
+                       𝑓(𝑟)                          2-point spatial correlation function
+                   𝑀(𝑥𝑖)                       Local microstructural feature at 𝑥𝑖
+                        𝑟                              Spatial separation vector
+                        |𝑆𝑟|                          Total number of valid vector placements
+                  𝑃𝐶𝑖                             𝑖th principal component score
+             𝑁𝐿𝐿                       Negative log-likelihood
+                𝐼𝑆                             Interval score
+
+
+
+B.2. Selecting prior for the aleatoric uncertainty parameter (𝑘𝑎𝑙)
+
+
+   To determine appropriate prior distribution values for 𝑘𝑎𝑙, we selected a lognormal distribution to ensure positivity.
+  We explored three different values for 𝜆2𝑘𝑎𝑙: 0.1, 1, and 5, as illustrated in Fig. 21. The figure demonstrates how the aleatory
+uncertainty 𝜎𝑎𝑙𝑒𝑎𝑡𝑜𝑟𝑦(𝑥) behaves across the input range 𝑥∈[0, 1] for each 𝜆2𝑘𝑎𝑙value. For 𝜆2𝑘𝑎𝑙= 0.1, 𝜎𝑎𝑙𝑒𝑎𝑡𝑜𝑟𝑦(𝑥) remains relatively
+low and controlled, with only a slight increase towards 𝑥= 1. With 𝜆2𝑘𝑎𝑙= 1, the uncertainty shows a moderate increase, especially
+as 𝑥approaches 1, providing a balance between capturing uncertainty and avoiding excessive values. However, for 𝜆2𝑘𝑎𝑙= 5, the
+uncertainty grows dramatically, particularly for 𝑥> 0.5, reaching high values around 4000.
+
+                                                                24
+
+=== PAGE 25 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+                                      Fig. 21. Aleatoric uncertainty values for different 𝜆2𝑘𝑎𝑙across the input range 𝑥∈[0, 1].
+
+
+
+
+
+                                                      Fig. 22. GP samples from different lengthscale values 𝑙.
+
+
+   This comparison clearly demonstrates how larger values of 𝜆2𝑘𝑎𝑙lead to significantly increased aleatoric uncertainty, potentially
+resulting in unphysical predictions. Based on these observations, we selected 𝜆2𝑘𝑎𝑙= 1 as a balanced choice, allowing for meaningful
+uncertainty quantification without the risk of exploding to unreasonably large values. This selection balances overly conservative
+estimates (𝜆2𝑘𝑎𝑙= 0.1) and potentially unphysical uncertainty values (𝜆2𝑘𝑎𝑙= 5).
+
+B.3. Selecting prior for the lengthscale parameters (𝑙)
+
+  We selected a log-normal prior for the lengthscale parameters to ensure positive 𝑙values. Fig. 22 illustrates the impact of different
+lengthscale (𝑙) values (0.01, 0.1, and 1) on the GP prior.
+   For 𝑙= 0.01, the RBF kernel values fluctuate rapidly, indicating high sensitivity to small changes in 𝑥. This suggests the kernel
+can capture fine details but may lead to overfitting in noisy data scenarios. With 𝑙= 0.1, the kernel values decrease more gradually,
+balancing between capturing local variations and maintaining global trends. This lengthscale often provides a balance between
+overfitting and underfitting. For 𝑙= 1, the kernel is very smooth and almost flat, capturing broad trends while ignoring fine-grained
+details. This may prevent overfitting but potentially miss important local variations. The figure highlights the trade-offs between
+sensitivity and smoothness in the RBF kernel influenced by different lengthscale values.
+    Fig. 23 presents histograms of the lengthscale distribution under different lognormal prior settings, with variances (𝜆2𝑙) of 0.1, 1,
+and 3. With 𝜆2𝑙= 0.1, the distribution is tightly concentrated around small lengthscales, potentially resulting in an overly sensitive
+model prone to overfitting. For 𝜆2𝑙= 1, the distribution is more balanced, covering a moderate range of 𝑙values and avoiding both
+extremely small and excessively large lengthscales. This ensures the model is neither too sensitive to noise nor too smooth to capture
+relevant details. With 𝜆2𝑙= 3, the distribution is wide and skewed towards small 𝑙values, with a long tail extending to large values.
+This setting can lead to models with varied sensitivity and smoothness, potentially resulting in instability.
+   Based on these observations, we selected a lognormal prior with 𝜆2𝑙= 1. This choice ensures that the lengthscale 𝑙is neither
+too small nor too large, providing a balanced and stable model that effectively captures underlying patterns in the data without
+overfitting or underfitting.
+
+                                                                25
+
+=== PAGE 26 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+
+
+
+                                              Fig. 23. Samples from lognormal distributions with varying 𝜆2𝑙values.
+
+
+
+References
+
+
+  [1]  Daniel Varivoda, Rongzhi Dong, Sadman Sadeed Omee, Jianjun Hu, Materials property prediction with uncertainty quantification: A benchmark study,
+      2022, arXiv arXiv:2211.02235 [cond-mat].
+  [2] Armen Der Kiureghian, Ove Ditlevsen, Aleatory or epistemic? Does it matter? Struct. Saf. 31 (2) (2009) 105–112.
+  [3] Eyke Hüllermeier, Willem Waegeman, Aleatoric and epistemic uncertainty in machine learning: an introduction to concepts and methods, Mach. Learn.
+     110 (3) (2021) 457–506.
+  [4] Yan Wang, David L. McDowell, Uncertainty quantification in materials modeling, in: Uncertainty Quantification in Multiscale Materials Modeling, Elsevier,
+      2020, pp. 1–40.
+  [5] Shanshan Chu, Johann Guilleminot, Cambre Kelly, Bijan Abar, Ken Gall, Stochastic Modeling and identification of material parameters on structures
+      produced by additive manufacturing, Comput. Methods Appl. Mech. Engrg. 387 (2021) 114166.
+  [6]  Peiyi Chen, Johann Guilleminot, Christian Soize, Concurrent multiscale simulations of nonlinear random materials using probabilistic learning, Comput.
+     Methods Appl. Mech. Engrg. 422 (2024) 116837.
+  [7]  Ariana Quek, Jin Yi Yong, Johann Guilleminot, Approximating fracture paths in random heterogeneous materials: A probabilistic learning perspective, J.
+      Eng. Mech. 150 (8) (2024) 04024051.
+  [8] Audrey Olivier, Michael D. Shields, Lori Graham-Brady, Bayesian neural networks for uncertainty quantification in data-driven materials modeling, Comput.
+     Methods Appl. Mech. Engrg. 386 (2021) 114079.
+  [9] GaoYuan He, YongXiang Zhao, ChuLiang Yan, Uncertainty quantification in multiaxial fatigue life prediction using Bayesian neural networks, Eng. Fract.
+      Mech. 298 (2024) 109961.
+[10] George D. Pasparakis, Lori Graham-Brady, Michael D. Shields, Bayesian neural networks for predicting uncertainty in full-field material response, 2024.
+[11] Mengwu Guo, Jan S. Hesthaven, Reduced order modeling for nonlinear structural analysis using Gaussian process regression, Comput. Methods Appl.
+      Mech. Engrg. 341 (2018) 807–826.
+[12]  Baixi Chen, Luming Shen, Hao Zhang, Gaussian process regression-based material model for stochastic structural analysis, ASCE-ASME J. Risk Uncertain.
+      Eng. Syst. A 7 (3) (2021) 04021025.
+[13] Ramin Bostanabad, Biao Liang, Jiaying Gao, Wing Kam Liu, Jian Cao, Danielle Zeng, Xuming Su, Hongyi Xu, Yang Li, Wei Chen, Uncertainty quantification
+       in multiscale simulation of woven fiber composites, Comput. Methods Appl. Mech. Engrg. 338 (2018) 506–532.
+[14] Adam P. Generale, Surya R. Kalidindi, Reduced-order models for microstructure-sensitive effective thermal conductivity of woven ceramic matrix composites
+      with residual porosity, Compos. Struct. 274 (2021) 114399.
+[15]  Francesca Tavazza, Brian DeCost, Kamal Choudhary, Uncertainty prediction for machine learning models of material properties, ACS Omega 6 (48) (2021)
+      32431–32440.
+[16]  Aleksander Karolczuk, Marek Słoński, Application of the Gaussian process for fatigue life prediction under multiaxial loading, Mech. Syst. Signal Process.
+     167 (2022) 108599.
+[17]  Danial Khatamsaz, Raymond Neuberger, Arunabha M. Roy, Sina Hossein Zadeh, Richard  Otis, Raymundo Arróyave, A physics informed bayesian
+      optimization approach for material design: application to NiTi shape memory alloys, npj Comput. Mater. 9 (1) (2023) 221.
+[18] Jaimyun Jung, Jae Ik Yoon, Hyung Keun Park, Jin You Kim, Hyoung Seop Kim, An efficient machine learning approach to establish structure-property
+       linkages, Comput. Mater. Sci. 156 (2019) 17–25.
+[19] Subhayan De, Bhuiyan Shameem Mahmood Ebna Hai, Alireza Doostan, Markus Bause, Prediction of ultrasonic guided wave propagation in fluid–structure
+     and their interface under uncertainty using machine learning, J. Eng. Mech. 148 (3) (2022) 04021161.
+[20]  Nicholas Oune, Ramin Bostanabad, Latent map Gaussian processes for mixed variable metamodeling, Comput. Methods Appl. Mech. Engrg. 387 (2021)
+      114128.
+[21]  Jonathan Tammer Eweis-Labolle, Nicholas Oune, Ramin Bostanabad, Data fusion with latent map Gaussian processes, J. Mech. Des. 144 (9) (2022) 091703.
+[22]  Zahra Zanjani Foumani, Mehdi Shishehbor, Amin Yousefpour, Ramin Bostanabad, Multi-fidelity cost-aware Bayesian optimization, Comput. Methods Appl.
+      Mech. Engrg. 407 (2023) 115937.
+[23] Amin Yousefpour, Zahra Zanjani Foumani, Mehdi Shishehbor, Carlos Mora, Ramin Bostanabad, GP+: A Python library for kernel-based learning via Gaussian
+       processes, Adv. Eng. Softw. 195 (2024) 103686.
+[24]  Miguel Lázaro-Gredilla, Michalis K. Titsias, Variational heteroscedastic Gaussian process regression, in: Proceedings of the 28th International Conference
+     on International Conference on Machine Learning, ICML ’11, Omni Press, Madison, WI, USA, 2011, pp. 841–848.
+[25]  Kristian Kersting, Christian Plagemann, Patrick Pfaff, Wolfram Burgard, Most likely heteroscedastic Gaussian process regression, in: Proceedings of the
+      24th International Conference on Machine Learning, ACM, Corvalis Oregon USA, 2007, pp. 393–400.
+[26]  Ville Tolvanen, Pasi Jylanki, Aki Vehtari, Expectation propagation for nonstationary heteroscedastic Gaussian process regression, in: 2014 IEEE International
+     Workshop on Machine Learning for Signal Processing (MLSP), IEEE, Reims, France, 2014, pp. 1–6.
+[27]  Yuksel C. Yabansu, Patrick Altschuh, Johannes Hötzer, Michael Selzer, Britta Nestler, Surya R. Kalidindi, A digital workflow for learning the reduced-order
+       structure-property linkages for permeability of porous membranes, Acta Mater. 195 (2020) 668–680.
+
+                                                                26
+
+=== PAGE 27 ===
+O. Ozbayram et al.                                                               Computer Methods in Applied Mechanics and Engineering 431 (2024) 117326
+
+
+[28]  Luis Munoz-Gonzalez, Miguel Lazaro-Gredilla, Anibal R. Figueiras-Vidal, Heteroscedastic Gaussian process regression using expectation propagation, in:
+     2011 IEEE International Workshop on Machine Learning for Signal Processing, IEEE, Beijing, China, 2011, pp. 1–6.
+[29]  Dmitry Chernyavsky, Denys Y. Kononenko, Jun Hee Han, Hwi Jun Kim, Jeroen Van Den Brink, Konrad Kosiba, Machine learning for additive manufacturing:
+       Predicting materials characteristics and their uncertainty, Mater. Des. 227 (2023) 111699.
+[30] Tao Liang, Fuli Wang, Shu Wang, Kang Li, Xiang Ma, Xuelei Mo, Towards unified aleatory and epistemic uncertainty quantification for machinery health
+      prognostic through sequential heteroscedastic Gaussian process regression, Adv. Eng. Inform. 62 (2024) 102719.
+[31]  Baixi Chen, Luming Shen, Hao Zhang, Heteroscedastic sparse Gaussian process regression-based stochastic material model for plastic structural analysis,
+        Sci. Rep. 12 (1) (2022) 3017.
+[32]  Zhenxing Li, Xiaodan Hong, Kuangrong Hao, Lei Chen, Biao Huang, Gaussian process regression with heteroscedastic noises — A machine-learning predictive
+      variance approach, Chem. Eng. Res. Des. 157 (2020) 162–173.
+[33] Anton van Beek, Umar Farooq Ghumman, Joydeep Munshi, Siyu Tao, TeYu Chien, Ganesh Balasubramanian, Matthew Plumlee, Daniel Apley, Wei
+      Chen, Scalable adaptive batch sampling in simulation-based design with heteroscedastic noise, J. Mech. Des. 143 (3) (2020) 031709, _eprint: https:
+      //asmedigitalcollection.asme.org/mechanicaldesign/article-pdf/143/3/031709/6633035/md_143_3_031709.pdf.
+[34]  Zeel B. Patel, Nipun Batra, Kevin Murphy, Uncertainty disentanglement with non-stationary heteroscedastic Gaussian processes for active learning, 2022,
+      arXiv arXiv:2210.10964 [cs, stat].
+[35] Ryo Ariizumi, Matthew Tesch, Kenta Kato, Howie Choset, Fumitoshi Matsuno, Multiobjective optimization based on expensive robotic experiments under
+       heteroscedastic noise, IEEE Trans. Robot. 33 (2) (2017) 468–483.
+[36]  Mickaël Binois, Robert B. Gramacy, Mike Ludkovski, Practical heteroscedastic Gaussian process modeling for large simulation experiments, J. Comput.
+      Graph. Statist. 27 (4) (2018) 808–821.
+[37]  Mickaël Binois, Jiangeng Huang, Robert B. Gramacy, Mike Ludkovski, Replication or exploration? Sequential design for stochastic simulation experiments,
+      Technometrics 61 (1) (2019) 7–23.
+[38]  Xiaoting Zhong, Brian Gallagher, Shusen Liu, Bhavya Kailkhura, Anna Hiszpanski, T. Yong-Jin Han, Explainable machine learning in materials science,
+      npj Comput. Mater. 8 (1) (2022) 204.
+[39] Qian Liu, Wenliang Chen, Vladislav Yakubov, Jamie J. Kruzic, Chun H. Wang, Xiaopeng  Li, Interpretable machine learning approach for exploring
+       process-structure-property relationships in metal additive manufacturing, Addit. Manuf. 85 (2024) 104187.
+[40]  Yu-Hsin Hung, Chia-Yen Lee, BMB-LIME: LIME with modeling local nonlinearity and uncertainty in explainability, Knowl.-Based Syst. 294 (2024) 111732.
+[41]  G.F. Bomarito, P.E. Leser, N.C.M. Strauss, K.M. Garbrecht, J.D. Hochhalter, Automated learning of interpretable models with quantified uncertainty, Comput.
+     Methods Appl. Mech. Engrg. 403 (2023) 115732.
+[42] Wei Chen, Ruichen Jin, Agus Sudjianto, Analytical variance-based global sensitivity analysis in simulation-based design under uncertainty, J. Mech. Des.
+     127 (5) (2004) 875–886, _eprint: https://asmedigitalcollection.asme.org/mechanicaldesign/article-pdf/127/5/875/6907143/875_1.pdf.
+[43]  V. Roshan Joseph, Huan Yan, Engineering-driven statistical adjustment and calibration, Technometrics 57 (2) (2015) 257–267.
+[44] Aaron S. Yeardley, Peter J. Bugryniec, Robert A. Milton, Solomon F. Brown, A study of the thermal runaway of lithium-ion batteries: A Gaussian Process
+      based global sensitivity analysis, J. Power Sources 456 (2020) 228001.
+[45]  Alice E.A. Allen, Alexandre Tkatchenko, Machine learning of material properties: Predictive and interpretable multilinear models, Sci. Adv. 8 (18) (2022)
+     eabm7185.
+[46]  Carl Edward Rasmussen, Christopher K.I. Williams, Gaussian Processes for Machine Learning, 3. print, in: Adaptive Computation and Machine Learning,
+     MIT Press, Cambridge, Mass, 2008.
+[47] Bobak Shahriari, Kevin Swersky, Ziyu Wang, Ryan P. Adams, Nando De Freitas, Taking the human out of the loop: A review of Bayesian optimization,
+       Proc. IEEE 104 (1) (2016) 148–175.
+[48]  Yuling Yao, Aki Vehtari, Daniel Simpson, Andrew Gelman, Using stacking to average Bayesian predictive distributions (with discussion), Bayesian Anal.
+     13 (3) (2018).
+[49]  Aki Vehtari, Andrew Gelman, Jonah Gabry, Practical Bayesian model evaluation using leave-one-out cross-validation and WAIC, Stat. Comput. 27 (5)
+      (2017) 1413–1432.
+[50]  Paul-Christian Bürkner, Jonah Gabry, Aki Vehtari, Approximate leave-future-out cross-validation for Bayesian time series models, J. Stat. Comput. Simul.
+     90 (14) (2020) 2499–2523.
+[51]  Jacob R. Gardner, Geoff Pleiss, David Bindel, Kilian Q. Weinberger, Andrew Gordon Wilson, GPyTorch: Blackbox matrix-matrix Gaussian process inference
+      with GPU acceleration, in: Advances in Neural Information Processing Systems, 2018.
+[52]  Kevin Tran, Willie Neiswanger, Junwoong Yoon, Qingyang Zhang, Eric Xing, Zachary W. Ulissi, Methods for comparing uncertainty quantifications for
+      material property predictions, Mach. Learn.: Sci. Technol. 1 (2) (2020) 025006.
+[53] Tilmann Gneiting, Adrian E. Raftery, Strictly proper scoring rules, prediction, and estimation, J. Amer. Statist. Assoc. 102 (477) (2007) 359–378.
+[54]  Lori Graham-Brady, Statistical characterization of meso-scale uniaxial compressive strength in brittle materials with randomly occurring flaws, Int. J. Solids
+       Struct. 47 (18–19) (2010) 2398–2413.
+[55]  Michael Smith, ABAQUS/Standard User’s Manual, Version 6.9, Dassault Systèmes Simulia Corp, United States, 2009.
+[56] Noah H. Paulson, Matthew W. Priddy, David L. McDowell, Surya R. Kalidindi, Reduced-order structure-property linkages for polycrystalline microstructures
+      based on 2-point statistics, Acta Mater. 129 (2017) 428–438.
+[57] Noah H. Paulson, Matthew W. Priddy, David L. McDowell, Surya R. Kalidindi, Data-driven reduced-order models for rank-ordering the high cycle fatigue
+      performance of polycrystalline microstructures, Mater. Des. 154 (2018) 170–183.
+[58] Akash Gupta, Ahmet Cecen, Sharad Goyal, Amarendra K. Singh, Surya R. Kalidindi, Structure–property linkages using a data science approach: Application
+       to a non-metallic inclusion/steel composite system, Acta Mater. 91 (2015) 239–254.
+[59] Abhik Choudhury, Yuksel C. Yabansu, Surya R. Kalidindi, Anne Dennstedt, Quantification and classification of microstructures in ternary eutectic alloys
+      using 2-point spatial correlations and principal component analyses, Acta Mater. 110 (2016) 131–141.
+[60]  Zijiang Yang, Yuksel C. Yabansu, Reda Al-Bahrani, Wei-keng Liao, Alok N. Choudhary, Surya R. Kalidindi, Ankit Agrawal, Deep learning approaches for
+      mining structure-property linkages in high contrast composites from simulation datasets, Comput. Mater. Sci. 151 (2018) 278–287.
+[61]  Emily Ford, Kailasnath Maneparambil, Subramaniam Rajan, Narayanan Neithalath, Machine learning-based accelerated property prediction of two-phase
+       materials using microstructural descriptors and finite element analysis, Comput. Mater. Sci. 191 (2021) 110328.
+[62]  David B. Brough, Daniel Wheeler, Surya R. Kalidindi, Materials knowledge systems in Python—a data science framework for accelerated development of
+       hierarchical materials, Integr. Mater. Manuf. Innov. 6 (1) (2017) 36–53.
+[63]  F. Pedregosa, G. Varoquaux, A. Gramfort, V. Michel, B. Thirion, O. Grisel, M. Blondel, P. Prettenhofer, R. Weiss, V. Dubourg, J. Vanderplas, A. Passos, D.
+      Cournapeau, M. Brucher, M. Perrot, E. Duchesnay, Scikit-learn: Machine learning in Python, J. Mach. Learn. Res. 12 (2011) 2825–2830.
+[64]  Michalis Titsias, Variational learning of inducing variables in sparse Gaussian processes, in: David van Dyk, Max Welling (Eds.), Proceedings of the Twelth
+       International Conference on Artificial Intelligence and Statistics, in: Proceedings of Machine Learning Research, vol. 5, PMLR, Hilton Clearwater Beach
+       Resort, Clearwater Beach, Florida USA, 2009, pp. 567–574.
+[65]  Baixi Chen, Luming Shen, Hao Zhang, A hybrid proper orthogonal decomposition-heteroscedastic sparse Gaussian process regression model for evaluating
+       structural reliability with correlated stochastic material properties, Struct. Saf. 100 (2023) 102289.
+[66]  Mauricio A. Álvarez, Lorenzo Rosasco, Neil D. Lawrence, Kernels for vector-valued functions: A review, Found. Trends Mach. Learn. 4 (3) (2012) 195–266.
+
+
+                                                                27

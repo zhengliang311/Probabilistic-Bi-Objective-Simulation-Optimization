@@ -1,0 +1,1212 @@
+
+=== PAGE 1 ===
+                PI is back! Switching Acquisition Functions
+                            in Bayesian Optimization
+
+
+
+
+                       Carolin Benjamins1, Elena Raponi2,3, Anja Jankovic2, Koen van der Blom2, Maria Laura Santoni4,
+                                               Marius Lindauer1, and Carola Doerr2
+
+                                                          1Institute of AI, Leibniz University Hannover, Germany
+                                                 2Sorbonne Universit´e, CNRS, LIP6, Paris, France
+                                                 3TU M¨unchen, Germany2022                                                         4University of Camerino, Italy
+Nov                                                 Abstract
+2
+                             Bayesian Optimization (BO) is a powerful, sample-efﬁcient technique to optimize
+                                expensive-to-evaluate functions. Each of the BO components, such as the surro-
+                                gate model, the acquisition function (AF), or the initial design, is subject to a wide
+                              range of design choices. Selecting the right components for a given optimization
+                                 task is a challenging task, which can have signiﬁcant impact on the quality of the
+                               obtained results.[cs.LG]                                In this work, we initiate the analysis of which AF to favor for which optimiza-
+                                  tion scenarios. To this end, we benchmark SMAC3 using Expected Improve-
+                           ment (EI) and Probability of Improvement (PI) as acquisition functions on the
+                           24 BBOB functions of the COCO environment. We compare their results with
+                                those of schedules switching between AFs. One schedule aims to use EI’s explo-
+                                    rative behavior in the early optimization steps, and then switches to PI for a better
+                                  exploitation in the ﬁnal steps. We also compare this to a random schedule and
+                               round-robin selection of EI and PI.
+                    We observe that dynamic schedules oftentimes outperform any single static one.
+                          Our results suggest that a schedule that allocates the ﬁrst 25 % of the optimization
+                              budget to EI and the last 75 % to PI is a reliable default. However, we also ob-
+                                serve considerable performance differences for the 24 functions, suggesting that
+                              a per-instance allocation, possibly learned on the ﬂy, could offer signiﬁcant im-
+                            provement over the state-of-the-art BO designs.arXiv:2211.01455v1            1  Introduction
+
+                     Bayesian Optimization (BO) [Mockus, 2012] is a technique to ﬁnd the global optimum of black-
+                   box problems when each evaluation of the objective function is expensive or otherwise resource-
+                         intensive, e.g., problems requiring elaborated physical experiments or computationally-heavy simu-
+                           lations. BO is widely known as one of the most efﬁcient black-box approaches in terms of number of
+                       function evaluations required, hence a promising tool for the optimization of low-budget problems.
+
+              BO is deﬁned as a modular framework which consists of (i) deﬁning an initial set of points where the
+                         true (unknown, expensive) objective function is evaluated, (ii) approximating the objective function
+                     based on the initial design by placing a prior probability distribution on it (i.e., building a surrogate
+                       model), (iii) selecting where to sample next by optimizing an acquisition function (also known as
+                           inﬁll criterion) that takes care of the trade-off between exploration and exploitation, (iv) evaluat-
+                       ing new samples on the true objective function, and ﬁnally (v) computing the posterior probability
+                         distribution on the true objective function based on new knowledge, hence updating the surrogate
+                     model. Steps (iii) to (v) are repeated iteratively until the evaluation budget is exhausted.
+
+
+                      2022 NeurIPS Workshop on Gaussian Processes, Spatiotemporal Modeling, and Decision-making Systems.
+
+=== PAGE 2 ===
+                                               schedule
+                                                               static (PI)
+     0.8
+                                                               static (EI)            Name                 Schedule
+                                                round robin
+                                            random
+     0.7                                                         explore-exploit (0.75)            static (EI)   (scaled)                                                    explore-exploit (0.5)
+                                                                    static (PI)
+     0.6                                                 explore-exploit (0.25)  regret                                               random
+ log
+     0.5                                               round robin
+                                                           explore-exploit (0.25)
+     0.4
+                                                           explore-exploit (0.5)
+          0         20        40        60        80        100
+                    BO evaluations                          explore-exploit (0.75)
+
+Figure 1: Switching AFs is beneﬁcial.  Scaled     Table 1: Schedule portfolio of PI, EI and their
+log-regret averaged over all 24 BBOB functions     combinations.
+for 5 dimensions with the 95 % conﬁdence inter-
+val for the schedules from Table 1.
+
+
+Each component of the sequential BO pipeline is subject to a wide range of design choices, which
+in turn affects the overall performance of the BO procedure [Lindauer et al., 2019; Cowen-Rivers
+et al., 2021; Bossek et al., 2020]. For example, each acquisition function (AF) exhibits different
+behavior, with some being more explorative and others more exploitative. To date, design choices
+have been predominantly static during BO execution. However, other areas of optimization indicate
+that dynamic choices can lead to performance gains Karafotias et al. [2015]; Doerr and Doerr [2020];
+Adriaensen et al. [2022].
+
+In this work, we investigate whether the same applies to BO. Speciﬁcally, we propose a dynamic
+schedule that switches between two AFs, namely Probability of Improvement (PI) and Expected
+Improvement (EI) Forrester et al. [2008], during the BO procedure. This simple approach is already
+quite effective and outperforms any single static schedule on most problems. We assess our method
+on the BBOB test suite from the COCO library [Hansen et al., 2021], which is a standard benchmark
+in black-box optimization. We purposely opt for such a benchmark in order to shift focus from a
+purely performance-oriented view towards understanding the problem characteristics that favor one
+or the other AF, which is a stark difference between this paper and previous works on dynamic AF
+selection. We thus observe that the choice of schedule is largely problem-dependent and that further
+investigation in this direction is of utmost importance to fully understand and exploit the untapped
+potential of adaptive AF selection.
+
+Background Since our approach is focused on PI and EI, we brieﬂy recall their formulations:
+
+                      (         ∆(x)             ∆(x)             ∆(x)                ∆(x) Φ  σ(x) + σ(x) φ  σ(x)      if σ(x) > 0    PI(x) = Φ           and  EI(x) =
+               σ(x)                  0                                               if σ(x) = 0
+
+with ∆(x) = ymin −µ(x), where ymin is the best observed value so far, and the mean µ(x) and
+the variance σ2(x) are queried from the posterior of the surrogate model – in our work a Gaussian
+Process (GP). Φ and φ are the Gaussian cumulative distribution function and probability density
+function, respectively. By deﬁnition, in a minimization problem, the maximization of PI drives the
+selection of new candidates for evaluation towards areas of the domain where the mean value of the
+GP model is low. On the contrary, EI balances exploitation (thanks to the ﬁrst summation term)
+and exploration (second summation term) by alternating sampling in promising areas of the domain
+according to the mean value and unexplored ones, where the variance of the GP model is high.
+Comparing both, EI is more explorative and PI more exploitative, see Appendix A for an example.
+
+Related Work We ﬁrst present existing work on AFs and focus on different approaches consid-
+ering AFs. Important ﬁndings are reported when the main target is to improve and develop better
+AFs, from enhancing EI [Qin et al., 2017; Balandat et al., 2020] to meta-learning neural AFs [Volpp
+et al., 2020]. A different line of work is concerned with combining different AFs, e.g. by building
+a portfolio of AFs (EI, PI¸ , Upper Conﬁdence Bound (UCB) with different hyperparameter settings)
+and then using an online multi-armed bandit strategy to assign probabilities of which AF to use at
+
+
+                                       2
+
+=== PAGE 3 ===
+which step, called GP-Hedge [Hoffman et al., 2011]. Their work indicates that the performance of
+GP-Hedge highly varies with the number of arms and their respective hyperparameter settings. Sim-
+ilarly to GP-Hedge, Kandasamy et al. [2020] update weights of their portfolio (UCB, EI, Thompson
+Sampling (TS) [Thompson, 1933], Top-Two Expected Improvement (TTEI) [Qin et al., 2017]) in an
+online manner. They do not include PI as they observe it exhibits inferior performance compared
+to other single static AFs. In addition, robust versions of EI, PI and UCB can be combined to a
+multi-objective AF combining the strengths of the individual ones [Cowen-Rivers et al., 2021]. In
+contrast to the existing literature, we here take a step back and ask ourselves what we could achieve
+by employing a simplistic approach of switching between AFs through a dynamic schedule.
+
+It has also been shown in other optimization-related areas that dynamic choices are beneﬁcial in
+terms of performance, e.g. in evolutionary computation Karafotias et al. [2015]; Doerr and Doerr
+[2020], planning [Speck et al., 2021] and deep learning [Adriaensen et al., 2022].  Recently, the
+introduction of Dynamic Algorithm Conﬁguration (DAC) [Biedenkapp et al., 2020] underlines the
+potential of training dynamic schedules (as opposed to selecting algorithm components on the ﬂy, as
+is usually done in evolutionary computation Hansen et al. [2003]).
+
+
+2  Proposed Method
+
+
+To evaluate the potential of dynamic AF schedules, we consider several different variants, summa-
+rized in Table 1. As baselines, we use static schedules, namely EI and PI. Two types of dynamic
+schedules are considered: alternating and switching. The former go back and forth between EI and
+PI, whereas the latter make a single switch from EI to PI after a pre-deﬁned percentage of the bud-
+get has been spent. We introduce two alternating schedules as baselines for a dynamic approach:
+random and round robin. For the random schedule the AF is chosen uniformly at random before a
+new solution is sampled, while round robin simply alternates the AFs for each sample. Finally, three
+different switching schedules are considered, making a switch after 25 %, 50 % and 75 % of the
+budget remaining after the initial design (i.e., surrogate-based function evaluations), respectively.
+This makes it possible to investigate whether the conceptual idea of switching is beneﬁcial and
+additionally gives insight into the effects of switching at different stages of the optimization process.
+
+
+3  Experiments
+
+
+We evaluate our schedules on the 24 single-objective noiseless BBOB functions of the COCO bench-
+mark [Hansen et al., 2021] in dimensions 5 with 60 seeds (i.e., we perform 60 independent runs
+on each problem and for each AF schedule). We optimize our functions with an initial design
+(or: Design of Experiment (DoE)) of 3d = 15 data points and BO length of 20d = 100 func-
+tion evaluations.  Per seed, the initial design is the same for every schedule. To create the dy-
+namic BO, SMAC3 [Lindauer et al., 2022] is adapted accordingly and we use a GP as surrogate
+model. All experiments were conducted on a Slurm CPU cluster with 1592 CPUs available across
+nodes. For visualization, we consider the log-regret of the incumbent (best evaluated search point)
+and only visualize the evaluations proposed by BO, omitting the initial design. In the violin plots
+the log-regrets of the ﬁnal incumbents of all 60 seeds are normalized to [0, 1] per BBOB func-
+tion. In the convergence plots the log-regret of the incumbents of all 60 seeds over all evaluations
+are normalized to [0, 1] per BBOB function and the means with the 95 % conﬁdence intervals are
+shown. The plots for each function can be found in Appendix B. The code can be found here:
+https://github.com/automl/pi_is_back.
+
+Observations A ﬁrst observation is that switching from EI to PI is in general beneﬁcial when the
+function landscape has an adequate global structure (F1-F19). Here, the only exceptions are F5 and
+F19. F5 is a purely linear function, where EI performs best as it explores fast in the beginning and
+exploits sufﬁciently fast later on because of the simplicity of the landscape. For F19, we hypothesize
+that only PI is able to exploit a lucky initial design landing close to optima as indicated by the
+individual runs in Figure 22c.
+
+In addition, we can see that PI works well for uni-modal and quite smooth functions (F1-F14), and
+even better when used after the switch. This observation is in line with PI’s exploitative behavior. In
+these cases exploiting does not miss any other optima further away in the landscape.
+
+
+                                       3
+
+=== PAGE 4 ===
+                                                                                                 0.9
+
+                                                                                                                                                                                                                                         (scaled) 0.8          schedule
+                                                                                                                                                                               regret 0.7           staticstatic (PI)(EI)
+                                                                                       log            round robin
+                                                                                                 0.6        random
+                                                                                                                     explore-exploit (0.75)
+                                                                                                                     explore-exploit (0.5)
+                                                                                                 0.5          explore-exploit (0.25)
+
+                                                                                       0         20        40        60        80        100
+                                                                           BO evaluations
+(a) Landscape of Weierstrass (F16) [Hansen et al.,
+2021]                                                                 (b) Log-Regret (Scaled) per Step
+
+Figure 2: BBOB Function 16: Highly rugged and moderately repetitive landscape with many local
+optima. Dynamic schedules outperform static ones and we can clearly observe the boost gained after
+switching from EI to PI.
+
+
+
+In contrast, PI is in general worse than EI and also not beneﬁcial after the switch for multi-modal
+functions with weak global structure (F20-F24). Again, this is in line with our intuition because
+for these functions we have many important basins of attraction that have to be discovered before
+starting exploitation. The only exception is F23 (Figure 26), a rugged function with a high number of
+global optima, where the probability of starting in a basin of attraction is high and thus exploitation
+is a viable strategy. Also, the ﬂatter the landscape the worse PI performs which can be also seen in
+F7 (slope with step, Figure 10).
+
+Besides the static and the switching schedules, round robin switches from EI to PI and vice versa for
+each new function evaluation. The round robin schedule creates a step-wise progress, but is never
+the best strategy. Apparently, less frequent switching is preferable in order to take advantage of the
+strengths of each AF. On average, the random schedule performs similarly to round robin, but with
+a smoother progression. Most likely, the random schedule still switches too frequently for the AFs
+to work effectively.
+
+On F16 we observe that a late switch from EI to PI performs best, see Figure 2b. We can also nicely
+spot the general boosts after switching after 25 %, 50 % and 75 %. F16 has a highly rugged and
+moderately repetitive landscape with many local optima with evident quality difference. Therefore,
+PI can be trapped in a bad local optimum if applied too early.
+
+Key Insights To summarize our observations, the general optimal choice of static or dynamic AF
+schedules depends on the problem at hand. Plus, switching from EI to PI after a certain percentage of
+the budget of total number of function evaluations is beneﬁcial and can boost performance. However,
+the optimal switching point depends on the problem. On average, switching after 25 % seems to be
+best and is a viable schedule if the problem’s properties are unknown.
+
+
+4  Conclusions and Future Work
+
+In this work we acknowledge the modular structure of Bayesian Optimization (BO) and explore dif-
+ferent acquisition function schedules composed of Expected Improvement (EI) and Probability of
+Improvement (PI), with the premise that a dynamic choice would boost BO performance. We eval-
+uate our approach on a standard benchmark for black-box optimization, and observe that dynamic
+acquisition function (AF) schedules often outperform single static ones, although their performance
+depends on the problem at hand. As a general recommendation, if the properties of the problem to
+optimize are unknown, switching from EI to PI after 25 % of the budget of surrogate-based evalua-
+tions should be favored. We also highlight some key insights into the interplay of the nature of the
+problem and the performance of the proposed approach.
+
+These preliminary ﬁndings suggest the potential of the dynamic choices in a BO pipeline merit
+further investigation. As future steps in this direction, ﬁnding the most appropriate schedule of
+different AFs is an open problem we could tackle with meta-learning. One way would be to train
+
+
+                                       4
+
+=== PAGE 5 ===
+models recommending which AF to use at which step based on problem representation, i.e., typi-
+cally Exploratory Landscape Analysis (ELA) features [Mersmann et al., 2011]. In addition, ﬁnding
+meaningful state features could enable an online selection of the AF via heuristics or Reinforcement
+Learning [Adriaensen et al., 2022]. To this end, besides elapsed time and progress being default
+choices as state features, we could incorporate properties of the surrogate model to serve as a guide
+to select the AF. Furthermore, including more AFs and their hyperparameters in the portfolio, as
+well as dynamically changing other components of BO, like the surrogate model, the GP kernel, or
+the optimizer of the AF, might increase overall performance and sample-efﬁciency of BO.
+
+Acknowledgments
+
+Our work has been ﬁnancially supported by the the ANR T-ERC project VARIATION (ANR-22-
+ERCS-0003-01), by the CNRS INS2I project RandSearch, and by the PRIME programme of the
+German Academic Exchange Service (DAAD) with funds from the German Federal Ministry of
+Education and Research (BMBF), and by RFBR and CNRS, project number 20-51-15009. Carolin
+Benjamins and Marius Lindauer acknowledge funding by the German Research Foundation (DFG)
+under LI 2801/4-1.
+
+References
+
+Jonas Mockus. Bayesian Approach to Global Optimization: Theory and Applications.  Springer
+  Science & Business Media, December 2012. ISBN 978-94-009-0909-0.
+M. Lindauer, M. Feurer, K. Eggensperger, A. Biedenkapp, and F. Hutter. Towards assessing the
+  impact of bayesian optimization’s own hyperparameters. In IJCAI’19 DSO Workshop, 2019.
+A. Cowen-Rivers, W. Lyu, R. Tutunov, Z. Wang, A. Grosnit, R. Grifﬁths, A. Maraval, H. Jianye,
+   J. Wang, J. Peters, and H. Ammar. An empirical study of assumptions in Bayesian optimisation.
+  arXiv:2012.03826 [cs.LG], 2021.
+Jakob Bossek, Carola Doerr, and Pascal Kerschke.  Initial design strategies and their effects on
+  sequential model-based optimization: an exploratory case study based on BBOB.  In Proc. of
+  Genetic and Evolutionary Computation Conference (GECCO’20), pages 778–786. ACM, 2020.
+   doi: 10.1145/3377930.3390155. URL https://doi.org/10.1145/3377930.3390155.
+G. Karafotias, M. Hoogendoorn, and ´A. Eiben. Parameter control in evolutionary algorithms: Trends
+  and challenges. IEEE Trans. Evolutionary Computation, 19(2):167–187, 2015.
+Benjamin Doerr and Carola Doerr. Theory of parameter control mechanisms for discrete black-
+  box optimization: Provable performance gains through dynamic parameter choices.  In Theory
+   of Evolutionary Computation: Recent Developments in Discrete Optimization, pages 271–321.
+  Springer, 2020. doi: 10.1007/978-3-030-29414-4 6. Also available online at https://arxiv.
+  org/abs/1804.05650.
+S. Adriaensen, A. Biedenkapp, G. Shala, N. Awad, T. Eimer, M. Lindauer, and F. Hutter. Automated
+  dynamic algorithm conﬁguration. arXiv:2205.13881 [cs.AI], 2022.
+Alexander I. J. Forrester, Andr´as S´obester, and Andy J. Keane. Engineering Design via Surrogate
+  Modelling - A Practical Guide. John Wiley & Sons Ltd., 2008. ISBN 978-0-470-06068-1.
+N. Hansen, A. Auger, R. Ros, O. Mersmann, T. Tuˇsar, and D. Brockhoff. COCO: A platform for
+  comparing continuous optimizers in a black-box setting. Optimization Methods and Software, 36:
+  114–144, 2021. doi: 10.1080/10556788.2020.1808977.
+Chao Qin, Diego Klabjan, and Daniel Russo. Improving the expected improvement algorithm. In
+   Isabelle Guyon, Ulrike von Luxburg, Samy Bengio, Hanna M. Wallach, Rob Fergus, S. V. N.
+  Vishwanathan, and Roman Garnett, editors, Advances in Neural Information Processing Systems
+  30: Annual Conference on Neural Information Processing Systems 2017, December 4-9, 2017,
+  Long Beach, CA, USA, pages 5381–5391, 2017. URL https://proceedings.neurips.cc/
+  paper/2017/hash/b19aa25ff58940d974234b48391b9549-Abstract.html.
+M. Balandat, B. Karrer, D. Jiang, S. Daulton, B. Letham, A. Wilson, and E. Bakshy. Botorch: A
+  framework for efﬁcient monte-carlo Bayesian optimization. In Proc. of NeurIPS’20, 2020.
+M. Volpp, L. Fr¨ohlich, K. Fischer, A. Doerr, S. Falkner, F. Hutter, and C. Daniel. Meta-learning
+   acquisition functions for transfer learning in bayesian optimization. In Proc. of ICLR’20, 2020.
+  URL https://openreview.net/forum?id=ryeYpJSKwr.
+
+
+                                       5
+
+=== PAGE 6 ===
+Matthew Hoffman, Eric Brochu, and Nando de Freitas. Portfolio allocation for Bayesian optimiza-
+   tion. In Proceedings of the Twenty-Seventh Conference on Uncertainty in Artiﬁcial Intelligence,
+  UAI’11, pages 327–336, Arlington, Virginia, USA, 2011. AUAI Press. ISBN 9780974903972.
+Kirthevasan Kandasamy, Karun Raju Vysyaraju, Willie Neiswanger, Biswajit Paria, Christopher R
+   Collins, Jeff Schneider, Barnabas Poczos, and Eric P Xing. Tuning hyperparameters without grad
+   students: Scalable and robust Bayesian optimisation with dragonﬂy. J. Mach. Learn. Res., 21(81):
+  1–27, 2020.
+W. Thompson. On the likelihood that one unknown probability exceeds another in view of the
+  evidence of two samples. Biometrika, 25(3/4):285–294, 1933.
+David Speck, Andr´e Biedenkapp, Frank Hutter, Robert Mattm¨uller, and Marius Lindauer. Learning
+   heuristic selection with dynamic algorithm conﬁguration. In Susanne Biundo, Minh Do, Robert
+  Goldman, Michael Katz, Qiang Yang, and Hankz Hankui Zhuo, editors, Proceedings of the Thirty-
+   First International Conference on Automated Planning and Scheduling, ICAPS 2021, Guangzhou,
+  China (virtual), August 2-13, 2021, pages 597–605. AAAI Press, 2021. URL https://ojs.
+  aaai.org/index.php/ICAPS/article/view/16008.
+A. Biedenkapp, H. F. Bozkurt, T. Eimer, F. Hutter, and M. Lindauer. Dynamic algorithm conﬁgu-
+   ration: Foundation of a new meta-algorithmic framework. In Proc. of ECAI’20, pages 427–434,
+  2020.
+N. Hansen, S. D. M¨uller, and P. Koumoutsakos. Reducing the time complexity of the derandomized
+  evolution strategy with covariance matrix adaptation (CMA-ES).  Evolutionary Computing, 11
+  (1):1–18, 2003.
+M. Lindauer, K. Eggensperger, M. Feurer, A. Biedenkapp, D. Deng, C. Benjamins, T. Ruhkopf,
+  R. Sass, and F. Hutter. SMAC3: A versatile bayesian optimization package for Hyperparameter
+  Optimization. Journal of Machine Learning Research (JMLR) – MLOSS, 23(54):1–9, 2022.
+Olaf Mersmann, Bernd Bischl, Heike Trautmann, Mike Preuss, Claus Weihs, and G¨unter Rudolph.
+  Exploratory landscape analysis. In Natalio Krasnogor and Pier Luca Lanzi, editors, 13th Annual
+  Genetic and Evolutionary Computation Conference, GECCO 2011, Proceedings, Dublin, Ireland,
+  July 12-16, 2011, pages 829–836. ACM, 2011. doi: 10.1145/2001576.2001690. URL https:
+  //doi.org/10.1145/2001576.2001690.
+
+
+
+
+
+                                       6
+
+=== PAGE 7 ===
+A  Exploration vs. Exploitation
+
+We choose EI and PI to build our AF schedules because of their different search behavior. In Figure 3
+we exemplarily show EI’s explorative character and PI’s exploitative character. Both behaviors can
+be beneﬁcial depending on the problem to optimize.
+
+
+
+
+
+Figure 3: EI vs. PI on BBOB function 12 (upper) and 21 (lower). The dots indicate the visited
+conﬁguration at a certain step. We visualize all 20 seeds with an initial design size of 10 (not
+plotted) and 40 BO evaluations.
+
+
+
+
+
+                                       7
+
+=== PAGE 8 ===
+B  Additional Results
+
+
+
+    1.0
+                                                                                                 1.0                                         schedule
+                                                                                                                                                                             static (PI)    0.8
+
+                                                                                                 0.8                                         round robin (scaled) 0.6                                                                                                                                                                     static (EI)
+                                                                                                                       random
+                                                                                                                                                            explore-exploit                                                                                                                                                                          (0.75) regret 0.4                                                                                                                                                                                                                       (scaled) 0.6                                                                                                                                                            explore-exploit                                                                                                                                                                                    (0.5)
+log 0.2                                                                                                                                                                 regret                                                    explore-exploit (0.25)
+    0.0                                                                                 log 0.4
+        (PI)    (EI)    robin  random   (0.75)    (0.5)   (0.25)                           0.2     static    static  round
+                                            explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                       static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+    1.00
+
+    0.75 (scaled)
+ regret 0.500.25
+log
+    0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                     (c) Log-Regret (Scaled) per Step and Seed
+
+                                 Figure 4: BBOB Function 1
+
+
+
+    1.0
+                                                                                                                              schedule
+                                                                                                 0.9                                                      static (PI)    0.8
+                                                                                                                                                                             static (EI)                                                                                                 0.8
+                                                                                                                                    round robin (scaled) 0.6
+                                                                                                 0.7                                     random
+                                                                                                                                                            explore-exploit                                                                                                                                                                          (0.75)
+                                                                                                                                                            explore-exploit                                                                                                                                                                                    (0.5) regret 0.4                                                                                                                                                                                                                       (scaled) 0.6
+log 0.2                                                                                                                                                                 regret 0.5                                                 explore-exploit (0.25)
+    0.0                                                                                 log
+                                                                                                 0.4
+        (PI)    (EI)    robin  random   (0.75)    (0.5)   (0.25)                           0.3     static    static  round
+                                                                                                 0.2                                            explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                       static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+    1.00
+
+    0.75 (scaled)
+ regret 0.500.25
+log
+    0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                     (c) Log-Regret (Scaled) per Step and Seed
+
+                                 Figure 5: BBOB Function 2
+
+
+
+
+
+                                       8
+
+=== PAGE 9 ===
+    1.0
+
+                                                                                                 0.9
+(scaled) 0.80.6                                                                                          0.8
+regret 0.4                                                                                                                                                                                                                       (scaled) 0.7          schedule
+log 0.2                                                                                                                                                                 regret 0.6           staticstatic (PI)(EI)
+    0.0                                                                                 log            round robin
+                                                                                                 0.5        random
+        (PI)                (EI)                                                                                                                     explore-exploit                                                                                                                                    (0.75)                        robin  random   (0.75)    (0.5)   (0.25)                           0.4                                                                                                                     explore-exploit                                                                                                                                            (0.5)     static               static                   round                                                                                                                     explore-exploit                                                                                                                                    (0.25)                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                                 Figure 6: BBOB Function 3
+
+
+
+
+
+    1.0
+
+    0.8                                                                                      0.80
+(scaled) 0.6                                                                                      0.75
+regret 0.4                                                                                                                                                                                                                       (scaled) 0.70          schedule
+log 0.2                                                                                                                                                                 regret 0.65           staticstatic (PI)(EI)
+    0.0                                                                                 log             round robin
+                                                                                            0.60        random        (PI)                (EI)                                                                                                                      explore-exploit                                                                                                                                     (0.75)                        robin  random   (0.75)    (0.5)   (0.25)                                                                                                                      explore-exploit                                                                                                                                             (0.5)     static               static                                                                                            0.55                   round                                                                                                                      explore-exploit                                                                                                                                     (0.25)                                           explore-exploitexplore-exploitexplore-exploit                                 0        20        40        60        80       100
+                               schedule                                                BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                                 Figure 7: BBOB Function 4
+
+
+
+
+
+                                       9
+
+=== PAGE 10 ===
+    1.0
+                                                                                                 1.0                                         schedule
+                                                                                                                                                                             static (PI)    0.8
+                                                                                                 0.8                                         round robin(scaled) 0.6                                                                                                                                                                     static (EI)
+                                                                                                                       random
+                                                                                                                                                           explore-exploit                                                                                                                                                                          (0.75)regret 0.4                                                                                                                                                                                                                       (scaled) 0.6                                                                                                                                                           explore-exploit                                                                                                                                                                                    (0.5)
+log 0.2                                                                                                                                                                 regret                                                    explore-exploit (0.25)
+                                                                                                 0.4
+    0.0                                                                                 log
+        (PI)    (EI)    robin  random   (0.75)    (0.5)   (0.25)     static    static  round                                                                    0.2
+                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                                 Figure 8: BBOB Function 5
+
+
+
+
+
+    1.0                                                                                          0.7
+                                                                                                                             schedule
+                                                                                                                                                                             static (PI)
+
+                                                                                                                                    round robin(scaled) 0.80.6                                                                                          0.6                                                      static (EI)
+                                                                                                 0.5                                     random
+                                                                                                                                                           explore-exploit                                                                                                                                                                          (0.75)regret 0.4                                                                                                                                                                                                                       (scaled)                                                                                                                                                           explore-exploit                                                                                                                                                                                    (0.5)
+log 0.2                                                                                                                                                                 regret 0.4                                                 explore-exploit (0.25)
+    0.0                                                                                 log 0.3
+        (PI)    (EI)    robin  random   (0.75)    (0.5)   (0.25)                           0.2     static    static  round
+                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                                 Figure 9: BBOB Function 6
+
+
+
+
+
+                                       10
+
+=== PAGE 11 ===
+    1.0
+                                                                                            0.75
+    0.8
+(scaled) 0.6                                                                                      0.700.65
+regret 0.4                                                                                                                                                                                                                       (scaled) 0.60          schedule
+log 0.2                                                                                                                                                                 regret 0.55           staticstatic (PI)(EI)
+    0.0                                                                                 log 0.50         round robin
+                                                                                           random
+        (PI)                (EI)                                                                                                                      explore-exploit                                                                                                                                     (0.75)                                                                                            0.45                        robin  random   (0.75)    (0.5)   (0.25)                                                                                                                      explore-exploit                                                                                                                                             (0.5)     static               static                   round                                                                                            0.40                                                                                                                      explore-exploit                                                                                                                                     (0.25)                                           explore-exploitexplore-exploitexplore-exploit                                 0        20        40        60        80       100
+                               schedule                                                BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                                Figure 10: BBOB Function 7
+
+
+
+
+
+    1.0
+                                                                                                 0.9
+(scaled) 0.80.6                                                                                          0.8
+regret 0.4                                                                                                                                                                                                                       (scaled) 0.7          schedule
+log 0.2                                                                                                                                                                 regret                staticstatic (PI)(EI)
+                                                                                                 0.6
+    0.0                                                                                 log            round robin
+                                                                                          random
+        (PI)                (EI)                                                                                                                                    (0.75)                                                                                                 0.5          explore-exploit                        robin  random   (0.75)    (0.5)   (0.25)                                                                                                                     explore-exploit                                                                                                                                            (0.5)     static               static                   round                                                                                                                     explore-exploit                                                                                                                                    (0.25)                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                                Figure 11: BBOB Function 8
+
+
+
+
+
+                                       11
+
+=== PAGE 12 ===
+    1.0                                                                                      0.55
+
+    0.8                                                                                      0.50
+
+                                                                                            0.45(scaled) 0.6
+regret 0.4                                                                                                                                                                                                                       (scaled) 0.40                                                                                            0.35          schedule
+log 0.2                                                                                                                                                                 regret 0.30           staticstatic (PI)(EI)
+    0.0                                                                                 log             round robin
+                                                                                            0.25        random
+        (PI)                (EI)                                                                                                                      explore-exploit                                                                                                                                     (0.75)                                                                                            0.20                        robin  random   (0.75)    (0.5)   (0.25)                                                                                                                      explore-exploit                                                                                                                                             (0.5)     static               static                   round                                                                                                                      explore-exploit                                                                                                                                     (0.25)                                                                                            0.15                                           explore-exploitexplore-exploitexplore-exploit                                 0        20        40        60        80       100
+                               schedule                                                BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                                Figure 12: BBOB Function 9
+
+
+
+
+
+    1.0                                                                                          0.9                                         schedule
+                                                                                                                                                                             static (PI)    0.8
+
+                                                                                                                                    round robin(scaled) 0.6                                                                                          0.8                                                      static (EI)
+                                                                                                                       random
+                                                                                                 0.7                                                 explore-exploit                                                                                                                                                                          (0.75)regret 0.4                                                                                                                                                                                                                       (scaled)                                                                                                                                                           explore-exploit                                                                                                                                                                                    (0.5)
+log 0.2                                                                                                                                                                 regret 0.6                                                 explore-exploit (0.25)
+    0.0                                                                                 log
+                                                                                                 0.5
+        (PI)                (EI)                        robin  random   (0.75)    (0.5)   (0.25)                           0.4     static               static                   round
+                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 13: BBOB Function 10
+
+
+
+
+
+                                       12
+
+=== PAGE 13 ===
+    1.0                                                                                          0.8                                         schedule
+                                                                                                                                                                             static (PI)    0.8
+
+                                                                                                                                    round robin(scaled) 0.6                                                                                          0.7                                                      static (EI)                                                                                                 0.6                                     random
+                                                                                                                                                           explore-exploit                                                                                                                                                                          (0.75)regret 0.4                                                                                                                                                                                                                       (scaled) 0.5                                                                                                                                                           explore-exploit                                                                                                                                                                                    (0.5)
+log 0.2                                                                                                                                                                 regret 0.4                                                 explore-exploit (0.25)
+    0.0                                                                                 log
+                                                                                                 0.3
+        (PI)                (EI)                        robin  random   (0.75)    (0.5)   (0.25)                           0.2     static               static                   round
+                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 14: BBOB Function 11
+
+
+
+
+
+    1.0
+
+    0.8                                                                                          0.9
+(scaled) 0.6                                                                                          0.8
+regret 0.4                                                                                                                                                                                                                       (scaled) 0.7          schedule
+log 0.2                                                                                                                                                                 regret 0.6           staticstatic (PI)(EI)
+    0.0                                                                                 log            round robin
+                                                                                                 0.5        random
+        (PI)                (EI)                                                                                                                     explore-exploit                                                                                                                                    (0.75)                        robin  random   (0.75)    (0.5)   (0.25)                                                                                                                     explore-exploit                                                                                                                                            (0.5)     static               static                                                                                                 0.4                   round                                                                                                                     explore-exploit                                                                                                                                    (0.25)                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 15: BBOB Function 12
+
+
+
+
+
+                                       13
+
+=== PAGE 14 ===
+    1.0                                                                                          1.0
+                                                                                                                             schedule
+                                                                                                                                                                             static (PI)
+    0.8                                                                                          0.9
+
+                                                                                                                                    round                                                                                                                                                              robin(scaled) 0.6                                                                                          0.8                                                      static (EI)                                                                                                                       random
+                                                                                                                                                           explore-exploit                                                                                                                                                                          (0.75)regret 0.4                                                                                                                                                                                                                       (scaled) 0.7                                                                                                                                                           explore-exploit                                                                                                                                                                                    (0.5)
+log 0.2                                                                                                                                                                 regret 0.6                                                 explore-exploit (0.25)
+    0.0                                                                                 log
+                                                                                                 0.5
+        (PI)                (EI)                        robin  random   (0.75)    (0.5)   (0.25)                           0.4     static               static                   round
+                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 16: BBOB Function 13
+
+
+
+
+
+    1.0                                                                                          1.0
+
+    0.8                                                                                          0.9
+
+                                                                                                 0.8(scaled) 0.6
+regret 0.4                                                                                                                                                                                                                       (scaled) 0.7          schedule
+                                                                                                                                  static                                                                                                                                    (PI)log 0.2                                                                                                                                                                 regret 0.6                                                                                                                                  static                                                                                                                                    (EI)                                                                                                 0.5
+    0.0                                                                                 log            round robin
+                                                                                                 0.4        random
+        (PI)                (EI)                                                                                                                     explore-exploit                                                                                                                                    (0.75)                        robin  random   (0.75)    (0.5)   (0.25)                           0.3                                                                                                                     explore-exploit                                                                                                                                            (0.5)     static               static                   round                                                                                                                     explore-exploit                                                                                                                                    (0.25)
+                                                                                                 0.2                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 17: BBOB Function 14
+
+
+
+
+
+                                       14
+
+=== PAGE 15 ===
+    1.0                                                                                          0.9
+
+    0.8
+(scaled) 0.6                                                                                          0.8
+regret 0.4                                                                                                                                                                                                                       (scaled) 0.7          schedule
+log 0.2                                                                                                                                                                 regret 0.6           staticstatic (PI)(EI)
+    0.0                                                                                 log 0.5         round robin
+                                                                                          random
+        (PI)                (EI)                                                                                                                     explore-exploit                                                                                                                                    (0.75)                        robin  random   (0.75)    (0.5)   (0.25)                           0.4                                                                                                                     explore-exploit                                                                                                                                            (0.5)     static               static                   round                                                                                                                     explore-exploit                                                                                                                                    (0.25)                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 18: BBOB Function 15
+
+
+
+
+
+    1.0
+                                                                                                 0.9
+(scaled) 0.80.6                                                                                          0.8
+regret 0.4                                                                                                                                                                                                                       (scaled)             schedule
+log 0.2                                                                                                                                                                 regret 0.7           staticstatic (PI)(EI)
+    0.0                                                                                 log            round robin
+                                                                                                 0.6        random
+        (PI)                (EI)                                                                                                                     explore-exploit                                                                                                                                    (0.75)                        robin  random   (0.75)    (0.5)   (0.25)                                                                                                                     explore-exploit                                                                                                                                            (0.5)     static               static                   round                                                                                                                     explore-exploit                                                                                                                                    (0.25)                                                                                                 0.5                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 19: BBOB Function 16
+
+
+
+
+
+                                       15
+
+=== PAGE 16 ===
+    1.0                                                                                          0.9
+
+    0.8
+                                                                                                 0.8(scaled) 0.6
+
+                                                                                                 0.7regret 0.4                                                                                                                                                                                                                       (scaled)                                                                                               schedule
+log 0.2                                                                                                                                                                 regret 0.6           staticstatic (PI)(EI)
+    0.0                                                                                 log            round robin
+                                                                                          random
+        (PI)                (EI)                                                                                                                                    (0.75)                                                                                                 0.5          explore-exploit                        robin  random   (0.75)    (0.5)   (0.25)                                                                                                                     explore-exploit                                                                                                                                            (0.5)     static               static                   round                                                                                                                     explore-exploit                                                                                                                                    (0.25)                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 20: BBOB Function 17
+
+
+
+
+
+    1.0
+                                                                                                 0.9                                         schedule
+                                                                                                                                                                             static (PI)    0.8
+
+                                                                                                                                    round robin(scaled) 0.6                                                                                          0.8                                                      static (EI)
+                                                                                                                       random
+                                                                                                                                                           explore-exploit                                                                                                                                                                          (0.75)regret 0.4                                                                                                                                                                                                                       (scaled)                                                                                                                                                           explore-exploit                                                                                                                                                                                    (0.5)
+log 0.2                                                                                          0.7                                                 explore-exploit (0.25)                                                                                                                                                                              regret
+    0.0                                                                                 log 0.6
+        (PI)    (EI)    robin  random   (0.75)    (0.5)   (0.25)
+                                                                                                 0.5     static    static  round
+                                           explore-exploitexplore-exploitexplore-exploit                                                                                      0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 21: BBOB Function 18
+
+
+
+
+
+                                       16
+
+=== PAGE 17 ===
+    1.0                                                                                      0.50
+
+    0.8
+(scaled) 0.6                                                                                      0.45
+regret 0.4                                                                                                                                                                                                                       (scaled) 0.40          schedule
+log 0.2                                                                                                                                                                 regret 0.35           staticstatic (PI)(EI)
+    0.0                                                                                 log             round robin
+                                                                                            0.30        random
+        (PI)                (EI)                                                                                                                      explore-exploit                                                                                                                                     (0.75)                        robin  random   (0.75)    (0.5)   (0.25)                                                                                                                      explore-exploit                                                                                                                                             (0.5)     static               static                                                                                            0.25                   round                                                                                                                      explore-exploit                                                                                                                                     (0.25)                                           explore-exploitexplore-exploitexplore-exploit                                 0        20        40        60        80       100
+                               schedule                                                BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 22: BBOB Function 19
+
+
+
+
+
+    1.0
+                                                                                                                             schedule
+                                                                                                                                                                             static (PI)    0.8
+
+                                                                                                                                    round robin(scaled) 0.6                                                                                          0.8                                                      static (EI)
+                                                                                                                       random
+                                                                                                                                                                          (0.75)                                                                                                 0.6                                                 explore-exploitregret 0.4                                                                                                                                                                                                                       (scaled)                                                                                                                                                           explore-exploit                                                                                                                                                                                    (0.5)
+log 0.2                                                                                                                                                                 regret 0.4                                                 explore-exploit (0.25)
+    0.0                                                                                 log
+        (PI)    (EI)    robin  random   (0.75)    (0.5)   (0.25)     static    static  round                                                                    0.2
+                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 23: BBOB Function 20
+
+
+
+
+
+                                       17
+
+=== PAGE 18 ===
+    1.0
+                                                                                                                             schedule
+                                                                                            0.95                                                     static (PI)    0.8
+                                                                                            0.90                                        round robin(scaled) 0.6                                                                                                                                                                     static (EI)
+                                                                                                                       random
+                                                                                            0.85                                               explore-exploit                                                                                                                                                                          (0.75)regret 0.4                                                                                                                                                                                                                       (scaled)                                                                                                                                                           explore-exploit                                                                                                                                                                                    (0.5)
+log 0.2                                                                                      0.80                                               explore-exploit (0.25)                                                                                                                                                                              regret                                                                                            0.75
+    0.0                                                                                 log
+        (PI)                (EI)                        robin  random   (0.75)    (0.5)   (0.25)                          0.700.65     static               static                   round
+                                                                                            0.60                                           explore-exploitexplore-exploitexplore-exploit                                 0        20        40        60        80       100
+                               schedule                                                BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 24: BBOB Function 21
+
+
+
+
+
+    1.0
+                                                                                                                             schedule
+                                                                                                                                                                             static (PI)    0.8
+
+                                                                                                                                    round robin(scaled) 0.6                                                                                          0.9                                                      static (EI)
+                                                                                                                       random
+                                                                                                                                                                          (0.75)                                                                                                 0.8                                                 explore-exploitregret 0.4                                                                                                                                                                                                                       (scaled)                                                                                                                                                           explore-exploit                                                                                                                                                                                    (0.5)
+log 0.2                                                                                                                                                                 regret 0.7                                                 explore-exploit (0.25)
+    0.0                                                                                 log
+        (PI)    (EI)    robin  random   (0.75)    (0.5)   (0.25)     static    static  round                                                                    0.6
+                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 25: BBOB Function 22
+
+
+
+
+
+                                       18
+
+=== PAGE 19 ===
+    1.0
+                                                                                                                             schedule
+                                                                                                                                                                             static (PI)
+
+                                                                                                                                    round robin(scaled) 0.80.6                                                                                          0.8                                                      static (EI)
+                                                                                                                       random
+                                                                                                 0.7                                                 explore-exploit                                                                                                                                                                          (0.75)regret 0.4                                                                                                                                                                                                                       (scaled)                                                                                                                                                           explore-exploit                                                                                                                                                                                    (0.5)
+log 0.2                                                                                                                                                                 regret 0.6                                                 explore-exploit (0.25)
+    0.0                                                                                 log
+        (PI)    (EI)    robin  random   (0.75)    (0.5)   (0.25)     static    static  round                                                                    0.5
+                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 26: BBOB Function 23
+
+
+
+
+
+    1.0                                                                                          1.0                                                                                                                             schedule
+                                                                                                                                                                             static (PI)
+
+                                                                                                                                    round robin(scaled) 0.80.6                                                                                          0.9                                                      static (EI)
+                                                                                                 0.8                                     random
+                                                                                                                                                           explore-exploit                                                                                                                                                                          (0.75)regret 0.4                                                                                                                                                                                                                       (scaled)                                                                                                                                                           explore-exploit                                                                                                                                                                                    (0.5)
+log 0.2                                                                                          0.7                                                 explore-exploit (0.25)                                                                                                                                                                              regret
+    0.0                                                                                 log 0.6
+
+                                                                                                 0.5        (PI)    (EI)    robin  random   (0.75)    (0.5)   (0.25)     static    static  round
+                                                                                                 0.4                                           explore-exploitexplore-exploitexplore-exploit                                0         20        40        60        80        100
+                               schedule                                               BO evaluations
+
+           (a) Final Log Regret (Scaled)                              (b) Log-Regret (Scaled) per Step
+
+
+                      static (PI)                            static (EI)                    round robin                   random                    explore-exploit (0.75)              explore-exploit (0.5)              explore-exploit (0.25)
+   1.00
+
+   0.75(scaled)
+regret 0.500.25
+log
+   0.00
+         0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100   0           50          100
+          BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations           BO evaluations
+
+                                    (c) Log-Regret (Scaled) per Step and Seed
+
+                               Figure 27: BBOB Function 24
+
+
+
+
+
+                                       19

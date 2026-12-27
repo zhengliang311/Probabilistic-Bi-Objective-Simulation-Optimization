@@ -1,0 +1,919 @@
+
+=== PAGE 1 ===
+This article was downloaded by: [110.52.195.227] On: 26 June 2020, At: 00:39
+Publisher: Institute for Operations Research and the Management Sciences (INFORMS)
+INFORMS is located in Maryland, USA
+
+                   Operations Research
+
+
+                                 Publication details, including instructions for authors and subscription information:
+                                http://pubsonline.informs.org
+
+                      Parallel Bayesian Global Optimization of Expensive
+                    Functions
+
+                                      Jialei Wang, Scott C. Clark, Eric Liu, Peter I. Frazier
+
+
+
+
+
+To cite this article:
+Jialei Wang, Scott C. Clark, Eric Liu, Peter I. Frazier (2020) Parallel Bayesian Global Optimization of Expensive Functions.
+Operations Research
+
+   Published online in Articles in Advance 19 Jun 2020
+
+. https://doi.org/10.1287/opre.2019.1966
+
+
+Full terms and conditions of use: https://pubsonline.informs.org/Publications/Librarians-Portal/PubsOnLine-Terms-and-
+Conditions
+
+  This article may be used only for the purposes of research, teaching, and/or private study. Commercial use
+or systematic downloading (by robots or other automatic processes) is prohibited without explicit Publisher
+approval, unless otherwise noted. For more information, contact permissions@informs.org.
+
+  The Publisher does not warrant or guarantee the article’s accuracy, completeness, merchantability, fitness
+for a particular purpose, or non-infringement. Descriptions of, or references to, products or publications, or
+inclusion of an advertisement in this article, neither constitutes nor implies a guarantee, endorsement, or
+support of claims made of that product, publication, or service.
+
+  Copyright © 2020, The Author(s)
+
+
+Please scroll down for article—it is on subsequent pages
+
+
+
+
+
+With 12,500 members from nearly 90 countries, INFORMS is the largest international association of operations research (O.R.)
+and analytics professionals and students. INFORMS provides unique networking and learning opportunities for individual
+professionals, and organizations of all types and sizes, to better understand and use O.R. and analytics tools and methods to
+transform strategic visions and achieve better outcomes.
+For more information on INFORMS, its publications, membership, or meetings visit http://www.informs.org
+
+=== PAGE 2 ===
+                                                OPERATIONS RESEARCH
+                                                                                                                             Articles in Advance, pp. 1–16
+http://pubsonline.informs.org/journal/opre                                                 ISSN 0030-364X (print), ISSN 1526-5463 (online)
+
+
+
+
+Methods
+Parallel Bayesian Global Optimization of Expensive Functions
+
+Jialei Wang,a Scott C. Clark,b Eric Liu,c Peter I. Frazierd
+
+a SensesAI, Beijing 100016, China; b SigOpt, San Francisco, California 94104; c Yelp, Inc., San Francisco, California 94105; d School of
+Operations Research and Information Engineering, Cornell University, Ithaca, New York 14853
+Contact: jialeiwang@senses-ai.com,    https://orcid.org/0000-0001-7556-4941 (JW); scott@sigopt.com (SCC); eliu@yelp.com (EL);
+pf98@cornell.edu,    https://orcid.org/0000-0002-3501-3341 (PIF)
+
+Received: March 1, 2016                  Abstract. We consider parallel global optimization of derivative-free expensive-to-evaluate
+Revised: September 17, 2017; January 11, 2019   functions, and propose an efﬁcient method based on stochastic approximation for imple-
+Accepted: September 30, 2019            menting a conceptual Bayesian optimization algorithm proposed by Ginsbourger in 2008. At
+Published Online in Articles in Advance:      the heart of this algorithm is maximizing the information criterion called the “multipoints
+June 19, 2020                        expected improvement,” or the q-EI. To accomplish this, we use inﬁnitesimal perturbation
+                                      analysis (IPA) to construct a stochastic gradient estimator and show that this estimator is
+Subject Classiﬁcations: Design of
+experiments < simulation; Bayesian < statistics;   unbiased. We also show that the stochastic gradient ascent algorithm using the constructed
+nondifferentiable < programming              gradient estimator converges to a stationary point of the q-EI surface, and therefore, as the
+Area of Review: Simulation             number of multiple starts of the gradient ascent algorithm and the number of steps for each
+                                           start grow large, the one-step Bayes-optimal set of points is recovered. We show in numerical
+https://doi.org/10.1287/opre.2019.1966        experiments using up to 128 parallel evaluations that our method for maximizing the q-EI is
+Copyright: © 2020 The Author(s)              faster than methods based on closed-form evaluation using high-dimensional integration,
+                           when considering many parallel function evaluations, and is comparable in speed when
+                                    considering few. We also show that the resulting one-step Bayes-optimal algorithm for parallel
+                                     global optimization ﬁnds high-quality solutions with fewer evaluations than a heuristic based
+                             on approximately maximizing the q-EI. A high-quality open source implementation of this
+                                   algorithm is available in the open source Metrics Optimization Engine (MOE).
+
+                                     Open Access Statement: This work is licensed under a Creative Commons Attribution 4.0 International
+                                             License. You are free to copy, distribute, transmit and adapt this work, but you must attribute this work
+                                          as “Operations Research. Copyright © 2020 The Author(s). https://doi.org/10.1287/opre.2019.1966, used
+                                      under a Creative Commons Attribution License: https://creativecommons.org/licenses/by/4.0/.”
+                                            Funding: P. Frazier and J. Wang were partially supported by the National Science Foundation [CAREER
+                          CMMI 1254298, CMMI 1536895, and Information and Intelligent Systems 1247696], and the Air
+                                        Force Ofﬁce of Scientiﬁc Research [FA9550-12-1-0200, FA9550-15-1-0038, and FA9550-16-1-0046].
+                                           Supplemental Material: The e-companion is available at https://doi.org/10.1287/opre.2019.1966.
+
+Keywords:  Bayesian optimization • parallel optimization • parallel expected improvement • inﬁnitesimal perturbation analysis
+
+
+1. Introduction                             work pursued in Mockus et al. (1978) and Mockus
+We consider derivative-free global optimization of ex-    (1989), and more recent work including improved al-
+pensive functions, in which (1) our objective function is    gorithms (Boender and Kan 1987, Jones et al. 1998,
+time-consuming to evaluate, limiting the number of   Huang et al. 2006), convergence analysis (Calvin 1997,
+function evaluations we can perform; (2) evaluating    Calvin and ˇZilinskas 2002, Vazquez and Bect 2010),
+the objective function provides only the value of the   and allowing noisy function evaluations (Calvin and
+objective, and not the gradient or Hessian; and (3) we    ˇZilinskas 2005, Huang et al. 2006, Frazier et al. 2009,
+seek a global, rather than a local, optimum. Such    Villemonteix et al. 2009).
+problems arise when the objective function is evalu-     The most well-known BGO method  is Efﬁcient
+ated by running a complex computer code (see, e.g.,    Global Optimization (EGO) from Jones et al. (1998),
+Sacks et al. 1989), performing a laboratory experiment,   which chooses each point at which to evaluate the
+or building a prototype system to be evaluated in the    expensive objective function in the “outer” expensive
+real world. In this paper we assume our function    global optimization problem by solving an “inner”
+evaluations are deterministic, that is, free from noise.     optimization problem: maximize the “expected im-
+  Bayesian Global Optimization (BGO) methods are   provement.” Expected improvement is the value of
+one class of methods for solving such problems. They    information (Howard 1966) from a single function
+were initially proposed by Kushner (1964), with early    evaluation and quantiﬁes the beneﬁt that this evaluation
+
+
+
+
+                                                              1
+
+=== PAGE 3 ===
+                                                Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+2                                                                                      Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)
+
+provides in terms of revealing a point with a better   by the one-step optimal algorithm of evaluating the
+objective function value than previously known. If this    set of points that jointly maximize the q-EI, but that do
+is the ﬁnal point that will be evaluated in the outer    not actually achieve this gold standard.
+optimization problem, and if additional conditions are
+satisﬁed (the evaluations are free from noise, and the    1.1. Contributions
+implementation decision,  i.e., the solution that will   The main contribution of this work is to provide a
+be implemented in practice after the optimization is   method that solves the inner optimization problem of
+complete, is restricted to be a previously evaluated   maximizing the q-EI efﬁciently, creating a practical and
+point), then the point with largest expected improve-    broadly applicable one-step Bayes-optimal algorithm
+ment is the Bayes-optimal point to evaluate, in the sense    for parallel global optimization of expensive functions.
+of providing the best possible average-case performance   To accomplish this, we use inﬁnitesimal perturbation
+in the outer expensive global optimization problem    analysis (IPA) (Ho 1987) to construct a stochastic
+(Frazier and Wang 2016).                             gradient estimator of the gradient of the q-EI sur-
+  Solving EGO’s inner optimization problem is fa-    face, and show that this estimator is unbiased, with
+cilitated by an easy-to-compute and differentiate ex-    a bounded second moment. Our method uses this es-
+pression for the expected improvement in terms of the    timator within a stochastic gradient ascent algorithm,
+scalar normal cumulative distribution function. Fast   which we show converges to the set of stationary
+evaluation of the expected improvement and its gra-    points of the q-EI surface. We use multiple restarts
+dient make it possible in many applications to solve the    to identify multiple stationary points, and then select
+inner optimization problem in signiﬁcantly less time    the best stationary point found. As the number of re-
+than the time required per evaluation of the expensive     starts and the number of iterations of stochastic gradi-
+outer objective, which is critical to EGO’s usefulness as    ent ascent within each restart both grow large, the one-
+an optimization algorithm.                              step optimal set of points to evaluate is recovered.
+  The inner optimization problem at the heart of EGO     Our method can be implemented in both syn-
+and  its objective, the expected improvement, was   chronous environments, in which function evalua-
+generalized by Ginsbourger et al. (2008) to the par-    tions are performed in batches and ﬁnish at the same
+allel setting, in which the expensive objective can be    time, and asynchronous ones, in which a function
+evaluated at several points simultaneously. This gen-    evaluation may ﬁnish before others are done.
+eralization, called the “multipoints expected improve-      In addition to our methodological contribution, we
+ment” or the q-EI, is consistent with the decision-   have developed a high-quality open source software
+theoretic derivation of expected improvement and    package, the “Metrics Optimization Engine (MOE)”
+quantiﬁes the expected utility that will result from the    (Clark et  al. 2014), implementing our method for
+evaluation of a set of points. (Here, the increase in    solving the inner optimization problem and the re-
+utility is the improvement in the objective value.) This    sulting algorithm for parallel global optimization
+work also provided an analytical formula for q   2.     of expensive functions. To further enhance compu-
+   If this generalized inner optimization problem, which    tational speed, the implementation takes advantage
+is to ﬁnd the set of points to evaluate next that jointly    of parallel computing and achieves 100× speedup
+maximize the q-EI, could be solved efﬁciently, then this    over single-threaded computation when deployed on
+would provide the one-step Bayes-optimal set of points    a graphical processing unit (GPU). This software
+to evaluate inthe outerproblem, and would createa one-   package has been used by Yelp and Netﬂix to solve
+step Bayes-optimal algorithm for global optimization of    global optimization problems arising in their busi-
+expensive functions able to fully utilize parallelism.       nesses (Amatriain 2014, Clark 2014). For the rest of the
+  This generalized inner optimization problem  is    paper, we refer to our method as “MOE-qEI” because
+challenging, however, because unlike the scalar ex-      it is implemented in MOE.
+pected improvement used by EGO, the q-EI lacks an    We compare MOE-qEI against several benchmark
+easy-to-compute and differentiate expression, and    methods. We show that MOE-qEI provides high-quality
+is calculable only through Monte Carlo simulation,    solutions to the outer optimization problem using
+high-dimensional numerical integration, or expres-    fewer function evaluations than the heuristic Con-
+sions involving high-dimensional multivariate nor-    stant Liar (CL-mix) policy proposed by Chevalier and
+mal cumulative distribution functions (CDFs). This   Ginsbourger (2013), which is motivated by the inner
+signiﬁcantly restricts the set of applications in which    optimization problem. We also show that MOE-qEI
+a naive implementation can solve the inner problem    provides a substantial parallel speedup over the single-
+faster than a single evaluation of the outer optimization    threaded EGO algorithm, which is one-step optimal
+problem. Stymied by this difﬁculty, Ginsbourger et al.   when parallel resources are unavailable. We also com-
+(2008) and later work (Chevalier and Ginsbourger    pare our simulation-based method for solving the inner
+2013) propose heuristic methods that are motivated    optimization problem against methods based on exact
+
+=== PAGE 4 ===
+Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)                                                      3
+
+evaluation of the q-EI from Chevalier and Ginsbourger   one can only observe noisy function values for single
+(2013) and Marmin et al. (2015) (discussed in more    points, or noisy function value differences between
+detail in this paper) and show that our simulation-based    pairs of points. This algorithm, however, is limited to
+approach to solving the inner optimization problem    evaluating pairs of points, and does not extend to a
+provides solutions to both the inner and outer optimi-    higher level of parallelism.
+zation problem that are comparable in quality and speed     There are also other non-Bayesian algorithms
+when q is small, and superior when q is large.           for derivative-free global optimization of expensive
+                                                          functions with parallel function evaluations from Dennis
+1.1.1. Related Work. Developed independently and in   and Torczon (1991), Kennedy (2010), and Holland
+parallel with our work is Chevalier and Ginsbourger    (1992). These are quite different in spirit from the al-
+(2013), which provides a closed-form formula for    gorithm we develop, not being derived from a decision-
+computing q-EI, and the book chapter Marmin et al.    theoretic foundation.
+(2015), which provides a closed-form expression for
+its gradient. Both require multiple  calls to high-     1.1.2. Outline. We begin in Section 2 by describing the
+dimensional multivariate normal CDFs. These ex-    mathematical setting in which Bayesian global opti-
+pressions can be used within an existing continuous    mization is performed, and then deﬁning the q-EI
+optimization algorithm to solve the inner optimiza-   and the one-step optimal algorithm. We construct our
+tion problem that we consider.                          stochastic gradient estimator in Section 3.2 and use it
+  Although attractive in that they provide closed-    within stochastic gradient ascent to deﬁne a one-step
+form expressions, calculating these expressions when    optimal method for parallel Bayesian global optimi-
+q is even moderately large is slow and numerically                                                       zation in Section 3.3. Then in Section 4.1, we show that
+challenging. This is because calculating the multivariate                                                       the constructed gradient estimator of the q-EI sur-
+normal CDF in moderately large dimension is itself                                                         face is unbiased under mild regularity conditions,
+challenging, with state-of-the-art methods relying on                                             and in Section 4.2, we provide convergence analysis
+numerical integration or Monte Carlo sampling as                                                          of the stochastic gradient ascent algorithm. Finally,
+described in Genz (1992). Indeed, the method for                                                           in Section 5 we present numerical experiments: we
+evaluating the q-EI from Chevalier and Ginsbourger                                               compare MOE-qEI against previously proposed heu-
+(2013) requires q2 evaluations of the q −1 dimensional                                                                       ristics from the literature; we demonstrate that MOE-
+multivariate normal CDF, and the method for eval-                                                    qEI provides a speedup over single-threaded EGO; we
+uating its gradient requires O(q4) calls to multivariate                                            show that MOE-qEI is more efﬁcient than optimizing
+normal CDFs with dimension ranging from q −3 to q.
+                                                     evaluations of the q-EI using closed-form formula
+In our numerical experiments, we demonstrate that
+                                                   provided in Chevalier and Ginsbourger (2013) when q
+our method for solving the inner optimization problem
+                                                                        is large; and we show that MOE-qEI computes the
+requires less computation time and parallelizes more
+                                                      gradient of q-EI faster than evaluating the closed-form
+easily than do these competing methods for q > 4, and
+                                                     expression proposed in Marmin et al. (2015).
+performs comparably when q is smaller. We also dem-
+onstrate that MOE-qEI’s improved performance in the
+inner optimization problem for q > 4 translates to im-    2. Problem Formulation and Background
+proved performance in the outer optimization problem.    In this section, we describe a decision-theoretic ap-
+  Other related work includes the previously proposed   proach to Bayesian global optimization in parallel
+heuristic CL-mix from Chevalier and Ginsbourger   computing environments, previously proposed by
+(2013), which does not solve the inner maximization   Ginsbourger et al. (2008). This approach was consid-
+of q-EI, instead using an approximation. Although    ered to be purely conceptual as it contains a difﬁcult-
+solving the inner maximization of q-EI as we do makes    to-solve optimization subproblem (our so-called in-
+it more expensive to compute the set of points to    ner optimization problem). In this section, we present
+evaluate next, we show in our numerical experiments    this inner optimization problem as background and
+that it results in a substantial savings in the number    present a novel method in the subsequent section that
+of evaluations required to ﬁnd a point with a desired    solves it efﬁciently.
+quality. When function evaluations are expensive,
+this results in a substantial reduction in overall time to
+                                                               2.1. Bayesian Global Optimizationreach an approximately optimal solution.
+                                                   Bayesian global optimization considers optimization  In other related work on parallel Bayesian opti-
+                                                          of a function f with domain A ⊆Rd. The overarchingmization, Frazier et al. (2011) and Xie et al. (2016)
+                                                     goal is to ﬁnd an approximate solution toproposed a Bayesian optimization algorithm that eval-
+uates pairs of points in parallel, and is one-step Bayes-                                                             min f (x ).
+optimal in the noisy setting under the assumption that                             x∈A
+
+=== PAGE 5 ===
+                                                Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+4                                                                                      Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)
+
+We suppose that evaluating  f  is expensive or time-    they satisfy the mild regularity conditions discussed
+consuming, and that these evaluations provide only    later in this paper.
+the valueof f at the evaluated point and not its gradient      In addition to the prior distribution speciﬁed in (1),
+or Hessian. We assume that the function deﬁning the   we may also have some previously observed function
+domain A is easy to evaluate and that projections from    values y(i)    f(x(i)), for i   1, . . . , n. These might have
+Rd into the nearest point in A can be performed quickly.   been obtained through the previously mentioned ﬁrst
+  Rather than focusing on asymptotic performance as    stage of sampling, running the second stage sampling
+the number of function evaluations grows large, we   method we are about to describe, or from some ad-
+wish to ﬁnd an algorithm that performs well, on    ditional runs of the expensive objective function  f
+average, given a limited budget of function evalua-   performed by another party outside of the control of
+tions. To formalize this, we model our prior beliefs on   our algorithm. If no additional function values are
+the function f with a Bayesian prior distribution, and    available, we set n   0. We deﬁne notation  x(1:n)
+we suppose that f was drawn at random by nature     (x(1), . . . , x(n)) and y(1:n)    (y(1), . . . , y(n)). We require that
+from this prior distribution, before any evaluations     all points in x(1:n) be distinct.
+were performed. We then seek to develop an optimi-    We then combine these previously observed func-
+zation algorithm that will perform well, on average,    tion values with our prior one to obtain a posterior
+when applied to a function drawn at random in this way.    distribution on f (X). This posterior distribution is still
+                                                   a multivariate normal (e.g., see equation (A.6) on
+2.2. Gaussian Process Priors
+                                                           p. 200 in Rasmussen and Williams 2006)
+For our Bayesian prior distribution on f, we adopt a
+                                                                                      (        )
+Gaussian process prior (see Rasmussen and Williams                                                                                                                f (X ) | X, x(1:n), y(1:n) ∼1 µ(n), Σ(n)  ,        (2)
+2006), which is speciﬁed by its mean function μ(x) :
+A →R and positive semideﬁnite covariance function   with
+k(x, x′) : A × A →R. We write the Gaussian process as                     (       ) (          )−1
+                                    (                                         µ(n)    µ(0) + K X, x(1:n) K  x(1:n), x(1:n)                                  f ∼&3 μ, k ).                                   (        (    ) )
+                                              ×  y(1:n) −μ x(1:n)    ,
+Then for a collection of points X :   (x1, . . . , xq), the
+                                                                            (       ) (          )−1     (3)prior of f at X is                                                                        Σ(n)  K ( X, X ) −K X, x(1:n) K  x(1:n), x(1:n)                         (       )
+                                                                    (       )                            f ( X ) ∼1 µ(0), Σ(0)  ,                (1)
+                                              × K  x(1:n), X  ,
+where µ(0)i     μ(xi) and Σ(0)ij     k(xi, xj), i, j ∈{1, . . . , q}.     where μ(x(1:n)) is the vector obtained by evaluating the
+  Our proposed method for choosing the points to    prior mean function at each point in x(1:n), K(X, x(1:n)) is
+evaluate next additionally requires that μ and k satisfy    a q × n matrix with K(X, x(1:n))ij    k(xi, x(j)), and simi-
+some mild regularity assumptions discussed later in    larly for K(x(1:n), X), K(X, X) and K(x(1:n), x(1:n)).
+this paper, but otherwise adds no additional re-
+quirements. In practice, μ and k are typically chosen    2.3. Multipoints Expected Improvement (q-EI)
+using an empirical Bayes approach discussed in    In a parallel computing environment, we wish to use
+Brochu et al. (2010), in which ﬁrst, a parameterized    this posterior distribution to choose the set of points
+functional form for μ and k is assumed; second, a ﬁrst    to evaluate next. Ginsbourger et al. (2008) proposed
+stage of data are collected in which f is evaluated at   making this choice using a decision-theoretic ap-
+points chosen according to a Latin hypercube or   proach that considers the utility provided by evalu-
+uniform design; and third, maximum likelihood es-    ating a particular candidate set of points in terms of
+timates for the parameters specifying m and k are    their ability to reveal better solutions than previously
+obtained. In some implementations (Jones et al. 1998,   known. We review this decision-theoretic approach
+Snoek et al. 2012), these estimates are updated iter-    here and then present a new algorithm for imple-
+atively as more evaluations of f are obtained, which   menting this choice in the next section.
+provides more accurate inference and tends to reduce      Let q be the number of function evaluations we will
+the number of function evaluations required to ﬁnd   perform in parallel, and let X be a candidate set of
+good solutions but increases the computational    points that we are considering evaluating next. Let
+overhead per evaluation. We adopt this method in our       fn⋆  minm≤n f(x(m)) indicate the value of the best point
+numerical experiments in Section  5. However, the    evaluated, before beginning these q new function
+speciﬁc contribution of this paper, a new method for    evaluations. The value of the best point evaluated
+solving an optimization subproblem arising in the    after all q function evaluations are complete will be
+choice of design points, works with any choice of   min( f n⋆ , mini  1,...,q f(xi)). The difference between these
+mean function μ and covariance matrix k, as long as   two values (the values of the best point evaluated,
+
+=== PAGE 6 ===
+Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)                                                      5
+
+before and after these q new function evaluations)    gradient of the q-EI presented in Section 3.2, used
+is called the improvement, and  is equal to  ( fn⋆ −    within a multistart stochastic gradient ascent framework
+mini  1,...,q f(xi))+, where a+   max(a, 0) for a ∈R.          as described in Section 3.3. We additionally generalize
+ We then compute the expectation of this improve-    this technique from synchronous to asynchronous
+ment over the joint probability distribution over f(xi),    parallel optimization in Section 3.4. Section 3.1 begins
+i   1, . . . , q, and we refer to this quantity as the mul-   by introducing additional notation used to describe
+tipoints expected improvement or q-EI from Ginsbourger   our algorithm.
+et al. (2008). This multipoints expected improvement     Although we keep q ﬁxed (typically to the maximum
+can be written as                                          level of parallelism in one’s computing environment),
+                         [ (              )+ ]               there are settings where one may wish to choose it
+           q-EI (X )  En    f n⋆ −min  f ( xi )      ,         (4)    in a more reﬁned way: if parallelism can be ﬂexibly                                                                       i  1,...,q
+                                                 purchased in a cloud computing environment; or if
+where En[·] :   E[·|x(1:n), y(1:n)] is the expectation taken    parallel resources can be devoted to parallelizing each
+                                                           function evaluation  in addition  to running multiplewith respect to the posterior distribution.
+                                                           function evaluations in parallel. Section 1.2 in the e-com-  Ginsbourger et al. (2008) then proposes evaluating
+                                                    panion brieﬂy discusses choosing q in these settings.next the set of points that maximize the multipoints
+expected improvement,                                                               3.1. Notation
+                 arg max q-EI ( X ),                  (5)    In this section, we deﬁne additional notation to better
+                   X∈H                             support construction of the gradient estimator. Jus-
+                                                      tiﬁed by (2), we write f(X) aswhere H   {(x1,...,xq) : xi ∈A,||xi −xj|| ≥r,||xi −x(ℓ)|| ≥r,
+                                                                                                     di j,1 ≤i,j ≤q,1 ≤ℓ≤n}.                                                                                                                           f ( X )                                                            µ( X ) + L( X )Z,                (6)
+  This formulation generalizes Ginsbourger et  al.
+(2008) slightly by allowing an optional requirement   where L(X) is the lower triangular matrix obtained
+that new evaluation points be a distance of at least   from the Cholesky decomposition of Σ(n) in (2), µ(X) is
+r ≥0 from each other and previously evaluated points.    the posterior mean (identical to µ(n) in (2), but re-
+Ginsbourger et  al. (2008) implicitly set r   0. Our    written here to emphasize the dependence on X and
+convergence proof requires r > 0, which provides a   de-emphasize the dependence on  n), and Z  is a
+compact feasible domain over which the stochastic    multivariate standard normal random vector. We will
+gradient estimator has bounded variance. Setting a    also use the notation Σ(X) in place of Σ(n) in our
+strictly positive r can also improve numerical stability    analysis.
+in inference (see, e.g., Ababou et al. 1994), and eval-     By substituting (6) into (4), we have
+uating a point extremely close to a previously eval-                     [ (                         )+ ]                                                                                                                    [                  ]uated point  is typically unlikely to provide sub-                          ∗
+                                                               q-EI ( X )  E    f n −min ei µ(X ) + L( X )Z       ,    (7)stantial improvement in the revealed objective value.                                                             i  1,...,q
+In our experiments we set r   10−5.
+  In the special case q   1, which occurs when we are   where ei is a unit vector in direction  i and the ex-
+operating without parallelism, the multipoints ex-    pectation is over Z. To make (7) even more compact,
+pected improvement reduces to the expected im-   deﬁne a new vector m(X) and new matrix C(X),
+provement (Mockus 1989, Jones et al. 1998), which can                  {                                                                                              ∗
+be evaluated in closed-form in terms of the normal                                           f n −µ( X )i   if i > 0,
+                                      m (X )i
+density and CDF as discussed in Section 1. Ginsbourger                       0               if i   0,
+                                                                      {et al. (2008) provided an analytical expression for
+                                                        −L (X )ij   if i > 0,q-EI when q   2, but in the same paper the authors           C (X )ij                                     (8)                                                                       0            if i   0,
+commented that computing q-EI for q > 2 involves
+expensive-to-compute q-dimensional Gaussian cu-                                             and (7) becomes
+mulative distribution functions relying on multivar-                                                                                     [                         ]
+iate integral approximation, which makes solving (5)
+                                                                    q-EI (X )  E max ei [m (X ) + C ( X )Z ]  .       (9)difﬁcult. Ginsbourger (2009, p. 1) writes “directly op-                                                           i  0,...,q
+timizing the q-EI becomes extremely expensive as q
+and d (the dimension of inputs) grow.”                   3.2. Constructing the Gradient Estimator
+                                  We now construct our estimator of the gradient
+3. Algorithm                                                       ∇q-EI(X). Let
+In this section, we present a new algorithm for solv-
+ing the inner optimization problem (5) of maximiz-             h ( X, Z )  max ei [ m (X ) + C (X )Z ].       (10)
+                                                                                                                                                                                       i  0,...,q
+ing q-EI. This algorithm uses a novel estimator of the
+
+=== PAGE 7 ===
+                                                Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+6                                                                                      Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)
+
+Then                                              (Ruppert 1988, Polyak 1990) is more robust to mis-
+                                                      speciﬁcation of the stepsize sequence than using XT
+               ∇q-EI ( X )  ∇Eh (X, Z).            (11)                                                              directly.
+                                              To ﬁnd the global maximum of the q-EI, we useIf gradient and expectation in (11) are interchange-
+                                                      multiple restarts of the algorithm from a set of startingable, the gradient would be
+                                                          points, drawn from a Latin hypercube design (McKay
+               ∇q-EI ( X )  Eg ( X, Z ),             (12)    et al. 2000), to ﬁnd multiple stationary points, and
+where                                              then use simulation to evaluate q-EI at these sta-
+             {                                        tionary points and select the point for which  it is
+            ∇h (X, Z)   if ∇h (X, Z) exists,              largest. For simplicity we present our approach using    g (X, Z)                                       (13)
+              0         otherwise.                  a ﬁxed sample size N to perform this evaluation and
+                                                              selection (Step 8 in Algorithm 1) but one could also use
+g(X, Z) can be computed using results on differenti-
+                                                   a more sophisticated ranking and selection algorithm
+ation of the Cholesky decomposition from Smith
+                                                  with adaptive sample sizes (see, e.g., Kim and Nelson
+(1995).
+                                                          2007), or evaluate q-EI using the closed-form formula
+ We use g(X, Z) as our estimator of the gradient
+                                                           in Chevalier and Ginsbourger (2013). We summarize∇q-EI and will discuss interchangeability of gradient
+                                                 our procedure for selecting the set of points to sampleand expectation, which implies unbiasedness of our
+                                                          next, which we call MOE-qEI, in Algorithm 1.gradient estimator, in Section 4.1. As will be discussed
+in Section 4.2, unbiasedness of the gradient estimator    Algorithm 1 MOE-qEI: Optimization of q-EI
+is one of the sufﬁcient conditions for convergence of    Require: number of starting points R; stepsize con-
+the stochastic gradient ascent algorithm proposed in       stants a and γ; number of steps for one run of gra-
+Section 3.3.                                                dient ascent T; number of Monte Carlo samples for
+                                                          estimating the gradient M; number of Monte Carlo
+3.3. Optimization of q-EI                              samples for estimating q-EI N.
+Our stochastic gradient ascent algorithm begins with      1. Draw R starting points from a Latin hypercube
+some initial point X0 ∈H and generates a sequence         design in H, Xr,0 for r   1, . . . , R.
+{Xt : t   1, 2, . . .} using                                          2. For r  1 to R do
+       ∏                                       3. For t  0 to T −1 do
+              Xt+1       [Xt + ϵtG ( Xt ) ],           (14)                              1 ∑M
+                                                                    4. Compute Gt  M  m 1 g(Xr,t, Zr,t,m) where Zr,t,m is a                   H
+                                                             vector of q i.i.d. samples drawn from the   ∏
+where  H(X) denotes the closest point in H to X, and         standard normal distribution.
+if the closest point is not unique, a closest point such      5. Update solution using stochastic gradient ascent
+         ∏                        ∏            a
+that the function    H(·) is measurable. G(Xt) is an            Xr,t+1      H[Xr,t + tγ Gt].
+estimate of the gradient of q-EI(·) at Xt, obtained by      6. End for
+averaging M replicates of our stochastic gradient      7. Compute the simple average of the solutions for
+                                                                                                 1 ∑T
+estimator,                                                                    Xr,t, Xr,T   T+1    t 0 Xr,t.
+                                                                    8. Estimate q-EI(Xr,T) using Monte Carlo simulation                     1 ∑M
+        G( Xt )        g (Xt, Zt,m ),           (15)         with N i.i.d. samples, and store the estimate as
+           M m 1           ̂                                                                         q-EIr.
+                                                                    9. End for
+where {Zt,m: m=1, . . . , M} are i.i.d. samples generated               ̂                                                            10. Return Xr′,T where r′   arg maxr  1,...,R q-EIr.from the multivariate standard normal distribution,
+g(Xt, Zt,m) is deﬁned in (13). {ϵt : t   0, 1, . . .} is a sto-     The MOE software package (Clark et al. 2014) im-
+chastic gradient stepsize sequence (Kushner and Yin   plements Algorithm 1 and supplies the following ad-
+                                ̂ ≤ϵ′,                                                                                                                                                                                1,...,R q-EIr2003), typically chosen to be equal to ϵt     tγa for some    ditional optional fallback logic. If maxr
+scalar a and γ ∈(0, 1]. Because we use Polyak-Ruppert    so that multistart stochastic gradient ascent fails to
+averaging as described later in this paper, we set   ﬁnd a point with estimated expected improvement
+γ < 1. Analysis in Section 4 shows that, under certain    better than ϵ′, then it generates L additional solutions
+mild conditions, this stochastic gradient algorithm con-   from a Latin Hypercube on H, estimates the q-EI at
+verges almost surely to the set of stationary points.      each of these using the same Monte Carlo approach as
+  After running T iterations of stochastic gradient    in Step 8, and selects the one with the largest esti-
+ascent using (14), we obtain the sequence {Xt : t   1,   mated q-EI. This logic takes two additional parame-
+2, . . . , T}. From this sequence we extract the average     ters: a strictly positive real number ϵ′ and an integer L.
+        1 ∑T
+XT   T+1    t 0 Xt and use it as an estimated station-  We turn this logic off in our experiments by setting
+ary point. This Polyak-Ruppert averaging approach     ϵ′   0.
+
+=== PAGE 8 ===
+Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)                                                      7
+
+3.4. Asynchronous Parallel Optimization               consider the CPU core that ﬁnishes ﬁrst. When p   q −1,
+So far we have assumed synchronous parallel opti-      it waits to start a new function evaluation only for the
+mization, in which we wait for all q points to ﬁnish    time it takes to maximize q-EI. Moreover, this core can
+before choosing a new set of points. However, in some   be used to do this maximization so that no time is
+applications, we may wish to generate a new partial    wasted. But, if p < q −1, it must sit idle while we wait
+batch of points to evaluate next while p points are still    for an additional q −1 −p cores to complete. By not
+being evaluated, before we have their values. This is     letting cores sit idle, we reduce the wall-clock time re-
+common in expensive computer evaluations, which    quired to do a given number of function evaluations.
+do not necessarily ﬁnish at the same time.                      If the time to perform a function evaluation is small
+ We can extend Algorithm 1 to solve an extension   enough, or  if the computing environment is espe-
+of (5) proposed by Ginsbourger et al. (2010) for asyn-    cially homogeneous, then the time between comple-
+chronous parallel optimization: suppose paralleliza-    tions might be substantially smaller than the time to
+tion allows a batch of q points to be evaluated simul-    solve (16) and one might wish to set p strictly smaller
+taneously; the ﬁrst p points are still under evaluation,    than q −1. This may be beneﬁcial because short in-
+whereas the remaining q −p points have ﬁnished    tercompletion times keep the resulting increase in idle
+evaluation and the resources used to evaluate them are    time small and it allows results from a larger group of
+free to evaluate new points. We let X′ :   (x1, . . . , xp) be    function evaluations to be available when deciding
+the ﬁrst p points still under evaluation and let X :    how to next allocate cores.
+(xp+1, . . . , xq) be the (q −p) points ready for new eval-
+uations. Computation of q-EI for these q points re-
+                                                     4. Theoretical Analysis
+mains the same as in (4), but we use an alternative
+                                                        In Section 3, when we constructed our gradient es-notation, q-EI(X′, X), to explicitly indicate that X′ are
+                                                      timator and described the use of stochastic gradient
+the points still being evaluated and X are the new
+                                                       ascent to optimize q-EI, we alluded to conditions
+points to evaluate. We emphasize that the expectation
+                                               under which this gradient estimator is unbiased andin q-EI(X′, X) is over yet-to-be-observed values of f at
+                                                              this stochastic gradient ascent algorithm converges toboth X and X′, and is taken with respect to the pos-
+                                                       the set of stationary points of the q-EI surface. In thisterior given the previous n evaluations. Keeping X′
+                                                            section, we describe these conditions and state these
+ﬁxed, we optimize q-EI over X by solving this alter-
+                                                               results.
+native problem
+
+               arg max q-EI ( X′, X ),              (16)                                                               4.1. Unbiasedness of the Gradient Estimator
+                    X∈H′
+                                   We now state our main theorem showing unbiased-
+where H′   {(xp+1,...,xq):xi ∈A,||xi −xj|| ≥r,||xi −xk|| ≥r,    ness of the gradient estimator. Proofs of all results
+||xi −x(m)|| ≥r,i̸ j,p<i≤q,p<j≤q,1≤k ≤p,1≤m≤n} for    including supporting lemmas are available as sup-
+some small positive r. As we did in the algorithm    plemental material.
+for synchronous parallel optimization in Section 3.3,
+                                              Theorem 1.  If m(X) and C(X) are continuously differen-
+we estimate the gradient of the objective function
+                                                                        tiable in a neighborhood of X, and C(X) has no duplicatewith respect to X, that is, ∇Xq-EI(X′, X). The gradi-
+                                                           rows, then ∇h(X, Z) exists almost surely and
+ent estimator is essentially the same as that in
+Section 3.2, except that we only differentiate h(·, ·)              ∇Eh ( X, Z)  E∇h (X, Z).
+with respect to X. (Although h(·, ·) is only differenti-
+ated with respect to X, it depends on both X and X′.)   Theorem 1 requires continuous differentiability of
+Then we proceed according to Algorithm 1.            C(X), which may seem difﬁcult to verify. However,
+  In practice, one typically sets p   q −1. This is be-    using Smith (1995), which shows that mth-order dif-
+cause Bayesian optimization procedures are used    ferentiability of a symmetric and nonnegative deﬁnite
+most frequently when function evaluation times are    matrix implies mth-order differentiability of the lower
+large, and asynchronous computing environments    triangular matrix obtained from  its Cholesky fac-
+typically have a time between evaluation completions    torization, L(X) and thus C(X) have the same order of
+that increases with the evaluation time. When this    differentiability as Σ(n), whose order of differentia-
+intercompletion time is large relative to the time re-     bility can in turn be veriﬁed by examination of the
+quired to solve (16), it is typically better to solve (16)    prior covariance function k(·, ·). In addition, when Σ(n)
+each time an evaluation completes, that  is, to set     is positive deﬁnite, C(X) will not have duplicate rows.
+p   q −1.                             We will use these facts in Corollary 1, after ﬁrst dis-
+  Indeed, if we set p < q −1, then we let CPU cores sit    cussing convergence, to provide easy-to-verify con-
+idle for longer and we decrease the total utilization of    ditions under which unbiasedness and convergence
+our parallel computing environment. For example,    to the set of stationary points hold.
+
+=== PAGE 9 ===
+                                                Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+8                                                                                      Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)
+
+4.2. Convergence Analysis                         implementation of MOE-qEI follows Algorithm 1 and
+In this section, we show almost sure convergence of     is available in the open source software package
+our proposed stochastic gradient ascent algorithm.   “MOE” (Clark et al. 2014).
+We assume that A is compact and can be written in the    We ﬁrst discuss the choice of constants in Algo-
+form A   {x : a′i(x) ≤0, i   1, . . . , m′} ⊆Rd, where a′i(·)    rithm 1: R, T, M, N, γ, and a.
+is any real-valued constraint function. Then H can be       1. Number of starting points, R: This should be
+written in a form more convenient for analysis,         larger and of the same order as the number of equiv-
+                                                         alence classes of stationary points of the q-EI surface,
+    H   { X : ai (X ) ≤0, i   1, . . . , m} ⊆Rd×q,                                              where we identify a set of stationary points as in the
+where a(i−1)q+j(X)    a′i(xj) with xj being the jth point   same class if they can be obtained from each other by
+in X, and ai(X) for i > m′q encodes the constraints ||xi −   permuting  x1, . . . , xq. (q-EI  is symmetric and such
+xj|| ≥r and ||xi −x(ℓ)|| ≥r present in (5).                permutations do not change its value.) However, we
+  The following theorem shows that Algorithm 1   do not know the number of such equivalence classes,
+converges to the set of stationary points under con-   and their number tends to grow with n as the surface
+ditions that include those of Theorem 1. The proof is   grows more modes. Setting R larger increases our
+available as supplemental material.                  chance of ﬁnding the global maximum but increases
+                                                   computation. In our numerical experiments, we set
+Theorem 2. Suppose the following assumptions hold,                                       R  n to capture this trade-off between runtime and
+   1.  ai(·), i   1, . . . , m are continuously differentiable.
+             ∑∞        ∑∞                solution quality. As a diagnostic, one can check
+   2. ϵt →0 for t ≥0;     t 1 ϵt  ∞and     t 0 ϵ2t < ∞.       whether R is large enough by checking the number of
+   3. ∀X ∈H, µ(X), and Σ(X) are twice continuously                                                 unique solutions we obtain; if we obtain the same
+differentiable, and Σ(X) is positive deﬁnite.                                                        solution repeatedly from multiple restarts, this sug-
+  Then the sequence {Xt : t   0, 1, . . .} and  its Polyak-                                                         gests R is large enough.
+Ruppert average {Xt : t   0, 1, . . .} generated by Algo-                                                                     2. Number of steps in stochastic gradient ascent, T,
+rithm (14) converges almost surely to a connected set of                                             and stepsize sequence parameters a and γ: For sim-
+stationary points of the q-EI surface.                                                                 plicity, we set a   1. We set γ   0.7, which is signiﬁ-
+  The following corollary of Theorem 2 uses condi-    cantly below 1, to ensure that the stepsize sequence
+tions that can be more easily checked prior to running    decreases slowly, as is recommended when using
+MOE-qEI.  It requires that the sampled points are   Polyak-Ruppert averaging. We then plotted the q-EI
+distinct, which can be made true by dropping du-   and norm of the gradient from stochastic gradient
+plicate samples. Because function evaluations are    ascent versus t for a few sample problems. Finding
+deterministic, no information is lost in doing so.        that convergence occurred well before the 100th it-
+                                                              erate, we set T   100. As a diagnostic, one may alsoCorollary 1.  If the sampled points x(1:n) are distinct and
+                                                        assess convergence by evaluating the gradient using a
+   1. the prior covariance function k is positive deﬁnite and
+                                                         large number of Monte Carlo samples at the ﬁnal
+twice differentiable,
+                                                               iterate T and comparing its norm to 0.
+   2. the prior mean function μ is twice differentiable,
+                                                                     3. Number of Monte Carlo samples M: This de-
+   3. conditions 1 and 2 in Theorem 2 are met,
+                                                    termines the accuracy of the gradient estimate and
+then Xt and its Polyak-Ruppert average Xt converge to a
+                                                        therefore affects stochastic gradient ascent’s conver-
+connected set of stationary points.
+                                                         gence. We set M  1000 and as discussed in Section 3.3
+Proof to Corollary 1. Because  x(1:n) are distinct, and   performed an experiment to justify this setting. Al-
+X ∈H, and the prior covariance function is positive   though we ran our experiments on a CPU except
+deﬁnite and twice continuously differentiable, then   where otherwise stated to ensure a fair comparison
+K(X, x(1:n)), K(x(1:n), X), K(X, X), and K(x(1:n), x(1:n)) in (3)   with other competing algorithms, for which a GPU
+                                                  implementation is not available, the MOE softwareare all positive deﬁnite and twice continuously dif-
+                                                package provides a GPU implementation that can beferentiable. Because the prior mean function is also
+                                                used to increase the amount of parallelism used intwice continuously differentiable, it follows that
+µ(n)  µ(X) and Σ(n)  Σ(X) deﬁned in (3) are twice   MOE-qEI. When using the GPU implementation, we
+continuously differentiable, and in addition, Σ(n) is   recommend setting M   106 because the GPU’s par-
+                                                          allelism makes averaging a large number of inde-positive deﬁnite. Thus, the conditions of Theorem 2 are
+veriﬁed, and its conclusion holds.  □                 pendent replicates fast, and the reduction in noise
+                                                   reduces the number of iterates needed for conver-
+                                                  gence by stochastic gradient ascent.
+5. Numerical Results                                       4. Number of Monte Carlo samples for estimating
+In this section, we present numerical experiments    q-EI, N: We estimate the q-EI at a limiting solution
+demonstrating the performance of MOE-qEI. The   only once for each restart, that is, R times, and so
+
+=== PAGE 10 ===
+Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)                                                      9
+
+setting N large introduces little computational over-   have the best overall performance, and therefore we
+head. We set N   106 to ensure an essentially noise-   compare MOE-qEI against CL-mix.
+free selection of the best of the limiting solutions, and    We ran MOE-qEI and CL-mix on a range of stan-
+we assess this choice by examining the standard error   dard test functions for global optimization (Jamil and
+of our estimates of the q-EI.                      Yang 2013): 2-dimensional Branin2; 3-dimensional
+  For the outer optimization of the objective function,   Hartmann3; 5-dimensional Ackley5; and 6-dimen-
+we begin with a small data set, typically sampled    sional Hartmann6. In the experiment, we ﬁrst draw
+using a Latin hypercube design, to train the Gaussian    (2d + 2) points in the domain using a Latin hypercube
+Process model described in Section 2.2. In our nu-    design, where d  is the dimension of the objective
+merical experiments, we use μ  0 and a squared    function, and ﬁt a Gaussian Process model using the
+exponential kernel k whose hyperparameters are es-     initial points. Thereafter, we let MOE-qEI and CL-mix
+timated using an empirical Bayes approach: we set    optimize over the test functions and report for each
+them to the values that maximize the log marginal    iteration the regret as regret  f∗−best solution so far
+likelihood of the observed data. With the trained    for each iteration, where we note that each of the
+Gaussian Process model, we perform the inner op-   problems considered is a minimization problem. We
+timization of MOE-qEI described in Algorithm 1 to    repeat the experiment 100 times using different initial
+ﬁnd the batch of points to evaluate, and after evalu-    sets of points, and report the average performance of
+ating them we update the hyperparameters as well as    both algorithms in Figure 1. The result shows that
+the Gaussian Process model. We repeat this process   MOE-qEI consistently ﬁnds better solutions than the
+over a number of iterations and report the best so-    heuristic method on all four test functions.
+lution found in each iteration.                          Next, we compare MOE-qEI and CL-MIX at dif-
+  Noise-free function evaluations may often lead to ill-    ferent levels of parallelism using the same experi-
+conditioned covariance matrices K(·, ·) in (2). To resolve   mental setup. The sequential EGO algorithm makes
+this problem, we adopt a standard trick from Gaussian    the same decisions as MOE-qEI when q  1 and so
+process regression (Rasmussen and Williams 2006,    this may also be seen as a comparison against EGO.
+section 3.4.3): we manually impose a small amount of    Figure 2 shows that MOE-qEI achieves signiﬁcant
+noise ∼1(0, σ2) where σ2   10−4 and use Gaussian   speedup over EGO as q grows, indicating substantial
+Process regression designed for noisy settings, which    potential time saving using parallelization and MOE-
+is almost identical to (2) except that K(x(1:n), x(1:n)) is    qEI in Bayesian optimization tasks.
+replaced by K(x(1:n), x(1:n)) + σ2In where In is the identity
+matrix (Rasmussen and Williams 2006, Section 2.2).                                                               5.2. Comparison on the Inner Optimization Problem
+                                                     Chevalier and Ginsbourger (2013, p. 1) provided a
+5.1. Comparison on the Outer Optimization Problem    closed-form formula for q-EI and argued that it com-
+Constant Liar is a heuristic algorithm motivated by (9)    putes q-EI “very fast for reasonably low values of q
+proposed by Ginsbourger et al. (2008), which uses a    (typically less than 10).” The closed-form formula is
+greedy approach to iteratively construct a batch of q   provided as follows for reference, modiﬁed to use
+points. At each iteration of this greedy approach, the    the notation in this paper. Recall (2) and let f(X)
+heuristic uses the sequential EGO algorithm to ﬁnd a    (Y1, . . . , Yq) be a random vector with mean µ(n) and
+point that maximizes the expected improvement.    covariance matrix Σ(n). For k ∈{1, . . . , q}, consider the
+However, because the posterior used by EGO de-    vectors Zk :  (Zk1, . . . , Zkq) deﬁned as follows:
+pends on the current batch of points, which have not
+yet been evaluated, Constant Liar imposes a heuristic                Zkj  :  Yk −Yj, j k, Zkk :  Yk.
+response (the “liar”) at this point, and updates the
+Gaussian Process model with this liar value. The al-    Let mk and Σk denote the mean and covariance matrix
+gorithm stops when q points are added, and reports    of Zk, and deﬁne the vector bk ∈Rq by bkk   f∗n and bkj   0
+the batch for function evaluation.                                 if j k. Then the closed-form formula is
+  There are three variants of Constant Liar (CL),
+                        ∑q ( (        )  (          )which use three different strategies for choosing the liar                                                      ( n )                                                               q-EI (X )         f∗n −μ k  Φq bk −mk, Σkvalue: CL-min sets the liar value to the minimum re-
+                                                                                                        k 1
+sponse observed so far; CL-max sets it to the maximum                         ∑q          (   )    (     ))    (17)
+response observed so far; and CL-mix is a hybrid of the            +   Σkikφmki ,Σkii b k(i  ) Φq−1 ck.i, Σk.i    ,two, computing one set of points using CL-min, another                                               i 1
+set of points using CL-max, and sampling the set that
+has the higher q-EI. Among the three methods, CL-mix   where ck is as deﬁned in Chevalier and Ginsbourger
+was shown by Chevalier and Ginsbourger (2013) to    (2013).
+
+=== PAGE 11 ===
+                                                Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+10                                                                                    Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)
+
+
+Figure 1. Comparison Against Constant Liar
+
+
+
+
+
+Notes. log10(regret) versus iteration for MOE-qEI (solid line) and CL-mix (dashed line), where the error bars show 95% conﬁdence intervals
+obtained from 100 repeated experiments with different sets of initial points. MOE-qEI converges faster with better solution quality than the
+heuristic method CL-mix for all q.
+
+
+  This formula requires q calls of the q-dimensional     Although Chevalier and Ginsbourger (2013) did
+multivariate normal CDF (Φq(·, ·)), and q2 calls of the    not propose using this closed-form formula to solve
+q −1 dimensional multivariate normal CDF (Φq−1(·, ·)).    the inner optimization problem (5), one can adapt it to
+Because computing multivariate normal CDFs, which    this purpose by using it within any derivative-free
+are often implemented with numerical integration or    optimization method. We implemented this approach
+Monte Carlo sampling (Genz 1992), is expensive to    in the MOE package, where we use the L-BFGS (Liu
+evaluate even for moderate q, calculating this ana-   and Nocedal 1989) solver from SciPy (Jones et al.
+lytically formula quickly becomes slow and numer-    2001) as the derivative free optimization solver. We
+ically challenging as q grows.                               call this approach “Benchmark 1.”
+
+=== PAGE 12 ===
+Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)                                                     11
+
+
+Figure 2. Comparison Against EGO
+
+
+
+
+
+Note. log10(regret) versus iteration for different q, where the error bars show 95% conﬁdence intervals obtained from 100 repeated experiments
+with different sets of initial points.
+
+
+ We compare MOE-qEI, CL-mix, and Benchmark 1   CL-mix achieves competitive solution quality against
+in solving the inner optimization problem, in terms   Benchmark 1, using only a fraction of Benchmark 1’s
+of both solution quality and runtime, as shown in    runtime. Therefore, despite the promise of using the
+Figures 3 and 4. Without surprise, MOE-qEI achieves    closed-form formula for q-EI to fully solve the inner
+the best solution quality among the three, and its    optimization problem, this formula’s long runtime
+running time  is almost comparable with CL-mix,   and the slow convergence of L-BFGS due to lack of
+which  is expected to be the fastest approach be-    derivative information make Benchmark 1 a less fa-
+cause it sacriﬁces solution quality for speed. We ran    vorable option than CL-mix in practice.
+Benchmark 1 with q going only up to 4 because its      Figure 3 also includes a method called “MOE high-
+runtime goes up drastically with q. MOE-qEI’s run-   MC.” This method runs MOE-qEI on GPU with the
+time scales as well as q grows, making it feasible to run   number of Monte Carlo samples M for the gradient
+in applications with high parallelism. To our surprise,    estimator set to 107, much higher than the default
+
+=== PAGE 13 ===
+                                                Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+12                                                                                    Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)
+
+
+Figure 3. Comparison of Algorithms for Solving the Inner Optimization Problem
+
+
+
+
+
+Notes. Solution quality (maximum q-EI) versus q for different algorithms solving the inner optimization problem. For each test function, we
+generated 500 instances of the inner optimization problem by randomly sampling (2d + 2) points, and the plot shows the average solution quality
+and 95% conﬁdence interval for the expected solution quality over 500 problem instances.
+
+
+setting of 1,000. As shown in the ﬁgure, the solution    multivariate normal CDFs with dimension between
+quality for MOE high-MC is the same as that of MOE-     (q −3) and q. Because computing high-dimensional
+qEI, which conﬁrms that M  1000 is sufﬁciently large.    multivariatenormalCDFsisitselfchallenging,thisclosed-
+                                                 form evaluation becomes extremely time-consuming.
+5.3. Comparison on Evaluation of ∇q-EI               MOE-qEI’s Monte Carlo based approach to eval-
+                                                     uating ∇q-EI offers three advantages over using theA recently published book chapter, Marmin et al.
+                                                    closed-form formula: ﬁrst, numerical experiments(2015), developed independently and in parallel to
+this work, proposed a method for computing ∇q-EI    suggest that computation scales better with q; second,
+using a closed-form formula derived from (17) and      it can be easily parallelized, with signiﬁcant speedups
+then proposed to use this formula inside a gradient-    possible through parallel computing on GPUs, as is
+based optimization routine to solve (5). The formula is   implemented within the MOE library; third, by using
+complex and therefore we do not reproduce it here.    a small number of replications to make each iteration
+  This formula faces even more severe computational   run quickly, and by using it within a stochastic gra-
+challenges than (17); indeed, it requires O(q4) calls to    dient ascent algorithm that averages noisy gradient
+
+=== PAGE 14 ===
+Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)                                                     13
+
+
+Figure 4. Comparison of Algorithms for Solving the Inner Optimization Problem
+
+
+
+
+
+Note. Runtime versus q for different algorithms solving the inner optimization problem.
+
+
+information intelligently across iterations, we may    the number of Monte Carlo samples used in the gradient
+more intelligently allocate effort across iterations,    estimator to 107, which ensures that the variance of
+only spending substantial effort to estimate gradi-    each component of the gradient is on the order of 10−10
+ents accurately late in the process of ﬁnding a    or smaller for all q we consider in our experiments.
+local maximum.                                 Given the large number of Monte Carlo samples, we
+ We ﬁrst show that computation of exact gradients    use the GPU option in the MOE package to speed
+using our gradient estimator with many replications   up computation. This GPU implementation is made
+on a GPU scales better with q through numerical    possible by the trivial parallelism supported by our
+experiments. We compare with closed-form gradi-   Monte Carlo based gradient estimator, whereas a
+ent evaluation on a CPU as implemented in the    massively parallel GPU implementation of closed-
+“DiceOptim” package (Ginsbourger et al. 2015) and   form gradient evaluation would be more challenging.
+call  it “Benchmark 2.” We computed ∇q-EI at 200      Figure 5 shows that computational time for Bench-
+randomly chosen points from a two-dimensional de-   mark 2 increases quickly as q grows, but increases
+sign space to obtain a 95% conﬁdence interval for the    slowly for MOE-qEI’s Monte Carlo estimator, with
+average computation time. To make the gradient    this Monte Carlo estimator being faster when q ≥4.
+evaluation in MOE-qEI close to exact, we increased    This difference in performance arises because gradient
+
+=== PAGE 15 ===
+                                                Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+14                                                                                    Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)
+
+Figure 5. Comparison Against Closed-Form Evaluation          its ability to produce inexact estimates at low compu-
+of ∇q-EI                                                      tational cost.
+                                                 Although our numerical experiments have focused
+                                             on synchronous evaluations, it is also of interest to
+                                                 understand the value of our approach for asynchro-
+                                               nous evaluations (Section 3.4). In the synchronous
+                                                            case, we saw that the value provided by our approach
+                                                            relative to other methods tended to grow with q. This
+                                                        occurs, ﬁrst, because other methods for computing or
+                                                 approximating the q-EI and its gradient do not scale
+                                                       as well with q; and, second, because the beneﬁt to
+                                                     optimization provided by derivatives grows with the
+                                                dimension of the problem solved, which is qd for
+                                                 synchronous evaluations.
+                                                           In the asynchronous setting, the difﬁculty of com-
+                                                     puting or approximating q-EI continues to be deter-
+                                              mined by q, but the dimension of the inner optimi-
+                                                       zation problem is instead determined by p, which is
+Notes. Average time to compute ∇q-EI with high precision versus q,    often small. Thus, although we do expect our ap-
+comparing the gradient-based estimator from MOE-qEI using a large
+                                                   proach will outperform alternatives in the asynchro-number of samples (107) in a parallel GPU implementation with the
+closed-form formula from Marmin et al. (2015). The stochastic gra-   nous setting, especially for large q, we expect that
+dient estimator in MOE-qEI scales better in q and is faster when q ≥4.   methods that use derivative-free optimization (Chevalier
+                                             and Ginsbourger 2013) would be more competitive
+                                                          in the asynchronous case than in the synchronousestimation in MOE-qEI focuses Monte Carlo effort on
+                                                      one. Nevertheless, we expect that using derivatives,calculating a single high-dimensional integral, whereas the
+                                                 such as the ones offered by our approach, wouldclosed-form formula decomposes this high-dimensional
+                                                             typically outperform derivative-free optimization evenintegral of interest into a collection of other high-
+                                                              for small p.dimensional integrals that are almost equally difﬁ-
+cult to compute, and the size of this collection grows
+with q.                                               6. Conclusions
+ We may reduce the number of Monte Carlo samples  We proposed an efﬁcient method based on stochastic
+used by MOE-qEI substantially while still providing   approximation for implementing a conceptual par-
+high-accuracy estimates: if we reduce M from 107 to     allel Bayesian global optimization algorithm pro-
+104, the variance of each component of the gradient   posed by Ginsbourger et al. (2008). To accomplish
+remains below 10−7. Because the GPU implementa-     this, we used inﬁnitesimal perturbation analysis (IPA)
+tion provides a roughly 100× to 1,000× speedup, the    to construct a stochastic gradient estimator and showed
+CPU-only implementation of our stochastic gradient    that this estimator is unbiased. We also provided con-
+estimator with this reduced value of M has run-time    vergence analysis of the stochastic gradient ascent
+comparable with or better than the GPU-based results    algorithm with the constructed gradient estimator.
+pictured in Figure 5, showing that even without the   Through numerical experiments, we demonstrate that
+hardware advantage offered by a GPU, our stochastic   our method outperforms the existing state-of-the-art
+gradient estimator provides high-accuracy estimates    approximation methods.
+faster than Marmin et al. (2015) for q ≥4.
+  Moreover, because stochastic gradient ascent is tol-   References
+erant to noisy gradients, we may obtain additional    Ababou R, Bagtzoglou AC, Wood EF (1994) On the condition number
+speed improvements by reducing the number of Monte          of covariance matrices in kriging, estimation, and simulation of
+                                                           random ﬁelds. Math. Geology 26(1):99–133.
+Carlo samples even further. Using fewer Monte Carlo
+                                                              Amatriain X (2014) 10 Lessons Learned From Building ML Sys-
+samples in each iteration has the potential to increase         tems. Recording of presentation from MLconf 2014. Accessed
+efﬁciency by only putting effort toward estimating the       November  26, 2015, https://www.youtube.com/watch?v
+gradient precisely when we are close to the stationary      =WdzWPuazLA8.
+point, which stochastic gradient ascent performs au-    Boender CGE, Kan AR (1987) Bayesian stopping rules for multistart
+                                                                            global optimization methods. Math. Programming 37(1):59–80.
+tomatically through its decreasing stepsize sequence.
+                                                            Brochu E, Brochu T, de Freitas N (2010) A Bayesian interactive
+Thus, our stochastic gradient estimator is both faster                                                                       optimization approach to procedural animation design. Proc.
+when using a large number of samples to produce es-        2010 ACM SIGGRAPH/Eurographics Sympos. Comput. Anima-
+sentially exact estimates, and it offers more ﬂexibility in          tion (Eurographics Association, Madrid), 103–112.
+
+=== PAGE 16 ===
+Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)                                                     15
+
+
+Calvin JM (1997) Average performance of a class of adaptive algo-    Kim SH, Nelson BL (2007) Recent advances in ranking and selection.
+    rithms for global optimization. Ann. Appl. Probab. 7(3):711–730.          Proc. 39th Conf. Winter Simulation (IEEE Press, Washington, DC),
+Calvin JM, ˇZilinskas A (2002) One-dimensional global optimiza-         162–172.
+     tion based on  statistical models. Dzemyda G,  ˇSaltenis V,    Kushner H, Yin GG (2003) Stochastic Approximation and Recursive
+     ˇZilinskas A, eds. Stochastic and Global Optimization (Springer,         Algorithms and Applications, vol. 35 (Springer Science & Business
+   New York), 49–63.                                               Media, Berlin).
+Calvin J, ˇZilinskas A (2005) One-dimensional global optimization for    Kushner HJ (1964) A new method of locating the maximum point of
+    observations with noise. Comput. Math. Appl. 50(1):157–169.           an arbitrary multipeak curve in the presence of noise. J. Fluids
+Chevalier C, Ginsbourger D (2013) Fast computation of the multi-         Engrg. 86(1):97–106.
+    points expected improvement with applications in batch selec-     Liu DC, Nocedal J (1989) On the limited memory BFGS method for
+     tion. Internat. Conf. Learning Intelligent Optim. (Springer, New          large scale optimization. Math. Programming 45(1–3):503–528.
+    York), 59–69.                                         Marmin S, Chevalier C, Ginsbourger D (2015) Differentiating the
+Clark S (2014) Introducing “MOE”: metric optimization engine; a new         multipoint expected improvement for optimal batch design.
+    open source, machine learning service for optimal experiment         Pardalos P, Pavone M, Farinella GM, Cutello V, eds. Machine
+    design. Accessed November 26, 2015, http://engineeringblog          Learning, Optimization, and Big Data (Springer, New York), 37–48.
+    .yelp.com/2014/07/introducing-moe-metric-optimization-engine    McKay MD, Beckman RJ, Conover WJ (2000) A comparison of three
+     -a-new-open-source-machine-learning-service-for-optimal-ex.html.        methods for selecting values of input variables in the analysis of
+Clark SC, Liu E, Frazier PI, Wang J, Oktay D, Vesdapunt N (2014)         output from a computer code. Technometrics 42(1):55–61.
+    Metrics optimization engine. Accessed September  17, 2017,    Mockus J (1989) The Bayesian Approach to Local Optimization (Springer,
+    http://yelp.github.io/MOE/.                           New York).
+Dennis JE Jr, Torczon V (1991) Direct search methods on parallel    Mockus J, Tiesis V, Zilinskas A (1978) The application of Bayesian methods
+    machines. SIAM J. Optim. 1(4):448–474.                                      for seeking the extremum. Dixon LCW, Szego GP, eds. Toward Global
+Frazier P, Powell W, Dayanik S (2009) The knowledge-gradient policy           Optimization, vol. 2 (North-Holland, Amsterdam), 117–129.
+     for correlated normal beliefs. INFORMS J. Comput. 21(4):599–613.                                                                Polyak BT (1990) New stochastic approximation type procedures.
+Frazier PI, Wang J (2016) Bayesian optimization for materials design.                                                                        Automat. i Telemekh 7(2):98–107.
+   Lookman T, Alexander FJ, Rajan K, eds. Information Science for                                                            Rasmussen C, Williams C (2006) Gaussian Processes for Machine Learning
+     Materials Discovery and Design (Springer, New York), 45–75.                                                               (MIT Press, Cambridge, MA). Accessed January 29, 2020, http://
+Frazier PI, Xie J, Chick SE (2011) Value of information methods for                                                                     www.gaussianprocess.org/gpml.
+    pairwise sampling with correlations. Proc. Winter Simulation                                                              Ruppert D (1988) Efﬁcient estimations from a slowly convergent
+     Conf. (IEEE, Washington DC), 3979–3991.
+                                                                 Robbins-Monro process. Technical Report, Cornell University
+Genz A (1992) Numerical computation  of  multivariate normal                                                                      Operations Research and Industrial Engineering, Ithaca, NY.
+     probabilities. J. Comput. Graphics Statist. 1(2):141–149.
+                                                                  Sacks J, Welch WJ, Mitchell TJ, Wynn HP (1989) Design and analysis
+Ginsbourger D (2009) Two advances in Gaussian process-based
+                                                                               of computer experiments. Statist. Sci. 4(4):409–423.
+    prediction and optimization for computer experiments. Re-
+                                                               Smith SP (1995) Differentiation of the Cholesky algorithm. J. Comput.
+     port, MASCOT09 Meeting, MASCOT09, Villetaneuse, France.
+                                                                         Graph. Statist. 4(2):134–147.
+Ginsbourger D, Le Riche R, Carraro L (2008) A multi-points criterion
+                                                             Snoek J, Larochelle H, Adams RP (2012) Practical Bayesian optimi-
+     for deterministic parallel global optimization based on Gaussian
+                                                                           zation of machine learning algorithms. Proc. 25th Internat. Conf.
+     processes. Working Paper hal-00260579, Ecole Nationale Super-
+                                                                         Neural Inform. Processing Systems, vol. 2 (Curran Associates Inc.,
+     ieure des Mines, Sainte-Etienne, France.
+                                                           Red Hook, NY), 2951–2959.
+Ginsbourger D, Le Riche R, Carraro L (2010) Kriging is well-suited to
+                                                           Vazquez E, Bect J (2010) Convergence properties of the expected
+     parallelize optimization. Tenne Y, Goh CK, eds. Computational
+                                                               improvement algorithm with ﬁxed mean and covariance func-
+     Intelligence in Expensive Optimization Problems (Springer, New
+                                                                                      tions. J. Statist. Plann. Inference 140(11):3088–3095.
+    York), 131–162.
+                                                                    Virtanen P, Gommers R, Oliphant TE, Haberland M, Reddy T,Ginsbourger D, Picheny V, Roustant O, Binois M, Chevalier C,
+                                                               Cournapeau D, Burovski E, et al. (2019) SciPy 1.0–Fundamental   Marmin S, Wagner T (2015) Diceoptim: Kriging-based optimi-
+                                                                        Algorithms for Scientiﬁc Computing in Python. Preprint submitted    zation for computer experiments. Accessed February 13, 2016,
+                                                                                          July, https://ui.adsabs.harvard.edu/abs/2019arXiv190710121V.    https://cran.r-project.org/web/packages/DiceOptim/index.html.
+                                                                     Villemonteix  J, Vazquez E, Walter E (2009) An informational ap-Ho YC (1987) Performance evaluation and perturbation analysis of
+                                                                    proach  to the global optimization  of expensive-to-evaluate     discrete event dynamic systems. IEEE Trans. Automat. Control.
+                                                                               functions. J. Global Optim. 44(4):509–534.     32(7):563–572.
+                                                                    Xie J, Frazier PI, Chick SE (2016) Bayesian optimization via simulationHolland JH (1992) Adaptation in Natural and Artiﬁcial Systems: an
+                                                                    with pairwise sampling and correlated prior beliefs. Oper. Res.     Introductory Analysis With Applications to Biology, Control, and
+                                                                              64(2):542–559.     Artiﬁcial Intelligence (MIT Press, Cambridge, MA).
+Howard RA (1966) Information value theory. IEEE Trans. Systems Sci.
+     Cybernetics 2(1):22–26.                                                 Jialei Wang is co-founder and chief scientist of SensesAI,
+Huang D, Allen TT, Notz WI, Zeng N (2006) Global optimization of    an artiﬁcial intelligence software company that builds
+     stochastic black-box systems via sequential kriging meta-models.    next-generation banking systems powered by AI. His
+       J. Global Optim. 34(3):441–466.                                research is focused on automated machine learning, and
+Jamil M, Yang XS (2013) A literature survey of benchmark functions    Bayesian optimization. He holds a PhD in operations re-
+     for global optimisation problems. Internat. J. Math. Model. Numer.
+                                                           search from Cornell University.
+    Optim. 4(2):150–194.
+Jones DR, Schonlau M, Welch WJ (1998) Efﬁcient global optimization       Scott C. Clark is co-founder and CEO of SigOpt, Inc., an
+     of expensive black-box functions. J. Global Optim. 13(4):455–492.    optimization software company that helps ﬁrms worldwide
+Kennedy J (2010) Particle Swarm Optimization. Sammut C, Webb GI,    tune complex models. Scott holds a PhD in applied mathe-
+     eds. Encyclopedia of Machine Learning (Springer, New York), 760–766.    matics from Cornell University.
+
+=== PAGE 17 ===
+                                                Wang et al.: Parallel Bayesian Global Optimization of Expensive Functions
+16                                                                                    Operations Research, Articles in Advance, pp. 1–16, © 2020 The Author(s)
+
+
+   Eric Liu is a technical lead in the applied machine learning    Cornell University and a staff data scientist at Uber. His
+group at Yelp. He works on research and development for    research interests  lie in Bayesian optimization, multi-
+various machine-learning applications and is currently focused   armed bandit, and incentive design for social learning. He
+on revenue management: acquisition, retention, forecasting,      is the winner of the Air Force Ofﬁce of Scientiﬁc Research
+etc. Eric holds an MS in aeronautical engineering from MIT.    Young Investigator Award, the National Science Foun-
+  Peter I. Frazier is an associate professor in the School    dation CAREER Award, and best paper awards from var-
+of Operations Research and Information Engineering at    ious venues.

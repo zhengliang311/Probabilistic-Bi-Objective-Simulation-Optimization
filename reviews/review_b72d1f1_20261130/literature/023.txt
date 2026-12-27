@@ -1,0 +1,938 @@
+
+=== PAGE 1 ===
+Khatouri et al. Adv. Model. and Simul.
+in Eng. Sci.(2020)7:43
+https://doi.org/10.1186/s40323-020-00176-z
+
+
+RESEARCH ARTICLE                                 Open Access
+
+Constrained multi-ﬁdelity surrogate
+framework using Bayesian optimization
+with non-intrusive reduced-order basis
+
+Hanane Khatouri1,2,3*, Tariq Benamara2, Piotr Breitkopf1, Jean Demange3 and Paul Feliot3
+
+
+
+*Correspondence:
+                          Abstracthanane.khatouri@safrangroup.com
+1Laboratoire Roberval, FRE2012,
+                                This article addresses the problem of constrained derivative-free optimization in aCNRS, UTC Université de
+Technologie de Compiègne,           multi-ﬁdelity (or variable-complexity) framework using Bayesian optimization
+60203 Compiègne, France            techniques. It is assumed that the objective and constraints involved in the
+Full list of author information is
+                              optimization problem can be evaluated using either an accurate but time-consumingavailable at the end of the article
+                          computer program or a fast lower-ﬁdelity one. In this setting, the aim is to solve the
+                              optimization problem using as few calls to the high-ﬁdelity program as possible. To this
+                              end, it is proposed to use Gaussian process models with trend functions built from the
+                               projection of low-ﬁdelity solutions on a reduced-order basis synthesized from scarce
+                                high-ﬁdelity snapshots. A study on the ability of such models to accurately represent
+                             the objective and the constraints and a comparison of two improvement-based inﬁll
+                                 strategies are performed on a representative benchmark test case.
+                          Keywords: Multi-ﬁdelity, Variable complexity, Black-box optimization, Non-intrusive
+                           reduced basis, Bayesian optimization
+
+
+
+
+                         Introduction
+                             Several computation techniques with varying ﬁdelity1 have been developed over the past
+                           decades for the simulation of ﬂuid dynamics. Figure 1 illustrates the trade-oﬀbetween
+                            duration and accuracy for some of these techniques. High-Fidelity (HF) simulation tech-
+                           niques such as 3D-RANS and LES have reached a maturity that allows them to be predic-
+                                 tive enough to be used within aeronautical parts design optimization loops [39]. However,
+                             these imply extensive computer resources utilization ranging from hours to full days of
+                         computation on supercomputer architectures and the generation of several gigabytes of
+                               data. On the other hand, Low-Fidelity (LF) such as 2D-Euler, 1D models, categoriza-
+                              tion [20,37], mesh reduction [5,27] or relaxing convergence criteria [16], can be used to
+                        compute coarse ﬂuid ﬂow approximations using limited resources and time.
+                            This work addresses the problem of constrained derivative-free optimization with mul-
+                                  tiple ﬁdelity sources. In the single-ﬁdelity Surrogate-Based Optimization (SBO) frame-
+
+
+                                1The term ﬁdelity refers here to both the time of a calculation and its accuracy [20].
+
+
+                          © The Author(s) 2020. This article is licensed under a Creative Commons Attribution 4.0 International License, which permits use,
+                                            sharing, adaptation, distribution and reproduction in any medium or format, as long as you give appropriate credit to the original
+                                            author(s) and the source, provide a link to the Creative Commons licence, and indicate if changes were made. The images or other
+                                              third party material in this article are included in the article’s Creative Commons licence, unless indicated otherwise in a credit line
+                                         to the material. If material is not included in the article’s Creative Commons licence and your intended use is not permitted by
+                                            statutory regulation or exceeds the permitted use, you will need to obtain permission directly from the copyright holder. To view
+                                      a copy of this licence, visit http://creativecommons.org/licenses/by/4.0/.
+
+
+                                                                                                                              0123456789().,–: volV
+
+=== PAGE 2 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                             Page 2 of 20
+
+
+
+
+
+                                  Accuracy
+
+
+                                                           3DLarge Eddy Simulations (LES)
+
+
+
+
+
+                                                     3D-RANSsolver
+                                                                          (Low-pressure compressor [35])
+                                                2D-Eulersolver [40]
+                                                      3D reﬁned mesh
+
+
+
+                                                                           quasi-3D[40]
+
+                                                       coarsemesh
+
+                              1D
+
+                                                                                            Duration
+
+
+                     Fig. 1  Illustration of the trade-oﬀbetween duration and accuracy for diﬀerent computational ﬂuid
+                  dynamics (CFD) techniques
+
+
+             work, cheap to evaluate approximation models of the objective and constraints are used
+              alongside an inﬁll criterion to build a sequential Design of Experiments (DoE) optimiza-
+               tion strategy. Multi-Fidelity (MF) approaches extend this framework by leveraging both
+             low and high-ﬁdelity simulators. Some approaches enhance LF simulations using additive
+                 [42], multiplicative [2] or hybrid [50] corrections or space mapping [29], learned from HF
+               simulations. Other approaches, such as co-kriging [21,28] or co-RBF [18], exploit the cor-
+               relation between the diﬀerent ﬁdelity levels to produce a MF surrogate model. Another
+             approach is to use hierarchical Kriging [49] to build surrogate models recursively at each
+               ﬁdelity level.
+             The eﬃciency of MF models depends on the compromise between the cost and accu-
+              racy of the responses. The general concept of MF inﬁll strategies consists in establishing
+              low-cost enrichment criteria of LF models to predict new HF sample’s most promising
+               locations [30,47]. Hierarchical methods identify promising points before evaluating them
+             with the HF model [13,17] within an optimization. Those methods can also be used with
+              a Genetic Algorithm [45]. Other articles proposed to use trust-region methods to man-
+             age the inﬁll criteria, both in the gradient-based [1] and the derivative-free frameworks
+                [33,34]. Albeit promising, those methods are likely to remain local. Recently, attention
+             has been turned toward the Surrogate-Based-Optimization framework: approaches in the
+                literature [30] are based either on the prediction error [27] or statistical criteria [25,31].
+                In this article, we adopt the Bayesian optimization approach to select promising loca-
+               tions for HF evaluations. The main idea is to choose a prior model for expensive quantities
+               of interest to optimize. The evaluation points are selected sequentially to obtain a small
+              average error between the approximation and the optimal point under the selected prior,
+              see e.g., Kushner, Zilinskas, and Mockus [51] for additional references in the ﬁeld. Regard-
+              ing single-objective bound-constrained optimization, the Expected Improvement (EI) was
+              popularised by Jones et al. [25] in the Eﬃcient Global Optimization (EGO) framework.
+               Later, the EI criterion has been extended to handle constraints and to address multi-
+               objective problems.2 Picheny et al. [38] compared existing inﬁll criteria such as EI, Aug-
+
+
+                    2See, e.g., Section 2 of [19].
+
+=== PAGE 3 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                             Page 3 of 20
+
+
+
+
+
+            mented EI used by Huang et al. [22], and the Weighted Integrated Mean Square Error
+             (Weighted IMSE) criterion for noisy optimization benchmark. The weighted EI extension
+                   is proposed by Sobester et al. [48] in order to control the balance between exploitation and
+              exploration in a constrained optimization framework. In [44] the EGO was generalized
+               for multidimensional variables in the noisy Gaussian process and gradient-knowledge
+             framework. With similar noise assumptions, Kandasamy et al. [26] used the Thompson
+             sampling criterion to consider the variability of the evaluation time when maximizing
+            an unknown function from noisy evaluation in a parallel computing framework. A multi-
+               ﬁdelity extension of the EI criterion to the sequential Kriging was proposed by Huang et al.
+                [23,24]. This criterion allows for adding the cheapest best current LF sample. In our case,
+              the sampling is focusing on the HF level. For the additional references, see [46], where
+              Bayesian techniques are reviewed for applications such as constraint, single-ﬁdelity, and
+              multiple ﬁdelity optimization.
+                 Vectorial surrogate models can be used to account for features of interest that are
+              diﬃcult to represent with scalar models, such as discontinuities or shocks, which are typ-
+                 ically encountered in aerodynamic simulations. The parametrization of full-ﬁeld models
+                   is often used with a reduced-order model and relies on a separation between space vari-
+               ables and design variables. Methods such as Principal Component Analysis (PCA), Proper
+             Orthogonal Decomposition (POD) [32], developed in the ﬁeld of turbulence [8], Reduced
+               Basis Methods (RBM) [3,43] or Proper Generalized Decomposition (PGD) [12] can be
+            employed to this end. The beneﬁts of using such an approach in surrogate-based opti-
+              mization are shown in [15]. The present work aims at predicting the system response based
+            on a limited number of prior HF evaluations and the LF vector responses. To this end,
+              the Non-Intrusive Reduced Basis (NIRB) [11] methodology is extended to a multi-ﬁdelity
+              optimization context called Multi-Fidelity Non-Intrusive Reduced Basis (MFNIRB) with
+              a correction method within the Bayesian optimization framework.
+             The paper begins with an overview of the surrogate model used in the proposed enrich-
+           ment strategy. The reduced basis methodology needed to represent the bi-level ﬁdelity
+              vector responses is also introduced. Then, the proposed inﬁll strategy is detailed. Finally,
+              a bi-ﬁdelity level benchmark derived from aerodynamic simulation [7] illustrates the pro-
+             posed approach.
+
+
+          Method
+
+               Multi-ﬁdelity model
+             Given a design space D of dimension d and a physical domain  ⊂R{2, 3}, the optimization
+            problem considered in this work is to ﬁnd values ϑ⋆∈D of the design variables ϑ
+               that minimize some scalar objective function J (f (x, ϑ)) while respecting nc real-valued
+               constraint functions (ch)1≤h≤nc.
+
+                 minimize J (f (x, ϑ)),
+                 ϑ∈D⊂Rd                                                                                                             (1)
+                                                     s.t.  ch(f (x, ϑ)) ≤0,  h = {1, ..., nc},
+
+            where the objective function J and the constraint functions (ch)1≤h≤nc are evaluated by
+             running computer simulations yielding a vector f (x, ϑ) of values at a ﬁxed set x = (xi)1≤i≤n
+               of n discrete positions in the physical domain    .
+
+=== PAGE 4 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                             Page 4 of 20
+
+
+
+             Given a design of M experiments {ϑ(1), . . . , ϑ(M)} ∈DM, according to the Model Order
+             Reduction paradigm [3,9], a separated representation of f (x, ϑ) can be formulated as
+                    m
+                           f (x, ϑ) ≈    ϕk(x) αk(ϑ),  x ∈     , ϑ ∈D,                                          (2)
+                           k=1
+            where the basis vectors ϕk are the left singular vectors, corresponding to m ≤M << n
+             non-zero singular values of the so-called snapshot matrix
+               S = [f (x, ϑ(1)) ... f (x, ϑ(M))].                                                         (3)
+
+             The basis vectors ϕk depend on the discretization of the physical domain and only the
+             coeﬃcients αk depend on the design variables ϑ. Note that since only a low number of HF
+              snapshots is assumed available, we are skipping the usual truncation phase. However, the
+           number m of basis vectors is not strictly equal to M due to the possible presence of null
+               singular values.
+               Rather than expressing αk(ϑ) explicitly using surrogate modeling techniques [15] or by
+               solving a Galerkin-projected problem [14], the proposed multi-ﬁdelity approach relies on
+              the assumption that a LF solution f LF(x, ϑ) is available at a signiﬁcantly lower computa-
+                tional eﬀort than the HF solution f (x, ϑ). The multi-ﬁdelity approximations αMFk   of the
+             coeﬃcients αk can then be obtained by projecting f LF(x, ϑ) on ϕk [10]:
+              αMFk  (ϑ) = ϕTk (x)f LF(x, ϑ),  x ∈     .                                                (4)
+          A multi-ﬁdelity approximation model f MF(x, ϑ) of f (x, ϑ) can thus be formulated as
+                      m
+                           f MF(x, ϑ) =    ϕk(x)αMFk  (ϑ), ϑ ∈D.                                               (5)
+                             k=1
+
+               Note, that this formulation does not necessarily interpolate the data, namely
+                           f MF(x, ϑ(i)) ̸= f (x, ϑ(i)),  1 ≤i ≤M, x ∈     ,                                       (6)
+
+              and, as a consequence, the interpolation errors,
+           ⎧
+           ⎨                  J   ϑ(i) = J   f (x, ϑ(i)) −J   f MF(x, ϑ(i))   ,
+                                                                                                             (7)
+           ⎩                                ch  ϑ(i) = ch  f (x, ϑ(i)) −ch  f MF(x, ϑ(i))   , 1 ≤h ≤nc
+
+              are non-null.
+                                                    MF
+                In this work, it is assumed that the approximation f     is unbiaised and the correction
+             terms  J (ϑ) and   ch(ϑ) are modeled using Gaussian processes with zero mean and
+             parametrized covariance kernels kθ
+
+                     (ϑ) ∼GP(0, kθ(ϑ, ϑ)), ϑ ∈D.
+
+                Conditional on the observations, the GP posterior distribution [41] at a new sampling
+              point ϑ is a random variable with a normal distribution characterized by its mean
+
+                                                          T
+                  M(ϑ) = kTθ (ϑ) · Kθ−1 ·    (ϑ(1)), . . . ,   (ϑ(M))      ,
+
+            and its variance
+               σM(ϑ)2  = kθ(ϑ, ϑ) −kθT · Kθ−1 · kθ,
+
+             with Kθ the M × M covariance matrix between the M sample points
+                          Kθ,ij = kθ(ϑ(i), ϑ(j)),  1 ≤i, j ≤M,
+
+=== PAGE 5 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                             Page 5 of 20
+
+
+
+            and kθ the vector of covariates between the M sample points and ϑ, deﬁned by
+
+                                                 T
+                  kθ(ϑ) =  kθ(ϑ, ϑ(1)), . . . , kθ(ϑ, ϑ(M))      .
+
+             The approximation of the cost functional for an arbitrary parameter set ϑ is thus deﬁned
+               as
+
+            J (ϑ) = J (f MF(x, ϑ)) +  J (ϑ).                                                     (8)
+
+                In analogous manner, the constraint functions are modeled as :
+
+                   ch(ϑ) = ch(f MF(x, ϑ)) +   ch(ϑ),  h = {1, . . .  , nc}.                                (9)
+
+                In the following sections, the MF model refers to the MFNIRB model (the corrected
+         MF prediction). The objective and constraints are expressed respectively by J MF(ϑ) and
+            cMF                h  (ϑ) instead of J (f MF(x, ϑ)) and ch(f MF(x, ϑ)) to simplify the notations.
+
+
+             Improvement-based inﬁll criteria
+            Assuming that a feasible solution exists in the DoE,3 the current best point can be deﬁned
+               as
+
+                      Jbest = min J (x, ϑ); ϑ ∈C   ,                                                 (10)
+
+            where C = {ϑ ∈D; ch(ϑ) ≤0, 1 ≤h ≤nc} denotes the feasible solution set. The
+            improvement yielded by the observation of a new point ϑ can then be deﬁned as
+
+                    I(ϑ) = max(Jbest − J (ϑ), 0) · 1ϑ∈C.                                            (11)
+
+             Assuming that the constraints involved in the optimization problem are independent,
+              the probability that a given ϑ ∈D belongs to the feasible set C can be computed using the
+              closed-form formula
+                                      nc                       nc
+                               −Jch
+               PF (ϑ) =   P (˜ch(ϑ) ≤0) =                               ,                                  (12)
+                                                               σch                           h=1               h=1
+            where σch2 is the posterior variance associated to constraint ch, 1 ≤h ≤nc.
+               Ifitisfurtherassumedthattheobjectiveandconstraintsareindependent,theprobability
+               of improvement can be expressed as
+
+                                    Jbest − J (ϑ)
+                    PIc(ϑ) =                              · PF (ϑ) .                                          (13)
+                                σ(ϑ)
+
+           The EI in the presence of constraints is deﬁned as the expected value of I(ϑ) conditional
+            on the observations (see, e.g., [4]). Under the same assumptions
+
+                   EIc(ϑ) = EI(ϑ) × PF(ϑ),                                                       (14)
+
+             with
+                     max  Jbest − J (ϑ), 0                                             if  σ(ϑ) = 0,
+                  EI(ϑ) =                        Jbest−J (ϑ)              Jbest−J (ϑ)                   (15)                                  (Jbest − J (ϑ))        + σ(ϑ)φ                    if  σ(ϑ) > 0,                                                           σ(ϑ)                     σ(ϑ)
+            where φ(.) and    (.) denote respectively the standard normal probability density function
+            and the normal cumulative distribution functions, J (ϑ) being the posterior mean of J .
+
+
+                    3See, e.g., Section 2.3 of [19] and references therein for a discussion of possible alternatives in the case where no feasible
+                    solution is known.
+
+=== PAGE 6 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                             Page 6 of 20
+
+
+
+
+               Either EIc and PIc can be used as an Inﬁll Criterion (IC) within the optimization loop to
+                select the most promising inﬁll point. Whereas the PI favors the regions of likely improve-
+             ment, the EI corresponds to the posterior expectation of the improvement function and
+             hence achieves a natural trade-oﬀbetween regions of high improvement and regions of
+             high variance.
+             The maximum value of IC determines the new points to be added to the training set,
+             such as
+                ϑ∗new = arg max IC( J (ϑ)),                                                      (16)
+                             ϑ
+            where IC is an inﬁll criterion using values of the approximate cost function J .
+             The algorithm 1 summarizes the proposed optimization procedure. After sampling
+       M snapshots from the HF black-box solver, the orthogonal basis Φ = (ϕk)1≤k≤m can
+             be obtained with the Singular Value Decomposition (SVD). Thereby, the multi-ﬁdelity
+               projection coeﬃcients (see Eq. (4)) are evaluated using Φ and M snapshots sampling of
+              the LF simulation. The multi-ﬁdelity quantities of interest are formulated, then corrected
+               as in equations (8) and (9) to evaluate the quantities J and ch, h = {1,  ... , nc}. The IC
+              uses these quantities to ﬁnd the next candidate. Since the IC is likely to be multi-modal, a
+               global optimization algorithm should be used to solve the auxiliary optimization problem
+                 (16).
+
+
+
+
+
+            Numerical results
+
+             Problem deﬁnition
+           The optimization benchmark problem [7] is used for the following numerical experiments
+
+                  minimize J (ϑ)
+                                                                                                    (17)
+                                       s.t. ϑ ∈D, c1(ϑ) ≤0, c2(ϑ) ≤0,
+            where D = [4, 6] × [10, 14] is a bi-dimensional design space and the objective and con-
+                straints functions are deﬁned by
+           ⎧
+              J  : ϑ ∈D →min  f (x, ϑ)
+                                                 xi∈[0, 1]                                                     ⎪⎪⎪⎪⎨
+                        c1  : ϑ ∈D →arg min f (x, ϑ) −0.75                                        (18)
+                                                     ⎪⎪⎪⎪⎩ c2  : ϑ ∈D →7.5xi∈[0,−max1]       f (x, ϑ),
+                                                         xi∈[0, 1]
+
+=== PAGE 7 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                             Page 7 of 20
+
+
+
+
+              using either the HF model fHF or the LF model fLF deﬁned as
+           ⎧
+                       fHF  : Rn × D →R                                           ⎪⎪⎪⎨
+                                   (x, ϑ) →12(6x −2)2 sin(ϑ2x −4) + sin(10 cos(ϑ1x))                                                                                                    (19)
+                 × D →R                                           ⎪⎪⎪⎩ fLF   : Rn
+                                   (x, ϑ) →12(6x −2)2 sin(ϑ2x −4) + 10(x −12).
+
+              These benchmark functions feature two ﬁdelity levels of the full-ﬁeld model. It has been
+              generalized to enable a variable Low- to High-ﬁdelity distance
+
+                           f LF(x, ϑ, α) = αf LF(x, ϑ) + (1 −α)f HF(x, ϑ),                                   (20)
+
+             by introducing the parameter α ∈[0, 1]. We ﬁrst consider the numerical experiment with
+           α = 1, then variable values of α are taken into account.
+               This test problem is illustrated in Fig. 2. The non-feasible regions are delimited by con-
+              tinuous and discontinuous lines corresponding to the c1 and c2 constraints. The red and
+              blue lines represent the targeted HF and the LF values. As can be observed on subﬁgures 1c
+            and d, the constraint c1 features diagonal discontinuities and a sharp cliﬀin the region of
+             high ϑ2 values (Fig. 1c) but none of them are present in the LF model (Fig. 1d). Similarly,
+              the region of feasibility for the constraint c2 is poorly represented by the LF model (see
+             subﬁgures 1e and f). Besides, it features three disconnected feasible regions which make
+             ﬁnding the global optimum a diﬃcult optimization problem. Considering the objective
+              function J , it can be observed on subﬁgures 1a and b that the LF model fails to represent
+              the inﬂuence of the ϑ2 variable, which makes it rather deceptive.
+
+
+             Convergence of the multi-ﬁdelity model
+              In this section 3.2, the optimization problem (18) is used, with α = 1, to illustrate the con-
+             vergence of the MF model proposed in Section towards the HF model with an increasing
+           number of available HF simulations. The ordinary Kriging (OK) is compared to this model
+               to illustrate the impact and the potential beneﬁt of the MF trend compared to a constant
+              trend based kriging (trend of the OK). The OK model is generated using the pykriging
+                library [36] adapted to each experiment in sections 3.2, 3.3 and 3.4.
+             The constraints ch(ϑ), cMFh  (ϑ) (see Eq. (9)) and cOKh  (ϑ) obtained for Latin Hypercube
+              designs respectively made of 4, 40 and 400 points are illustrated in Figs. 4 and 5 for h = 1
+            and h = 2 respectively, the red and black lines represent respectively the constraints limits
+               of the HF and the approximates values (obtained with the MF and the OK models). The
+                relative errors between the HF real values and MF models for the objective J and for the
+               constraints c1 and c2 are given in Table 1 and the snapshots obtained using either the MF,
+           LF and HF function values are represented on Fig. 3 for the 4 points DoE. For each curve,
+              the up and down triangles represent respectively the maximum and the minimum values
+               of the f (x). The vertical line represents the upper-bound of 0.75 on c1 and the horizontal
+                line represents the lower-bound of 7.5 on c2 (see Eq. (18)).
+             The LF snapshots minimum values illustrated in Fig. 3 are located in the lower part of
+              the vertical upper-bound line. The c1 constraint is conﬁrmed to be constant as observed
+            on Fig. 1d and there are no non-feasible areas for this constraint (see Fig. 1b). The LF
+                 test function is not able to capture c1 features. The multi-ﬁdelity function values are
+             approaching better the variation of minimum values locations (Fig. 3). Table 1 compares
+          HF to multi-ﬁdelity and corrected multi-ﬁdelity quantities of interest.
+
+=== PAGE 8 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                             Page 8 of 20
+
+
+
+
+
+                     Fig. 2  Values of the objective function (ﬁrst row) and of the constraints functions c1 (second row)
+                and c2 (third row) of HF (left column) and LF (right column)
+
+
+
+             For both the objective and the constraints, the prediction errors of the MF models decrease
+               as the size of the DoE increases. The features of the HF models are well captured, especially
+           when the additive correction is applied (see Eq. (8)), with an average relative prediction
+               error ranging from 0.04% to 0.35% which represents a reduction of 0.48% to 8.12% of the
+                relative error (see Table 1 and Figs. 4 and 5). The corrected model is performing better
+             than the LF and the uncorrected multi-ﬁdelity models. The corrected MF model errors
+
+=== PAGE 9 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                             Page 9 of 20
+
+
+
+
+
+              Table 1 Mean over the design variables ϑ of the “HF-to-MF” models relative error for the
+               objective and constraints when the number of available HF simulations successively
+              equals to 4, 40 and 400 points
+                               ||J −J MF ||          ||c1−cMF1   ||          ||c2−cMF2   ||         ||J − J ||          ||c1− c1||          ||c2− c2||
+         M              ||J ||                     ||c1||                    ||c2||             ||J ||                  ||c1||                  ||c2||
+                4         6.97%            0.80%           8.10%           8.16%          0.83%         6.59%
+
+                40        4.77%            0.59%            7.87 %          4.10%          0.60%         2.34%
+                400       4.30%            0.61%            4.56 %          0.04%          0.35%         0.11%
+
+                 The ﬁrst three columns show the error between the HF model and the MF model without the additive correction. The last
+                    three columns show this error after the additive correction of MF model using Gaussian processes
+
+
+
+
+
+                       a DoE                   b Snapshots, α = 1
+
+
+                     Fig. 3  Snapshots obtained for the 4 points DoE when the HF (continuous red curves), LF (dashed blue
+                      curves), and MF (dotted purple curves) models are used with α = 1
+
+
+
+               for a training set of 400 points are lower than the uncorrected one. Moreover, the increase
+               of the training set sizes from 40 up to 400 generates a small reduction in the MF trend
+            model error, which seems to reach an asymptote (0.47% drop of the objective and 0.02%
+               increase in c1).
+              In Figs. 4 and 5, the MF model and the MF trend values are compared to an OK model
+            and values of HF and LF constraints (evaluated by the functions deﬁned by (19)). The
+         OK model cannot capture discontinuities for a low-size training set (4 training points),
+              whereas, the corrected model is better capturing the discontinuities even for scarce DoE
+                 size. The MF uncorrected model on Figs. 4 and 5 converges to the LF values, whereas, as
+               for kriging, the corrected MF is converging to the HF targeted values.
+             Regarding the constraint c1, for which the LF model is unable to capture the features of
+              the HF model, Fig. 4 shows that the corrected MF model can capture both the high values
+               of the constraint and the diagonal discontinuities. The LF model for constraint c2 is more
+              informative than the one for constraint c1. Nevertheless, it fails to represent the three
+              disconnected basins featured by the HF model, whereas Fig. 5 shows that these basins are
+              recovered by the correction term using only 40 points.
+
+
+               Multi-ﬁdelity convergence for variable Low- to High- ﬁdelity distance
+              Section illustrates the behavior of the MF model and trend in comparison to an OK model
+               for a single run at each DoE level. As the Latin Hypercube Sampling used to generate the
+          DoE exhibits non-deterministic behavior in successive runs, the present section is devoted
+               to the statistical behavior over repeated runs.
+
+=== PAGE 10 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                            Page 10 of 20
+
+
+
+
+
+                     Fig. 4  The convergence of the MF trend, MF and OK models of the c1. In c–h, the left, the middle and the
+                      right columns show the values of cMF1    , cMF1  (see Eq. (9)) and cOK1    . The points in the DoE are represented as
+                   white dots
+
+=== PAGE 11 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                            Page 11 of 20
+
+
+
+
+
+                     Fig. 5  The convergence of the MF trend, MF and OK models of c2. In c–h, the left, the middle and the right
+                 columns show the values of cMF2    , cMF2  (see Eq. (9)) and cOK2    . The points in the DoE are represented as white dots
+
+=== PAGE 12 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                            Page 12 of 20
+
+
+
+
+
+                           100                                                  100
+
+
+
+
+                        10−1                                                                          10−1
+
+
+
+
+                        10−2
+                                                                          10−2
+
+                                                    ∗)||                                                                                                                               ∗)||
+             ( ∗)||                              ( ∗)||
+                                                    ∗)−J   10−3                                                                                                              ∗)−J
+                                                                          10−3                                                                                     ||JHF(                                                                                                                                                                                              ||JHF(
+                                                                              ||JHF(                                                                                                                                                                                              ||JHF(
+                               DOE (M = 20, exp 1)                       DOE (M = 20, exp 6)
+                                         14.0                                                  14.0
+                        10−4
+                                         13.2                                10−4           13.2
+                       2 12.4                             2 12.4
+                                         11.6                                                  11.6
+                        10−5
+                                         10.8                                                  10.8
+                                                                          10−5
+                                         10.0                                                  10.0
+                                               4.0 4.4 4.8 5.2 5.6 6.0                                 4.0 4.4 4.8 5.2 5.6 6.0
+                                                                     1                                                                1
+                        10−6
+
+                                 0.0     0.2     0.4     0.6     0.8     1.0              0.0     0.2     0.4     0.6     0.8     1.0
+
+                     a First sample                 b Second sample
+
+
+
+
+
+                     Fig. 6  Evolution of the relative error for a sample experiment. The black dots are the DoE points and the red
+                        star is the location of the theoretical optimum of the HF model
+
+
+
+               This study focuses on the local results at the optimal targeted value. The criterion
+              evaluated is deﬁned at the theoretical optimal point ϑ∗by
+                        ||JHF(ϑ∗) −J (ϑ∗)||
+              δJ =                                                                          (21)
+                               ||JHF(ϑ∗)||
+
+            where J can be equal to JOK or JMF  .
+             The objective is to evaluate the capacity of MF models with diﬀerent HF-LF distances
+                (variable α, see Eq. (20)) to respond accurately to the optimization problem.
+                     It is advised to use a size of 10 times the number of variables as the initial set of experi-
+            ments [25], leading to a minimum of 20 points initial set of experiments to obtain suﬃcient
+              coverage. The MF model is then evaluated with a 20 initial training set. Results obtained
+               for two diﬀerent DoEs of 20 simulations (M=20) are presented in Fig. 6a, b for varying α
+                values.
+              At the examples shown in Fig. 6, the MF trend intersects the OK model relative error
+             between α = 0.2 and α = 0.3, its performances decreasing for higher α values, α ≥0.3
+                 (Fig. 6a). MF model outperforms OK model for all α values in Fig. 6b while it remains less
+               interesting for α ≥0.4 in the experiment in the Fig. 6a. Figure 6 presents some variability
+
+=== PAGE 13 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                            Page 13 of 20
+
+
+
+
+
+                                   100
+
+
+
+                               10−1
+
+
+
+                               10−2
+
+
+                                                                        ∗)||
+                  ( ∗)|| 10−3
+
+                   (                                                                        ∗)−J
+
+
+                  (                                                                                    ||JHF
+                                                                               ||JHF
+                               10−4
+
+
+
+                               10−5
+
+
+
+                               10−6
+
+
+
+
+                                         0.0     0.2     0.4     0.6     0.8     1.0
+
+
+
+
+
+                     Fig. 7  Evolution of the relative error at the theoretical optimal point for multiple runs. The mean error values
+                    are represented by purple continuous and dotted lines for the MF model and its trend, the OK by a red line,
+                   with their corresponding standard deviation (shaded areas) obtained from 40 independant LHS experiments
+                       for each α value. Same LHS DoE is used for model comparison
+
+
+               in the MF performance, therefore, Fig. 7 gives the mean and standard deviation for a series
+               of 40 runs of the three models. In each run, a new LHS DoE is generated, and the results
+              are computed for increasing values of α.
+             The average behaviour of the MF trend outperforms the OK model up to α ≤0.2, while
+              the average behaviour of the corrected MF model is systematically better for all values of
+               α, up to the maximum distance α = 1. Given the standard deviation, Fig. 7 shows that the
+         MF trend is very stable, unlike the OK and MF models. Given this variability, MF seems
+
+=== PAGE 14 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                            Page 14 of 20
+
+
+
+
+               to outperform the OK model up to α = 0.7, and we can consider that the proposed MF
+            model is more accurate up to α ≈0.7.
+               This study illustrates the impact of the trend on a Kriging model. When the α decreases,
+              the trend error MF is reduced, and consequently, the MF model (the corrected trend MF)
+                   is improved. The proposed MF model can be an alternative to classical Kriging (here OK
+             model) when the available LF data are suﬃciently close to the HF data, however, obtained
+                at a cost comparable to the Kriging model evaluation.
+
+
+             Comparison of inﬁll criteria
+           The last sections illustrate the behavior of MF in comparison to an OK for diﬀerent DoE
+                sizes and multiple MF conﬁgurations by using the parameter α. In the present section, the
+              value of α is ﬁxed to 1, the highest HF-LF distance case, denoting the original benchmark
+            problem [6]. Optimization strategies using either the EIc and PIc inﬁll criteria deﬁned in
+              Section are applied on the test problem of Section . The convergence was tested with high
+          DoE coverage (up to 400 points). The objective of this section is to improve the model
+             convergence with a smaller DoE.
+             StartingfromaLatinHypercubedesignof20experiments(whichcorrespondstoM = 10d
+               as recommended by [25]), either EIc and PIc are performed for the OK and corrected
+         MF models. The results obtained after 5 iterations using EIc criterion that take into
+             account the probability of feasibility of the constraints c1 and c2 are reported in Fig. 8.
+           The cartographies showing the values of each criterion in the last iteration for MF and
+         OK models are shown in Fig. 8e, f.
+             The ﬁrst experiment (Fig. 8), indicates that OK and MF optimums are in the targeted
+               location for less than 5 inﬁll iterations after a similar initial DoE of 20 training points.
+           The model OK best point was obtained after only 3 iterations. The inﬁll points are mainly
+              covering the region of the theoretical exact best point, particulary for the model OK.
+           The MF inﬁll points are more distanced for iterations 1, 3, and 4 and can be considered
+           more as an exploratory enrichment. The last maximal value of the MF EIc is located at
+              the theoretical optimal point. The MF model is better representing the c1 constraint at
+              the initial iteration and remains very similar to an OK after few iterations. The global
+              searching phase is brief and converge to the right area for this initial DoE size for both
+             models. However, in this case, the optimal point was determined for less inﬁll points for
+         OK than for MF model. In this case, OK outperforms the MF model.
+                In the section , it was observed that the MF model was better representing the contraints
+             than the OK model in a small DoE size of M = 4. The DoE size for both models is then
+              decreased to 4 points in the following experiment to test the IC capabilities of MF in
+             comparison to OK models for a lowest evaluation costs (Fig. 9).
+                In Fig. 9, initial models are expected to be less accurate, being insuﬃciently explored.
+           The objective is to test the ICs capacity to reach the optimal point or the right region of
+                 interest. In Fig. 9c, the MF model best point was obtained after only 3 iterations in the
+              case of EIc inﬁll comparing to 15 iterations for the OK model (Fig. 9d). Concerning the
+                PIc inﬁll, the best point is obtained after 20 iterations for MF model and 18 for OK model
+                 (Fig. 9e, f). For both models, the points added are clustering in the right region of interest
+                (close to the location of the best point). On the other hand, the EIc criterion on Fig. 9c,
+            d appears more spread than PIc on Fig. 9f, e. The convergence of all cases is acheieved
+
+=== PAGE 15 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                            Page 15 of 20
+
+
+
+
+
+                     Fig. 8  Optimization results obtained using the EIc criterion. Starting from 20 points (ﬁrst row), the algorithm
+                             is iterated for 5 iterations (the other subﬁgures)
+
+=== PAGE 16 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                            Page 16 of 20
+
+
+
+
+
+                     Fig. 9  Optimization results obtained using the EIc · and PIc Starting from 4 points (ﬁrst row), the algorithm is
+                      iterated for 21 iterations. The ﬁrst column corresponds to results using the MF model, and the second column
+                       results using the OK model
+
+=== PAGE 17 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                            Page 17 of 20
+
+
+
+
+                after a lower number of iterations for the EIc than PIc. An explanation can be that the PIc
+                inﬁll criterion’s exploration capacity remains poor for both models. In conclusion, the EIc
+             overperforms the PIc and compared to the OK model, this study shows that the enriched
+         MF model results are better when the initial DoE remains relatively small thanks to a more
+             eﬃcient exploration of the design space.
+
+
+             Comparison of multi-ﬁdelity and ordinary Kriging enriched surrogate models
+              In the last section, two enrichment criteria are explored in the multi-ﬁdelity (MF) and
+               single-ﬁdelity (OK) frameworks. In the presented cases, the enrichment was able to ﬁnd
+              the regions of the optimal values. These observations imply that the MF can be used
+               as a surrogate model in the constrained optimization problem to reduce its cost. The
+              present section aims at quantifying the gain induced by the enrichment strategy. The
+              reference solution for a random design space is compared to a sequentially enriched
+               space. Experiments are performed for multiple runs with random LHS DoEs, for varying
+               values of α using the EIc criterion.
+                Figure 10 describes the evolution of the local relative error (deﬁned by (21)) of the
+               objective function at the optimum location with and without the enrichment. The same
+          LHS training sets are used for the MF and the OK model to compare both procedures.
+           The dotted lines represent values obtained after insertion of 4 inﬁll points to a 20 points
+          LHS DoE.
+             The OK values obtained from the random and the enriched DoE have the same values,
+              the local error is not improved by the enrichment. Even for the MF model, the enrichment
+             does not signiﬁcantly reduce the error. The gap remains very low until α = 0.5, where
+              the impact of the enrichment in the error reduction appears higher, particularly for MF
+               distances starting from α > 0.5. Moreover, the standard deviation is strongly correlated
+               to α as it tends toward 0, allowing a very low uncertainty about the MF results for small
+               α. As a result of this study, when the LF function is close enough to the HF function, the
+              approximation’s conﬁdence is higher than for a single-ﬁdelity surrogate model. In this
+             boundary case, the MF is shown to be better for a well-chosen LF-HF combination.
+
+
+            Conclusions
+           The proposed methodology uses a multi-ﬁdelity model approximation to accelerate the
+              optimization process by applying additive corrections based on the Gaussian process. The
+            method improves the surrogate model by using statistical inﬁll criteria adapted to account
+               for the violation of constraints such as the probability of improvement and the expected
+            improvement criteria.
+              In the presented cases, the enrichment strategy allows ﬁnding the region of interest when
+              the distance between the low- and the high-ﬁdelity models is the highest. The optimization
+               cost was lower for the multi-ﬁdelity model with a small initial design of experiments than
+               for the ordinary Kriging when using the expected improvement inﬁll criterion. This can
+             be further improved with a lower distance between the high and the low-ﬁdelity response
+               values used in the optimization framework. On the other hand, it has to be observed that
+              the model’s quality is less improved than these models’ capacity to solve an optimization
+             problem.Aglobalqualitycriterionwouldhavetobeconsideredtoqualifythemulti-ﬁdelity
+              enrichment’s overall gain as a follow-up to this study.
+
+=== PAGE 18 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                            Page 18 of 20
+
+
+
+
+
+                     Fig. 10  Evolution of the relative error for enriched and random DoE for multiple runs
+
+
+
+
+
+               Corrected multi-ﬁdelity is a promising approach for capturing various delicate high-
+               ﬁdelity features. Based on this paper’s results, the reduced-order model of full-ﬁeld multi-
+               ﬁdelity can provide additional information on complex systems’ behavior compared to
+              usual scalar substitutes. Further work is needed to combine the inﬁll criteria into an opti-
+
+=== PAGE 19 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                            Page 19 of 20
+
+
+
+
+
+              mizedstrategyadaptedtomoresophisticatedfeaturesetsrequiredtotreatrealengineering
+              optimization test cases.
+
+
+               Acknowledgements
+                The authors would like to thank Cenaero and Safran Aircraft Engines for their support and permission to publish this
+                     study, as well as Cenaero and the university of Technology of Compiegne CNRS laboratory for their support.
+
+
+                  Authors’ contributions
+                PB suggested the methodology, TB and HK performed the implementation of the proposed methodology test. All
+                   authors contributed to the data analysis and writing the manuscript. All authors read and approved the ﬁnal manuscript.
+
+                Funding
+                The present work was funded by Safran Aircraft Engines and the Association Nationale de la Recherche et Technologie.
+
+                Data availability
+                        All data generated or analysed during this study are included in this published article.
+
+                Author details
+                    1Laboratoire Roberval, FRE2012, CNRS, UTC Université de Technologie de Compiègne, 60203 Compiègne, France,
+                 2Cenaero ASBL, rue des Freres Wright 29, 6041 Gosselies, Belgique, 3Safran Aircraft Engines, rond-point Rene Ravaud,
+                 77550 Moissy-Cramayel, France.
+
+                  Received: 10 January 2020 Accepted: 6 September 2020
+
+
+
+                 References
+                         1.   Alexandrov NM, Lewis RM. An overview of ﬁrst-order model management for engineering optimization. Optimiz Eng.
+                         2001;2(4):413–30.
+                         2.   Alexandrov NM, Lewis RM, Gumbert CR, Green LL, Newman PA. Approximation and model management in aerody-
+                     namic optimization with variable-ﬁdelity models. J Aircraft. 2001;38(6):1093–101.
+                         3.   Amsallem D, Zahr MJ, Farhat C. Nonlinear model order reduction based on local reduced-order bases. Int J Numer
+                    Methods Eng. 2012;92(10):891–916.
+                         4.   Bagheri S, Konen W, Allmendinger R, Branke J, Deb K, Fieldsend J, Quagliarella D, Sindhya K. Constraint handling in
+                      eﬃcient global optimization. In: Proceedings of the genetic and evolutionary computation conference on GECCO
+                               ’17, Berlin: ACM Press. 2017, p 673–680.
+                         5.   Benamara T. Full-ﬁeld Multi-Fidelity Surrogate Models for Optimal Design of Turbomachines. Ph.D. thesis, 2017.
+                         6.   Benamara T, Breitkopf P, Lepot I, Sainvitu C. Adaptive inﬁll sampling criterion for multi-ﬁdelity optimization based on
+                     Gappy-POD: Application to the ﬂight domain study of a transonic airfoil. Struct Multidiscip Optimiz. 2016;54(4):843–55.
+                         7.   Benamara T, Breitkopf P, Lepot I, Sainvitu C, Villon P. Multi-ﬁdelity POD surrogate-assisted optimization: concept and
+                       aero-design study. Struct Multidiscip Optimiz. 2017;56(6):1387–412.
+                         8.   Bui-Thanh T, Willcox K, Ghattas O. Model reduction for large-scale systems with high-dimensional parametric input
+                        space. SIAM J Sci Comput. 2008;30(6):3270–88.
+                         9.   Carlberg K, Farhat C. A Compact proper orthogonal decomposition basis for optimization-oriented reduced-order
+                       models. In: 12th AIAA/ISSMO multidisciplinary analysis and optimization conference. American Institute of Aeronau-
+                              tics and Astronautics. Victoria, British Columbia, Canada, Sept. 2008.
+                     10.  Chakir R, Maday Y. Une méthode combinée d’éléments ﬁnis á deux grilles/bases réduites pour l’approximation des
+                         solutions d’une E.D.P. paramétrique. Compt Rend Math. 2009;347(7–8):435–40.
+                     11.  Chakir R, Maday Y, Parnaudeau P. A non-intrusive reduced basis approach for parametrized heat transfer problems. J
+                  Comput Phys. 2019;376:617–33.
+                     12.  Chinesta F, Ladeveze P, Cueto E. A short review on model order reduction based on proper generalized decomposi-
+                             tion. Archiv Comput Methods Eng. 2011;18(4):395–404.
+                     13.  Choi  S, Alonso  JJ, Kroo IM. Two-level multiﬁdelity design optimization studies for supersonic  jets. J Aircraft.
+                        2009;46:776–90.
+                     14.  Choi Y, Amsallem D, Farhat C. Gradient-based constrained optimization using a database of linear reduced-order
+                       models. arXiv:1506.07849 [math], June 2015.
+                     15.  Coelho RF, Pierret S. Optimisation aéromécanique d’aubes de turbomachines dans le cadre du projet eurépen VIVACE.
+                              P. 7, 2017.
+                     16.  Courrier N, Boucard P-A, Soulier B. Variable-ﬁdelity modeling of structural analysis of assemblies. J Global Optimiz.
+                        2016;64(3):577–613.
+                     17.  Dalle DJ, Fidkowski K. Multiﬁdelity airfoil shape optimization using adaptive meshing. J Aircraft. 2014;46:776–90.
+                     18.  Durantin C, Rouxel J, Desideri J-A, Gliere A. Optimization of photoacoustics gas sensor using multiﬁdelity RBF meta-
+                      modeling. In: Proceedings of the VII European congress on computational methods in applied sciences and engi-
+                       neering (ECCOMAS Congress 2016)
+                     19.  Feliot P, Bect J, Vazquez E. A bayesian approach to constrained single-and multi-objective optimization. J Global
+                        Optimiz. 2017;67(1):97–133.
+                     20.  Fernández-Godino MG, Park C, Kim N-H, Haftka RT. Review of multi-ﬁdelity models. 2016:41.
+                     21.  Forrester   AI,  Sóbester  A,  Keane  AJ.  Multi-ﬁdelity  optimization  via  surrogate  modelling.  Proc  R  Soc.
+                        2007;463(2088):3251–69.
+                     22.  Huang D, Allen TT, Notz WI, Miller RA. Sequential kriging optimization using multiple-ﬁdelity evaluations. Struct
+                         Multidiscip Optimiz. 2006;32(5):369–82.
+
+=== PAGE 20 ===
+Khatouri et al. Adv. Model. and Simul. in Eng. Sci.(2020)7:43                                                            Page 20 of 20
+
+
+
+
+
+                     23.  Huang D, Allen TT, Notz WI, Zeng N. Global optimization of stochastic black-box systems via sequential Kriging
+                      meta-models. J Global Optimiz. 2006;34(3):441–66.
+                     24.  Huang E, Xu  J, Zhang S, Chen C-H. Multi-ﬁdelity model integration for engineering design. Proc Comput Sci.
+                        2015;44:336–44.
+                     25.  Jones DR, Schonlau M. Eﬃcient global optimization of expensive black-box functions. J Global Optimiz. 1998;12:38.
+                     26.  Kandasamy K, Krishnamurthy A, Schneider J, Poczos B. Asynchronous parallel Bayesian optimisation via thompson
+                        sampling. arXiv:1705.09236 [cs, stat], May 2017.
+                     27.  Le Gratiet L. Multi-ﬁdelity Gaussian process regression for computer experiments. Ph.D. thesis, 2013.
+                     28.  Le Riche R, Garland N, Richet Y, Durrande N. Multi-ﬁdelity for MDO using Gaussian processes. In: Brevault L, Balesdent
+                     M, Morio J, editors. Aerospace system analysis and optimization in uncertainty, vol. 156. Berlin: Springer; 2020. p.
+                      295–320.
+                     29.  Leifsson L, Koziel S. Aerodynamic shape optimization by variable-ﬁdelity computational ﬂuid dynamics models: a
+                       review of recent progress. J Comput Sci. 2015;10:45–54.
+                     30.  Liu H, Ong Y-S, Cai J. A survey of adaptive sampling for global metamodeling in support of simulation-based complex
+                       engineering design. Struct Multidiscip Optimiz. 2018;57(1):393–416.
+                     31.  Liu J. Comparison of inﬁll sampling criteria in Kriging-based aerodynamic optimization. P. 10, 2012.
+                     32.  Lu K, Jin Y, Chen Y, Yang Y, Hou L, Zhang Z, Li Z, Fu C. Review for order reduction based on proper orthogonal
+                      decomposition and outlooks of applications in mechanical systems. Mech Syst Signal Process. 2019;123:264–97.
+                     33.  March A, Willcox K. Multiﬁdelity airfoil shape optimization using adaptive meshing. Struct Multidiscip Optimiz.
+                        2012;46:93–109.
+                     34.  March A, Willcox K. Multiﬁdelity Approaches for Parallel Multidisciplinary Optimization. In: 12th AIAA aviation technol-
+                        ogy, integration, and operations (ATIO) conference and 14th AIAA/ISSMO multidisciplinary analysis and optimization
+                      conference on American Institute of Aeronautics and Astronautics. Indianapolis, Indiana, Sept. 2012.
+                     35.  Moreau S. Turbomachinery noise predictions: present and future. Acoustics. 2019;1(1):92–116.
+                     36.  Paulson C, Ragkousis G. pykriging: a python kriging toolkit, July 2015.
+                     37.  Peherstorfer B, Willcox K, Gunzburger M. Survey of multiﬁdelity methods in uncertainty propagation, inference, and
+                         optimization. SIAM Rev. 2018;60(3):550–91.
+                     38.  Picheny V, Wagner T, Ginsbourger D. A benchmark of kriging-based inﬁll criteria for noisy optimization. Struct
+                         Multidiscip Optimiz. 2013;48(3):607–26.
+                     39.  Pinto RN, Afzal A, D’Souza LV, Ansari Z, Mohammed Samee AD. Computational ﬂuid dynamics in turbomachinery: a
+                       review of state of the art. Archiv Comput Methods Eng. 2017;24(3):467–79.
+                     40.  Poethke B, Völker S, Vogeler K. Aerodynamic Optimization of Turbine Airfoils Using Multi-ﬁdelity Surrogate Models.
+                                 In: H. Rodrigues, J. Herskovits, C. Mota Soares, A. Araújo, J. Guedes, J. Folgado, F. Moleiro, and J. F. A. Madeira, eds,
+                    EngOpt 2018 proceedings of the 6th international conference on engineering optimization. Springer International
+                         Publishing, Cham, 2019, P. 556–568.
+                     41.  Rasmussen CE, Williams CKI. Gaussian processes for machine learning., Adaptive computation and machine learning-
+                      Cambridge: MIT Press; 2006.
+                     42.  Robinson T, Willcox K, Eldred M, Haimes R. Multiﬁdelity Optimization for Variable-Complexity Design. In: 11th
+                     AIAA/ISSMO multidisciplinary analysis and optimization conference on American Institute of Aeronautics and Astro-
+                           nautics, Portsmouth, Virginia, Sept. 2006. .
+                     43.  Rozza G, Huynh DBP, Patera AT. Reduced basis approximation and a posteriori error estimation for aﬃnely
+                       parametrized elliptic coercive partial diﬀerential equations: application to transport and continuum mechanics.
+                        Archiv Comput Methods Eng. 2008;15(3):229–75.
+                     44.  Scott W, Frazier P, Powell W. The correlated knowledge gradient for simulation optimization of continuous parameters
+                       using Gaussian process regression. SIAM J Optimiz. 2011;21(3):996–1026.
+                     45.  Sefrioui M, Srinivas K, Periaux J. Aerodynamic shape optimization using a hierarchical genetic algorithm. J Aircraft.
+                          2000;8:12.
+                     46.  Song J, Chen Y, Yue A. A General framework for multi-ﬁdelity Bayesian optimization with Gaussian processes. PMLR.
+                         2019;11:10.
+                     47.  Stroh R. Planiﬁcation d’expériences numériques en multi-ﬁdélité. Appl Simulat d’incendies. 2018;255:12.
+                     48.  Sóbester A, Leary SJ, Keane AJ. On the design of optimization strategies based on global response surface approxi-
+                     mation models. J Global Optimiz. 2005;33(1):31–59.
+                     49.  Zhang Y, Han Z-H, Zhang K-S. Variable-ﬁdelity expected improvement method for eﬃcient global optimization of
+                       expensive functions. Struct Multidiscip Optimiz. 2018;58(4):1431–51.
+                     50.  Zhou Q, Jiang P, Shao X, Hu J, Cao L, Wan L. A variable ﬁdelity information fusion method based on radial basis
+                          function. Adv Eng Inf. 2017;32:26–39.
+                     51.  Zilinskas A. A review of statistical models for global optimization. J Global Optimiz. 1992;2(2):145–53.
+
+             Publisher’s Note
+                   Springer Nature remains neutral with regard to jurisdictional claims in published maps and institutional aﬃliations.

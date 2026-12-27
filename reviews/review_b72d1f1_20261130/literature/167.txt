@@ -1,0 +1,2424 @@
+
+=== PAGE 1 ===
+           Author-generated version. Published under DOI:10.1007/s10898-016-0427-3 by Springer
+
+
+
+
+      A Bayesian approach to constrained single- and multi-objective optimization
+
+
+
+           Paul FELIOT  · Julien BECT  · Emmanuel VAZQUEZ
+
+
+2016
+           Abstract This article addresses the problem of derivative-free (single- or multi-objective) optimization
+              subject to multiple inequality constraints. Both the objective and constraint functions are assumed to
+            be smooth, non-linear and expensive to evaluate. As a consequence, the number of evaluations thatMay
+            can be used to carry out the optimization is very limited, as in complex industrial design optimization
+9             problems. The method we propose to overcome this diﬃculty has its roots in both the Bayesian and the
+              multi-objective optimization literatures. More speciﬁcally, an extended domination rule is used to handle
+              objectives and constraints in a uniﬁed way, and a corresponding expected hyper-volume improvement
+             sampling criterion is proposed. This new criterion is naturally adapted to the search of a feasible point
+           when none is available, and reduces to existing Bayesian sampling criteria—the classical Expected Im-
+            provement (EI) criterion and some of its constrained/multi-objective extensions—as soon as at least one
+               feasible point is available. The calculation and optimization of the criterion are performed using Sequen-[stat.CO]                 tial Monte Carlo techniques. In particular, an algorithm similar to the subset simulation method, which
+                  is well known in the ﬁeld of structural reliability, is used to estimate the criterion. The method, which
+           we call BMOO (for Bayesian Multi-Objective Optimization), is compared to state-of-the-art algorithms
+               for single- and multi-objective constrained optimization.
+
+
+          Keywords Bayesian optimization  · Expected improvement  · Kriging  · Gaussian process  · Multi-
+             Objective · Sequential Monte Carlo · Subset simulation
+
+
+
+           1 Introduction
+
+
+             This article addresses the problem of derivative-free multi-objective optimization of real-valued functions
+              subject to multiple inequality constraints. The problem consists in ﬁnding an approximation of the setarXiv:1510.00503v3
+                    Γ = {x ∈X : c(x) ≤0 and ∄x′ ∈X such that c(x′) ≤0 and f(x′) ≺f(x)}            (1)
+
+            where X ⊂Rd is the search domain, c = (ci)1≤i≤q is a vector of constraint functions (ci : X →R), c(x) ≤0
+           means that ci(x) ≤0 for all 1 ≤i ≤q, f = (fj)1≤j≤p is a vector of objective functions to be minimized
+               (fj  : X →R), and ≺denotes the Pareto domination rule (see, e.g., Fonseca and Fleming, 1998). Both
+             the objective functions fj and the constraint functions ci are assumed to be continuous. The search
+           domain X is assumed to be compact—typically, X is a hyper-rectangle deﬁned by bound constraints.
+             Moreover, the objective and constraint functions are regarded as black boxes and, in particular, we
+
+               Paul Feliot (Ph.D. student) – E-mail: paul.feliot@irt-systemx.fr
+                 Institut de Recherche Technologique SystemX, Palaiseau, France.
+                Julien Bect & Emmanuel Vazquez – E-mail: ﬁrstname.lastname@centralesupelec.fr
+                Laboratoire des Signaux et Systèmes, Gif-sur-Yvette, France
+
+=== PAGE 2 ===
+2
+
+
+
+
+
+assume that no gradient information is available. Finally, the objective and the constraint functions
+are assumed to be expensive to evaluate, which arises for instance when the values f(x) and c(x), for
+a given x ∈X, correspond to the outputs of a computationally expensive computer program. In this
+setting, the emphasis is on building optimization algorithms that perform well under a very limited
+budget of evaluations (e.g., a few hundred evaluations).
+
+We adopt a Bayesian approach to this optimization problem. The essence of Bayesian optimization is to
+choose a prior model for the expensive-to-evaluate function(s) involved in the optimization problem—
+usually a Gaussian process model (Santner et al., 2003; Williams and Rasmussen, 2006) for tractability—
+and then to select the evaluation points sequentially in order to obtain a small average error between the
+approximation obtained by the optimization algorithm and the optimal solution, under the selected prior.
+See, e.g., Kushner (1964), Mockus (1975), Mockus et al. (1978), Archetti and Betrò (1979) and Mockus
+(1989) for some of the earliest references in the ﬁeld. Bayesian optimization research was ﬁrst focused
+on the case of single-objective bound-constrained optimization: the Expected Improvement (EI) crite-
+rion (Mockus et al., 1978; Jones et al., 1998) has emerged in this case as one of the most popular criteria
+for selecting evaluation points. Later, the EI criterion has been extended to handle constraints (Schonlau
+et al., 1998; Sasena et al., 2002; Gramacy and Lee, 2011; Gelbart et al., 2014; Gramacy et al., just ac-
+cepted) and to address bound-constrained multi-objective problems (Emmerich et al., 2006; Jeong et al.,
+2006; Wagner et al., 2010; Svenson and Santner, 2010).
+
+The contribution of this article is twofold. The ﬁrst part of the contribution is the proposition of a
+new sampling criterion that handles multiple objectives and non-linear constraints simultaneously. This
+criterion corresponds to a one-step look-ahead Bayesian strategy, using the dominated hyper-volume
+as a utility function (following in this respect Emmerich et al., 2006). More speciﬁcally, the dominated
+hyper-volume is deﬁned using an extended domination rule, which handles objectives and constraints in
+a uniﬁed way (in the spirit of Fonseca and Fleming, 1998; Ray et al., 2001; Oyama et al., 2007). This
+new criterion is naturally adapted to the search of a feasible point when none is available, and several
+criteria from the literature—the EI criterion and some of its constrained/multi-objective extensions—are
+recovered as special cases when at least one feasible point is known. The second part of the contribution
+lies in the numerical methods employed to compute and optimize the sampling criterion. Indeed, this
+criterion takes the form of an integral over the space of constraints and objectives, for which no analytical
+expression is available in the general case. Besides, it must be optimized at each iteration of the algorithm
+to determine the next evaluation point. In order to compute the integral, we use an algorithm similar to
+the subset simulation method (Au and Beck, 2001; Cérou et al., 2012), which is a well known Sequential
+Monte Carlo (SMC) technique (see Del Moral et al., 2006; Liu, 2001, and references therein) from
+the ﬁeld of structural reliability and rare event estimation. For the optimization of the criterion, we
+resort to an SMC method as well, following earlier work by Benassi et al. (2012) for single-objective
+bound-constrained problems. The resulting algorithm is called BMOO (for Bayesian multi-objective
+optimization).
+
+The structure of the article is as follows. In Section 2, we recall the framework of Bayesian optimization
+based on the expected improvement sampling criterion, starting with the unconstrained single-objective
+setting. Section 3 presents our new sampling criterion for constrained multi-objective optimization.
+The calculation and the optimization of the criterion are discussed in Section 4. Section 5 presents
+experimental results. An illustration on a two-dimensional toy problem is proposed for visualization
+purpose. Then, the performances of the method are compared to those of reference methods on both
+single- and multi-objective constrained optimization problems from the literature. Finally, future work
+is discussed in Section 6.
+
+=== PAGE 3 ===
+                                                                                                         3
+
+
+
+
+
+2 Background literature
+
+
+2.1 Expected Improvement
+
+
+Consider the single-objective unconstrained optimization problem
+
+                          x⋆= argminx∈X f(x) ,
+
+where f is a continuous real-valued function deﬁned over X ⊂Rd. Our objective is to ﬁnd an approxima-
+tion of x⋆using a sequence of evaluation points X1, X2, . . . ∈X. Because the choice of a new evaluation
+point Xn+1 at iteration n depends on the evaluation results of f at X1, . . . , Xn, the construction of an
+optimization strategy X : f 7→(X1, X2, X3 . . .) is a sequential decision problem.
+
+The Bayesian approach to this decision problem originates from the early work of Kushner (1964)
+and Mockus et al. (1978). Assume that a loss function εn(X, f) has been chosen to measure the perfor-
+mance of the strategy X on f after n evaluations, for instance the classical loss function
+
+                                   εn(X, f) = mn −m ,                                       (2)
+
+with mn = f(X1) ∧· · · ∧f(Xn) and m = minx∈X f(x). Then, a good strategy in the Bayesian sense
+is a strategy that achieves, on average, a small value of εn(X, f) when n increases, where the average
+is taken with respect to a stochastic process model ξ (deﬁned on a probability space (Ω, A, P0), with
+parameter in X) for the function f. In other words, the Bayesian approach assumes that f = ξ(ω, ·) for
+some ω ∈Ω. The probability distribution of ξ represents prior knowledge about the function f—before
+actual evaluations are performed. The reader is referred to Vazquez and Bect (2014) for a discussion of
+other possible loss functions in the context of Bayesian optimization.
+
+Observing that the Bayes-optimal strategy for a budget of N evaluations is intractable for N greater
+than a few units, Mockus et al. (1978) proposed to use a one-step look-ahead strategy (also known as a
+myopic strategy). Given n < N evaluation results, the next evaluation point Xn+1 is chosen in order to
+minimize the conditional expectation of the future loss εn+1(X, ξ) given available evaluation results:
+
+                     Xn+1 = argminx∈X En εn+1(X, ξ) | Xn+1 = x  ,                          (3)
+
+where En stands for the conditional expectation with respect to X1, ξ(X1), . . . , Xn, ξ(Xn). Most of the
+work produced in the ﬁeld of Bayesian optimization since then has been focusing, as the present paper
+will, on one-step look-ahead (or similar) strategies1; the reader is referred to Ginsbouger and Le Riche
+(2009) and Benassi (2013) for discussions about two-step look-ahead strategies.
+
+When (2) is used as a loss function, the right-hand side of (3) can be rewritten as
+
+               argmin En εn+1(X, ξ) | Xn+1 = x = argmin En mn+1  Xn+1 = x
+                              = argmax En (mn −ξ(x))+  ,                  (4)
+
+with z+ = max (z, 0). The function
+
+                                 ρn(x) : x 7→En (mn −ξ(x))+                                   (5)
+
+is called the Expected Improvement (EI) criterion (Schonlau et al., 1998; Jones et al., 1998). When ξ is
+a Gaussian process with known mean and covariance functions, ρn(x) has a closed-form expression:
+
+                               ρn(x) = γ mn −bξn(x), σ2n(x)   ,                                (6)
+
+  1  Mockus (1989, Section 2.5) heuristically introduces a modiﬁcation of (3) to compensate for the fact that subsequent
+evaluation results are not taken into account in the myopic strategy and thus enforce a more global exploration of the
+search domain. In this work, we consider a purely myopic strategy as in Jones et al. (1998).
+
+=== PAGE 4 ===
+4
+
+
+
+
+
+where
+                         (√s ϕ                                         √sz  + z Φ  √sz       if s > 0,                             γ(z, s) =
+                             max (z, 0)                       if s = 0,
+
+
+with Φ standing for the normal cumulative distribution function, ϕ = Φ′ for the normal probability
+density function, bξn(x) = En (ξ(x)) for the kriging predictor at x (the posterior mean of ξ(x) after
+n evaluations) and σ2n(x) for the kriging variance at x (the posterior variance of ξ(x) after n evaluations).
+See, e.g., the books of Stein (1999), Santner et al. (2003), and Williams and Rasmussen (2006) for more
+information on Gaussian process models and kriging (also known as Gaussian process interpolation).
+
+Finally, observe that the one-step look-ahead strategy (3) requires to solve an auxiliary global optimiza-
+tion problem on X for each new evaluation point to be selected. The objective function ρn is rather
+inexpensive to evaluate when ξ is a Gaussian process, using (6), but it is typically severely multi-modal.
+A simple method to optimize ρn consists in choosing a ﬁxed ﬁnite set of points that covers X reasonably
+well and then performing a discrete search. Recently, sequential Monte Carlo techniques (see Del Moral
+et al., 2006; Liu, 2001, and references therein) have been shown to be a valuable tool for this task (Benassi
+et al., 2012). A review of other approaches is provided in the PhD thesis of Benassi (2013, Section 4.2).
+
+
+
+
+2.2 EI-based multi-objective optimization without constraints
+
+
+We now turn to the case of unconstrained multi-objective optimization. Under this framework, we con-
+sider a set of objective functions fj : X →R, j = 1, . . . , p, to be minimized, and the objective is to build
+an approximation of the Pareto front and of the set of corresponding solutions
+
+                    Γ = {x ∈X : ∄x′ ∈X such that f(x′) ≺f(x)} ,                         (7)
+
+where ≺stands for the Pareto domination rule deﬁned by
+
+                                  ( ∀i ≤p,  yi ≤zi ,
+                   y = (y1, . . . , yp) ≺z = (z1, . . . , zp) ⇐⇒                                        (8)
+                                                          ∃j ≤p, yj < zj .
+
+Given evaluation results f(X1) = (f1(X1), . . . , fp(X1)), . . ., f(Xn) = (f1(Xn), . . . , fp(Xn)), deﬁne
+
+                       Hn = {y ∈B; ∃i ≤n, f(Xi) ≺y} ,                                 (9)
+
+where B ⊂Rp is a set of the form B = {y ∈Rp; y ≤yupp} for some yupp ∈Rp, which is introduced
+to ensure that the volume of Hn is ﬁnite. Hn is the subset of B whose points are dominated by the
+evaluations.
+
+A natural idea, to extend the EI sampling criterion (5) to the multi-objective case, is to use the volume
+of the non-dominated region as loss function:
+
+                                   εn(X, f) = |H \ Hn| ,
+
+where H = {y ∈B; ∃x ∈X, f(x) ≺y} and  | · | denotes the usual (Lebesgue) volume in Rp. The
+improvement yielded by a new evaluation result f(Xn+1) = (f1(Xn+1), . . . , fp(Xn+1)) is then the increase
+of the volume of the dominated region (see Figure 1):
+
+                In (Xn+1) = |H \ Hn| −|H \ Hn+1| = |Hn+1 \ Hn| = |Hn+1| −|Hn| ,             (10)
+
+since Hn ⊂Hn+1 ⊂H. Given a vector-valued Gaussian random process model ξ = (ξ1, . . . , ξp) of
+f = (f1, . . . , fp), deﬁned on a probability space (Ω, A, P0), a multi-objective EI criterion can then be
+
+=== PAGE 5 ===
+                                                                                                         5
+
+
+
+
+
+                                                           f2
+
+
+
+
+
+                                            y1
+
+
+
+
+
+                                                            y3
+
+                                                                                         f1
+
+
+
+                                   B \ H3
+
+                                                                   y2
+
+
+
+
+
+Fig. 1: Example of an improvement of the dominated region. The regions dominated by y1 and y2 are represented in
+shaded areas, with darker shades indicating overlapping regions. The hatched area corresponds to the improvement of the
+dominated region resulting from the observation of y3.
+
+
+
+derived as
+
+                                ρn(x) = En (In(x))
+                                    !                                       Z
+                       = En         1ξ(x)≺y dy
+                                             B\Hn
+                                   Z
+                       =     En  1ξ(x)≺y  dy
+                                        B\Hn
+                                   Z
+                       =      Pn (ξ(x) ≺y) dy ,                               (11)
+                                        B\Hn
+
+where Pn stands for the probability P0 conditioned on X1, ξ(X1), . . . , Xn, ξ(Xn). The multi-objective
+sampling criterion (11), also called Expected Hyper-Volume Improvement (EHVI), has been proposed by
+Emmerich and coworkers (Emmerich, 2005; Emmerich et al., 2006; Emmerich and Klinkenberg, 2008).
+
+
+Remark 1 A variety of alternative approaches have been proposed to extend the EI criterion to the
+multi-objective case, which can be roughly classiﬁed into aggregation-based techniques (Knowles, 2006;
+Knowles and Hughes, 2005; Zhang et al., 2010) and domination-based techniques (Jeong and Obayashi,
+2005; Keane, 2006; Ponweiser et al., 2008; Bautista, 2009; Svenson and Santner, 2010; Wagner et al.,
+2010). We consider these approaches are heuristic extensions of the EI criterion, in the sense that none
+of them emerges from a proper Bayesian formulation (i.e., a myopic strategy associated to some well-
+identiﬁed loss function). A detailed description of these approaches is out of the scope of this paper.
+The reader is referred to Wagner et al. (2010), Couckuyt et al. (2014) and Horn et al. (2015) for some
+comparisons and discussions. See also Picheny (2014b) and Hernández-Lobato et al. (2015a) for other
+approaches not directly related to the concept of expected improvement.
+
+
+Remark 2 The multi-objective sampling criterion (11) reduces to the usual EI criterion (5) in the single-
+objective case (assuming that f(Xi) ≤yupp for at least one i ≤n).
+
+=== PAGE 6 ===
+6
+
+
+
+
+Under the assumption that the components ξi of ξ are mutually independent2, Pn (ξ(x) ≺y) can be
+expressed in closed form: for all x ∈X and y ∈B \ Hn,
+
+                                                     p         !                                                               yi                                                            −bξi,n(x)    ,                            (12)                          Pn (ξ(x) ≺y) = Y Φ
+                                                            σi,n(x)                                                 i=1
+
+where bξi,n(x) and σ2i,n(x) denote respectively the kriging predictor and the kriging variance at x for
+the ith component of ξ.
+
+The integration of (12) over B \ Hn, in the expression (11) of the multi-objective EI criterion, is a non-
+trivial problem. Several authors (Emmerich and Klinkenberg, 2008; Bader and Zitzler, 2011; Hupkens
+et al., 2014; Couckuyt et al., 2014) have proposed decomposition methods to carry out this computation,
+where the integration domain B \ Hn is partitioned into hyper-rectangles, over which the integral can be
+computed analytically. The computational complexity of these methods, however, increases exponentially
+with the number of objectives3, which makes the approach impractical in problems with more than a few
+objective functions. The method proposed in this work also encounters this type of integration problem,
+but takes a diﬀerent route to solve it (using SMC techniques; see Section 4). Our approach will make it
+possible to deal with more objective functions.
+
+
+Remark 3 Exact and approximate implementations of the EHVI criterion are available, together with
+other Gaussian-process-based criteria for bound-constrained multi-objective optimization, in the Mat-
+lab/Octave toolbox STK (Bect et al., 2016) and in the R packages GPareto (Binois and Picheny, 2015)
+and mlrMBO (Horn et al., 2015). Note that several approaches discussed in Remark 1 maintain an
+aﬀordable computational cost when the number of objectives grows, and therefore constitute possible
+alternatives to the SMC technique proposed in this paper for many-objective box-constrained problems.
+
+
+
+
+2.3 EI-based optimization with constraints
+
+
+In this section, we discuss extensions of the expected improvement criterion for single- and multi-objective
+constrained optimization.
+
+Consider ﬁrst the case of problems with a single objective and several constraints:
+
+                        ( minx∈X f(x) ,
+                                                                                                  (13)
+                                             c(x) ≤0 ,
+
+where c = (c1, . . . , cq) is a vector of continuous constraints. The set C = {x ∈X; c(x) ≤0} is called the
+feasible domain. If it is assumed that at least one evaluation has been made in C, it is natural to deﬁne a
+notion of improvement with respect to the best objective value mn = min {f(x); x ∈{X1, . . . , Xn} ∩C}:
+
+                In(Xn+1) = mn −mn+1
+                 = 1c(Xn+1)≤0 · mn −f(Xn+1) +
+                  (mn −f(Xn+1)  if Xn+1 ∈C and f(Xn+1) < mn,
+                 =                                                                   (14)
+                              0              otherwise .
+
+  2 This is the most common modeling assumption in the Bayesian optimization literature, when several objective functions,
+and possibly also several constraint functions, have to be dealt with. See the VIPER algorithm of Williams et al. (2010)
+for an example of an algorithm based on correlated Gaussian processes.
+  3 See, e.g., Beume (2009), Hupkens et al. (2014), Couckuyt et al. (2014) and references therein for decomposition
+algorithms and complexity results.
+
+=== PAGE 7 ===
+                                                                                                         7
+
+
+
+
+
+In other words, a new observation makes an improvement if it is feasible and improves upon the best past
+value (Schonlau et al., 1998). The corresponding expected improvement criterion follows from taking the
+expectation:
+                             ρn(x) = En  1ξc(x)≤0 · mn −ξo(x) +    .                           (15)
+
+If f  is modeled by a random process ξo and c is modeled by a vector-valued random process ξc =
+(ξc,1, . . . , ξc,q) independent of ξo, then the sampling criterion (15) simpliﬁes to Schonlau et al.’s criterion:
+
+                           ρn(x) = Pn(ξc(x) ≤0) En (mn −ξo(x))+  .                          (16)
+
+In other words, the expected improvement is equal in this case to the product of the unconstrained ex-
+pected improvement, with respect to mn, with the probability of feasibility. The sampling criterion (16)
+is extensively discussed, and compared with other Gaussian-process-based constraint handling meth-
+ods, in the PhD thesis of Sasena (2002). More generally, sampling criteria for constrained optimization
+problems have been reviewed by Parr et al. (2012) and Gelbart (2015).
+
+In the general case of constrained multi-objective problems, the aim is to build an approximation of Γ
+deﬁned by (1). If it is assumed that an observation has been made in the feasible set C, a reasoning
+similar to that used in the single-objective case can be made to formulate an extension of the EI (11):
+
+                                  ρn(x) = En (|Hn+1| −|Hn|) ,                                 (17)
+
+where
+                   Hn = {y ∈B; ∃i ≤n, Xi ∈C and f(Xi) ≺y}                        (18)
+is the subset of B, deﬁned as in Section 2.2, whose points are dominated by feasible evaluations. When ξo
+and ξc are assumed independent, (17) boils down to the product of a modiﬁed EHVI criterion, where
+only feasible points are considered4, and the probability of feasibility, as suggested by Emmerich et al.
+(2006) and Shimoyama et al. (2013):
+
+                                        Z
+                         ρn(x) = Pn (ξc(x) ≤0)      Pn (ξo(x) ≺y) dy.                       (19)
+                                              B\Hn
+
+
+Observe that the sampling criterion (17) is the one-step look-ahead criterion associated to the loss
+function εn(X, f) = −|Hn|, where Hn is deﬁned by (18). This loss function remains constant as long
+as no feasible point has been found and, therefore, is not an appropriate measure of loss for heavily
+constrained problems where ﬁnding feasible points is sometimes the main diﬃculty5. From a practical
+point of view, not all unfeasible points should be considered equivalent: a point that does not satisfy
+a constraint by a small amount has probably more value than one that does not satisfy the constraint
+by a large amount, and should therefore make the loss smaller. Section 3 will present a generalization
+of the expected improvement for constrained problems, relying on a new loss function that encodes this
+preference among unfeasible solutions.
+
+
+Remark 4 Other Gaussian-process-based approaches that can be used to handle constraints include the
+method by Gramacy et al. (just accepted), based on the augmented Lagrangian approach of Conn et al.
+(1991), and several recent methods (Picheny, 2014a; Gelbart, 2015; Hernández-Lobato et al., 2015b, to
+appear) based on stepwise uncertainty reduction strategies (see, e.g., Villemonteix et al., 2009; Bect
+et al., 2012; Chevalier et al., 2014, for more information on this topic).
+
+  4 Note that this modiﬁed EHVI criterion remains well deﬁned even when Hn = ∅, owing to the introduction of an upper
+bound yupp in the deﬁnition of B. Its single-objective counterpart introduced earlier (see Equation (15)), however, was
+only well deﬁned under the assumption that at least one feasible point is known. Introducing an upper bound yupp is of
+course also possible in the single-objective case.
+  5 The same remark holds for the variant (see, e.g., Gelbart et al., 2014) which consists in using the probability of
+feasibility as a sampling criterion when no feasible point is available. This is indeed equivalent to using the loss function
+εn(X, f) = −1∃i≤n,Xi∈C in the search for feasible points.
+
+=== PAGE 8 ===
+8
+
+
+
+
+Remark 5 The term En (mn −ξo(x))+  in (16) can be computed analytically as in Section 2.1, and the
+computation of the integral in (19) has been discussed in Section 2.2. If it is further assumed that the
+components of ξc are Gaussian and independent, then the probability of feasibility can be written as
+                                                             q         !                                                                                                j, n(x)                                                                                                     bξc,                                     (20)                               Pn(ξc(x) ≤0) = Y Φ −
+                                                                   σc, j, n(x)                                               j=1
+
+              j, n(x) and σ2c, j, n(x) stand respectively for the kriging predictor and the kriging variance of ξc, jwhere bξc,
+at x.
+
+
+
+3 An EI criterion for constrained multi-objective optimization
+
+
+3.1 Extended domination rule
+
+
+In a constrained multi-objective optimization setting, we propose to handle the constraints using an
+extended Pareto domination rule that takes both objectives and constraints into account, in the spirit of
+Fonseca and Fleming (1998), Ray et al. (2001) and Oyama et al. (2007). For ease of presentation, denote
+by Yo = Rp and Yc = Rq the objective and constraint spaces respectively, and let Y = Yo × Yc.
+We shall say that y1 ∈Y dominates y2 ∈Y, which will be written as y1 ◁y2, if ψ(y1) ≺ψ(y2), where ≺
+is the usual Pareto domination rule recalled in Section 2.2 and, denoting by R the extended real line,
+                  ψ : Yo × Yc →R p × Rq
+                     
+                                                 (yo, 0)                    if yc ≤0,                        (21)                                                       (yo, yc) 7→
+                              +∞, max(yc, 0)   otherwise.                     
+
+The extended domination rule (21) has the following properties:
+
+  (i) For unconstrained problems (q = 0, Yc = ∅), the extended domination rule boils down to the
+     Pareto domination rule on Y = Yo.
+  (ii) Feasible solutions (corresponding to yc ≤0) are compared using the Pareto domination rule applied
+      in the objective space (in other words, using the Pareto domination rule with respect to the objective
+     values yo).
+ (iii) Non-feasible solutions (corresponding to yc ̸≤0) are compared using the Pareto domination rule
+     applied to the vector of constraint violations.
+ (iv) Feasible solutions always dominate non-feasible solutions.
+
+These properties are illustrated on Figure 2.
+
+
+
+3.2 A new EI criterion
+
+
+The extended domination rule presented above makes it possible to deﬁne a notion of expected hyper-
+volume improvement as in Section 2.2 for the constrained multi-objective setting. Given evaluation
+results (f(X1), c(X1)), . . ., (f(Xn), c(Xn)), deﬁne
+                    Hn = {y ∈B; ∃i ≤n, (f(Xi), c(Xi)) ◁y}
+with B = Bo × Bc, where Bo ⊂Yo and Bc ⊂Yc are two bounded hyper-rectangles that are introduced
+to ensure, as in Section 2.2, that |Hn| < +∞(see Appendix A). Then, deﬁne the improvement yielded
+by a new evaluation (f(Xn+1), c(Xn+1)) by
+
+                            In (Xn+1) = |Hn+1 \ Hn| = |Hn+1| −|Hn|
+
+=== PAGE 9 ===
+                                                                                                         9
+
+
+
+
+
+                      fj                                         cj                                       fj
+       Yo                                Yc                                Yc × Yo
+
+
+            y2                                   y4
+
+
+                       y1                                   y3                                   y7
+                                            fi                                           ci                                           ci
+
+
+
+                         y3                                   y5                                   y8
+
+
+
+
+
+                      (a)                                    (b)                                       (c)
+
+                                             cj                                       fj
+                        Yc                                Yc × Yo
+
+
+                              y4                                   y9
+
+
+                                         y3                                   y7
+                                                                     ci                                           ci
+
+
+
+                              y6            y5                                   y8
+
+
+
+
+
+                                         (d)                                       (e)
+
+
+
+Fig. 2: Illustration of the extended domination rule in diﬀerent cases. The region dominated by each point is represented
+by a shaded area. Darker regions indicate overlapping regions. (a) Feasible solutions are compared with respect to their
+objective values using the usual domination rule in the objective space—see properties (i) and (ii). (b–c) Non-feasible
+solutions are compared using the Pareto domination rule applied to the vectors of constraint violations according to
+property (iii). Note that y4 dominates points having a higher value of cj regardless of the corresponding value of ci, and,
+likewise, y5 dominates points with higher values of ci. (d–e) Feasible solutions always dominate non-feasible solutions: y6
+is feasible and hence dominates y3, y4 and y5; y9 is feasible and dominates both y7 and y8 as stated in (iv).
+
+
+
+
+
+as in Section 2.2. In order to get a meaningful concept of improvement both before and after the ﬁrst
+feasible point has been found, we assume without loss of generality that (0, . . . , 0) ∈Rq is in the interior
+of Bc.
+
+If (f, c) is modeled by a vector-valued random process ξ = (ξo, ξc), with ξo = (ξo,1, . . . , ξo,p) and
+ξc = (ξc,1, , . . . ξc,q), then the expected improvement for the constrained multi-objective optimization
+problem may be written as
+
+
+
+
+
+                                    Z              Z
+                ρn(x) = En (In(x) = En      1ξ(x)◁y dy =    Pn(ξ(x) ◁y) dy ,              (22)
+                                      Gn              Gn
+
+
+
+where Gn = B \ Hn is the set of all non-dominated points in B.
+
+=== PAGE 10 ===
+10
+
+
+
+
+
+As in Section 2.2, under the assumption that the components of ξ are mutually independent and Gaus-
+sian, Pn (ξ(x) ◁y) can be expressed in closed form: for all x ∈X and y = (yo, yc) ∈Gn,
+
+                p            !  q                                                    yo, i          i, n(x)                           j, n(x)                                                                                                                 bξc,                                           −bξo,                    Y Φ −          Y Φ                                                                                                                           if yc ≤0 ,
+                                           σo,                                                                        i, n(x)                                                                               σc,                                                                                                           j, n(x)                                                        j=1                              i=1                      Pn(ξ(x) ◁y) =                                                                         (23)
+
+                                   q
+                                max(yc,                                                      j, 0)                                                                                  j, n(x)          Y                                                   −bξc,                     Φ                                                                               otherwise .
+                                                σc,                                                                      j, n(x)              j=1
+
+
+The EI-based constrained multi-objective optimization procedure may be written as (3). In practice, the
+computation of each new evaluation point requires to solve two numerical problems: a) the computation
+of the integral in (22); b) the optimization of ρn in the procedure (3). These problems will be addressed
+in Section 4.
+
+Remark 6 When there are no constraints (q = 0, Yc = ∅), the extended domination rule ◁corresponds
+to the usual Pareto domination rule ≺. In this case, the sampling criterion (22) simpliﬁes to
+
+                                 Z
+                              ρn(x) =       Pn (ξo(x) ≺yo) dyo,                             (24)
+                                             Bo\Hn,o
+
+with
+                             Hn,o = {yo ∈Bo; ∃i ≤n, f(Xi) ≺yo} .
+Denote by ylowo   , yuppo  ∈Yo the lower and upper corners of the hyper-rectangle Bo. Then, the sampling
+criterion (24) is equivalent to the multi-objective EI criterion presented in Section 2.2 in the limit ylowo →
+−∞. If, moreover, the problem has only one objective function, then the criterion (22) boils down to the
+original Expected Improvement criterion as soon as the best evaluation dominates yuppo   (see Remark 2).
+
+
+
+3.3 Decomposition of the expected improvement: feasible and unfeasible components
+
+
+Assume that there is at least one constraint (q ≥1). Then, the expected improvement ρn(x) can be
+decomposed as
+                                   ρn(x) = ρfeasn  (x) + ρunfn  (x),                                  (25)
+by splitting the integration domain in the right-hand side of (22) in two parts: ρfeasn  (x) corresponds to
+the integral on Gn ∩{yc ≤0}, while ρunfn  (x) corresponds to the integral on Gn ∩{yc ̸≤0}.
+
+More explicit expressions will now be given for both terms. First,
+
+                          Z
+                        ρunfn  (x) =          Pn ((ξo(x), ξc(x)) ◁(yo, yc)) d(yo, yc)
+                                   Gn∩{yc̸≤0}                                                       (26)                              Z
+                 = |Bo| ·       Pn ξ+c (x) ≺y+c   1yc̸≤0 dyc
+                                          Bc\Hn,c
+
+where y+c = max (yc, 0) and
+                            Hn,c =  yc ∈Bc | ∃i ≤n, ξ+c (Xi) ≺y+c    .
+
+Let B−c = Bc ∩]−∞, 0]q denote the feasible subset of Bc. Then, assuming that ξc and ξo are independent,
+
+                        Z
+                        ρfeasn  (x) =          Pn ((ξo(x), ξc(x)) ◁(yo, yc)) d(yo, yc)
+                              Gn∩{yc≤0}                                                        (27)                                          Z
+                = B−c    · Pn(ξc(x) ≤0) ·       Pn (ξo(x) ≺yo) dyo ,
+                                                          Bo\Hn,o
+
+=== PAGE 11 ===
+                                                                                                        11
+
+
+
+
+
+where
+                     Hn,o = {yo ∈Bo | ∃i ≤n, ξc(Xi) ≤0 and ξo(Xi) ≺yo} .
+
+Remark 7 The set Bc \ Hn,c is empty as soon as a feasible point has been evaluated. As a consequence,
+the component ρunf of the expected improvement vanishes and therefore, according to (27),
+
+                                       Z
+                       ρn(x) ∝Pn(ξc(x) ≤0) ·       Pn (ξo(x) ≺yo) dyo .
+                                                     Bo\Hn,o
+
+In other words, up to a multiplicative constant, the expected improvement is equal, in this case, to the
+product of the probability of feasibility with a modiﬁed EHVI criterion in the objective space, where
+only feasible points are used to deﬁne the dominated region. In particular, in constrained single-objective
+problems, the criterion of Schonlau et al. (see Section 2.3) is recovered as the limit case ylowo →−∞, as
+soon as the best evaluation dominates yuppo    .
+
+Remark 8 In our numerical experiments, Bo and Bc are deﬁned using estimates of the range of the
+objective and constraint functions (see Appendix B). Another natural choice for the Bo would have been
+to use (an estimate of) the range of the objective functions restricted to the feasible subset C ⊂X for Bo.
+Further investigation of this idea is left for future work.
+
+
+
+4 Sequential Monte Carlo techniques to compute and optimize the expected improvement
+
+
+4.1 Computation of the expected improvement
+
+Since the dimension of Y is likely to be high in practical problems (say, p + q ≥5), the integration
+of y 7→Pn(ξ(x) ◁y) over Gn cannot be carried out using decomposition methods (Emmerich and
+Klinkenberg, 2008; Bader and Zitzler, 2011; Hupkens et al., 2014) because, as mentioned in Section 2.2,
+the computational complexity of these methods increases exponentially with the dimension of Y.
+
+To address this diﬃculty, we propose to use a Monte Carlo approximation of the integral (22):
+
+                              m
+              X Pn(ξ(x) ◁yn,k),                               (28)                                 ρn(x) ≈1
+                      m
+                                           k=1
+where Yn = (yn,k)1≤k≤m is a set of particles distributed according to the uniform density πYn ∝1Gn
+on Gn. In principle, sampling uniformly over Gn could be achieved using an accept-reject method (see,
+e.g., Robert and Casella, 2004), by sampling uniformly over B and discarding points in Hn (Bader and
+Zitzler, 2011). However, when the dimension of Y is high, Gn will probably have a small volume with
+respect to that of B. Then, the acceptance rate becomes small and the cost of generating a uniform
+sample on Gn becomes prohibitive. (As an example, consider an optimization problem with q = 20
+constraints. If Bc = [−v/2, +v/2]q, then the volume of the feasible region is 220 ≈106 times smaller
+than that of Bc.)
+
+In this work, we use a variant of the technique called subset simulation (Au and Beck, 2001; Cérou et al.,
+2012) to achieve uniform sampling over Gn. The subset simulation method is a well-known method in
+the ﬁeld of structural reliability and rare event estimation, which is used to estimate the volume of small
+sets by Monte Carlo sampling.
+Denote by ΠY0 the uniform distribution over B and assume that the probability ΠY0 (Gn) becomes small
+when n increases, so that sampling Gn using an accept-reject method is impractical. Observe that the
+sets Gn, n = 1, 2, . . . form a nested sequence of subsets of B (hence the name subset simulation):
+
+                           B ⊃G1 ⊃G2 ⊃· · · .                                     (29)
+
+=== PAGE 12 ===
+12
+
+
+
+
+
+ Algorithm 1: Remove-Resample-Move procedure to construct Yn
+
+    1  if n = 0 then
+    2     Generate m independent and uniformly distributed particles over G0 = B.
+    3 else
+    4     Remove:  Set Y0n = Yn−1 ∩Gn and m0 = Y0n .
+    5     Resample:  Set Y1n = Y0n ∪{˜yn,1, . . . , ˜yn,m−m0}, where ˜yn,1, . . . , ˜yn,m−m0 are independent and uniformly
+           distributed on Y0n. (Each ˜yn,k is a replicate of a particle from Y0n.)
+    6     Move: Move the particles using a Metropolis-Hastings algorithm (see, e.g, Robert and Casella, 2004)
+         which targets the uniform distribution over Gn+1. The resulting set of particles is Yn+1.
+
+
+
+
+ Algorithm 2: Modiﬁed procedure to construct Yn
+      Notation: Given a set A in Y, denote by Pareto(A) the set of points of A that are not dominated by any other
+                  point of A
+    1  if n = 0 then
+    2     Generate m independent and uniformly distributed particles over G0 = B.
+    3 else
+    4     Set Pn−1 = Pareto ({ξ(X1), . . . , ξ(Xn−1)}).
+    5     Set Pn = Pareto ({ξ(X1), . . . , ξ(Xn)}) = Pareto (Pn−1 ∪{ξ(Xn)}).
+    6     Construct Yn using the adaptive multi-level splitting procedure described in Algorithm 3, with Yn−1,
+         Pn−1, Pn and B as inputs.
+
+
+Denote by ΠYn the uniform distribution on Gn, which has the probability density function πYn deﬁned
+above. Since the addition of a single new evaluation, at iteration n + 1, is likely to yield only a small
+modiﬁcation of the set Gn, the probability
+
+                                  Z           ΠY0 (Gn+1)                  ΠYn(Gn+1) =     πYn(y) dy =
+                                         Gn+1         ΠY0 (Gn)
+
+is likely to be high. Then, supposing that a set of particles Yn = (yn,k)1≤k≤m uniformly distributed
+on Gn is already available, one obtains a sample Yn+1 uniformly distributed over Gn+1 using the Remove-
+Resample-Move procedure described in Algorithm 1. (All the random variables generated in Algorithm 1
+are independent of ξ conditionally on X1, ξ(X1), . . . , Xn+1, ξ(Xn+1).)
+
+Algorithm 1 obviously requires that at least one particle from Yn, which belongs by construction to Gn,
+also belongs to Gn+1; otherwise, the set of surviving particles, referred to in the second step of the
+algorithm, will be empty. More generally, Algorithm 1 will typically fail to produce a good sample
+from ΠYn+1 if the number of surviving particles is small, which happens with high probability if ΠYn(Gn+1)
+is small—indeed, the expected number of particles of Yn in a given6 set A ⊂B is
+
+                               m     !
+                   En N(A; Yn) = En X 1A(yn,k) = m · ΠYn(A) ,                     (30)
+                                            k=1
+
+where N(A; Y) denotes the number of particles of Y in A. This situation occurs, for instance, when a
+new evaluation point brings a large improvement Gn \ Gn+1 = Hn+1 \ Hn.
+
+When the number of surviving particles is smaller than a prescribed fraction ν of the population size,
+that is, when N(Gn+1; Yn) < mν, intermediate subsets are inserted in the decreasing sequence (29) to
+ensure that the volume of the subsets does not decrease too fast. The corrected version of Algorithm 1 is
+described in Algorithms 2 and 3. The method used in Algorithm 3 to construct the intermediate subsets
+is illustrated on Figures 3 and 4.
+
+  6 Equation (30) does not hold exactly for A = Gn+1 since, conditionally on X1, ξ(X1), . . . , Xn, ξ(Xn), the set Gn+1
+is a random set and is not independent of Yn. Indeed, Gn+1 depends on ξ(Xn+1) and Xn+1 is chosen by minimization of
+the approximate expected improvement, which in turn is computed using Yn.
+
+=== PAGE 13 ===
+                                                                                                        13
+
+
+
+
+
+                  cj                                                              cj
+
+       Bc                                                Bc
+
+
+
+
+
+          y1                                                     y1
+
+
+
+
+                               y2                                                     y2
+                                                                                                        yanchor
+                                                                   ci                                                                  ci
+
+                                                                                                                       ˜yu
+                  y3                                                     y3
+
+
+
+
+                             (a)                                                      (b)
+
+
+Fig. 3: Illustration of the steps 10 →12 and 13 →15 of Algorithm 3. The objective is to build a uniform sample Y3 on G3
+from Y2. The initial Pareto front P0 is determined by evaluation results y1 = (f(X1), c(X1)) and y2 = (f(X2), c(X2)).
+PT corresponds to the Pareto front determined by P0 ∪{y3}, with y3 = (f(X3), c(X3)). At the end of steps 1–9, y3 is
+not in P because the number of surviving particles in Y2 is too small: in (a), there is only one particle (black dot) in G3
+(white region). Thus, intermediate subsets are needed. The main idea here is to build a continuous path between P0 and
+P⋆, which is illustrated in (b). Here, we pick y⋆= y3 and since y3 is not feasible, q⋆< q. Then, we set an anchor point
+yanchor on the edge of B, as described in step 14, and we build an intermediate Pareto front ePu determined by y1, y2 and
+˜yu, where ˜yu lies on the segment (yanchor–y3). The intermediate Pareto front ePu is chosen in such a way that the number
+of killed particles (grey dots) is not too large.
+
+
+                               fj                                                         fj
+        Bc × Bo                                          Bc × Bo
+                                                                        y0anchor                yianchor
+
+
+
+
+                                                                                                            ˜yu
+
+                              y1                                                    y1
+                                                                   ci                                                                ci
+
+
+
+
+
+            y2                                                    y2
+
+
+
+
+
+                              (a)                                                     (b)
+
+
+
+Fig. 4: Illustration of the steps 10 →12 and 16 →20 of Algorithm 3. The setting is the same as that described in Figure 3,
+except that the new observation (y2 in this case) is feasible. Hence, q⋆= q. As above, the main idea is to construct a
+continuous path between P0 and P⋆, as illustrated in (b).
+
+=== PAGE 14 ===
+14
+
+
+
+
+ Algorithm 3: Adaptive multi-level splitting in the Y-domain
+      Notations: Given a set A in Y, denote by
+      – Pareto(A) the set of points of A that are not dominated by any other point of A,
+      – G(A) := B \ {y ∈B; ∃y′ ∈A such that y′ ◁y} the region of B not dominated by A.
+
+      Inputs: Y0, P0, P⋆and B such that
+
+      – P0 = Pareto (P0), i.e., no point in P0 is dominated by another point in P0, and similarly P⋆= Pareto (P⋆),
+      – G (P⋆) ⊂G (P0),
+      – Y0 =  y0,k 1≤k≤m ∈Ym is uniformly distributed on G (P0). Note that Y0 may contain replicated values.
+      – ylowo   , yuppo    , ylowc  and yuppc   such that Bo =  y ∈Yo; ylowo  ≤y ≤yuppo      , Bc =  y ∈Yc; ylowc  ≤y ≤yuppc      , and
+       B = Bo × Bc contains P0 and P⋆.
+     Output: A set of particles Yt =  yt,k 1≤k≤m ∈Ym uniformly distributed on G(P⋆).
+    1  t ←0
+    2 while Pt ̸= P⋆do
+    3      Initialize: P ←Pt.
+    4   P is the front that we will build upon. First we try to add the points of P⋆into P:
+    5     for y ∈P⋆do
+    6         Ptry ←Pareto (P ∪{y})
+    7       Compute the number N(G(Ptry); Yt) of particles of Yt in G(Ptry)
+    8             if N(G(Ptry); Yt) ≥νm then
+    9         P ←Ptry
+
+         At the end of this ﬁrst step, either P = P⋆or P⋆\ P contains points that cannot be added without killing
+          a large number of particles, in which case we insert intermediate fronts.
+   10       if (P⋆\ P) ̸= ∅then
+   11        Randomly choose a point y⋆= (y⋆o, y⋆c ) ∈(P⋆\ P) toward which we will try to augment the front P.
+   12        Count the number q⋆of constraints satisﬁed by y⋆.
+   13             if q⋆< q then
+   14              yanchor ←(yuppo    , yc) ∈Bo × Bc, where yc,j = yuppc,j   if y⋆c,j > 0 and zero otherwise, 1 ≤j ≤q.
+   15            Find ePu such that N(G( ePu); Yt) ≈νm using a dichotomy on u ∈[0, 1], where
+                     ePu = Pareto(P ∪{yanchor + u(y⋆−yanchor)}).
+   16         else
+   17             y0anchor ←(yuppo    , 0) ∈Bo × Bc
+   18            ykanchor ←(yuppo    , ykc ) ∈Bo × Bc, where ykc,j = yuppc,j   if j = k and zero otherwise, for 1 ≤j ≤q
+                and 1 ≤k ≤q.
+   19                  if N(G({y0anchor}); Yt) ≥νm then
+   20               Find ePu such that N(G( ePu); Yt) ≈νm using a dichotomy on u ∈[0, 1], where
+                                                   ePu = Pareto(P ∪{y0anchor + u(y⋆−y0anchor)}).
+
+   21             else
+   22               Find ePu such that N(G( ePu); Yt) ≈νm using a dichotomy on u ∈[0, 1], where
+                           ePu = Pareto(P ∪{y1anchor + u(y0anchor −y1anchor)} ∪· · · ∪{yqanchor + u(y0anchor −yqanchor)}).
+
+   23      P ←ePu
+   24     Pt+1 ←P
+   25     Generate Yt+1 =  yt+1,k 1≤k≤m uniformly distributed on G (Pt+1) using the “Remove-Resample-Move”
+           steps described in Algorithm 1.
+   26       t ←t + 1
+
+
+
+
+
+Remark 9 The algorithms presented in this section provide a general numerical method for the approx-
+imate computation of the expected improvement criterion, that can be used with multiple objectives,
+multiples constraints and possibly correlated Gaussian process models. When the objectives and con-
+straints are independent, the decomposition introduced in Section 3.3 makes it possible to compute
+two integrals over spaces of lower dimension (over Bc \ Hn,c and Bo \ Hn,o, respectively) instead of one
+integral over Gn = B \ Hn. In fact, only one of the two integrals actually needs to be approximated
+numerically: indeed, the term ρfeas of the decomposition can be calculated in closed form prior to ﬁnding
+
+=== PAGE 15 ===
+                                                                                                        15
+
+
+
+
+feasible solutions, and the term ρunf vanishes once a feasible observation has been made. We have taken
+advantage of this observation for all the numerical results presented in Section 5.
+
+
+
+4.2 Maximization of the sampling criterion
+
+
+The optimization of the sampling criterion (22) is a diﬃcult problem in itself because, even under the
+unconstrained single-objective setting, the EI criterion is very often highly multi-modal. Our proposal is
+to conduct a discrete search on a small set of good candidates provided at each iteration by a sequential
+Monte Carlo algorithm, in the spirit of Benassi et al. (2012), Li et al. (2012), Li (2012) and Benassi
+(2013).
+The key of such an algorithm is the choice of a suitable sequence πXn n≥0 of probability density functions
+on X, which will be the targets of the SMC algorithm. Desirable but antagonistic properties for this
+sequence of densities are stability—πXn+1 should not diﬀer too much from πXn—and concentration of the
+probability mass in regions corresponding to high values of the expected improvement. We propose,
+following Benassi et al. (2012), to consider the sequence deﬁned by
+                 ( πXn(x) ∝1                      if n = 0,
+                          πXn(x) ∝Pn(ξ(x) ∈Gn)  for n = 1, 2, . . .
+In other words, we start from the uniform distribution on X and then we use the probability of improve-
+ment x 7→Pn(ξ(x) ∈Gn) as an un-normalized probability density function.
+
+A procedure similar to that described in Algorithms 1 is used to generate particles distributed from
+the target densities πXn. At each step n of the algorithm, our objective is to construct a set of weighted
+particles
+                         Xn = (xn,k, wn,k)mk=1 ∈(X × R)m                               (31)
+such that the empirical distribution Pk wn,kδxn,k (where δx denotes the Dirac measure at x ∈X) is a
+good approximation, for m large enough, of the target distribution with density πXn. The main diﬀerence
+with respect to Section 4.1 is the introduction of weighted particles, which makes it possible to deal with
+non-uniform target distributions. When a new sample is observed at step n, the weights of the particles
+are updated to ﬁt the new density πXn+1:
+                             w0n+1,k ∝πXn+1(xn,k) wn,k.                                  (32)                                                    πXn(xn,k)
+The weighted sample X n+10  = (xn,k, w0n+1,k)1≤k≤m is then distributed from πXn+1. Since the densities
+π0, π1, . . . become more and more concentrated as more information is obtained about the functions f
+and c, the regions of high values for πXn+1 become diﬀerent from the regions of high values for πXn. Con-
+sequently, the weights of some particles degenerate to zero, indicating that those particles are no longer
+good candidates for the optimization. Then, the corresponding particles are killed, and the particles with
+non-degenerated weights are replicated to keep the size of the population constant. All particles are then
+moved randomly using an MCMC transition kernel targeting πXn+1, in order to restore some diversity.
+The corresponding procedure, which is very similar to that described in Algorithm 1, is summarized in
+Algorithm 4.
+When the densities πXn and πXn+1 are too far apart, it may happen that the number of particles with
+non-degenerated weights is very small and that the empirical distribution Pk wn+1,k δxn,k is not a good
+approximation of πXn+1. This is similar to the problem explained in Section 4.1, except that in the case
+of non uniform target densities, we use the Eﬀective Sample Size (ESS) to detect degeneracy (see, e.g.,
+Del Moral et al., 2006), instead of simply counting the surviving particles. When the ESS falls below
+a prescribed fraction of the population size, we insert intermediate densities, in a similar way to what
+was described in Section 4.1. The intermediate densities are of the form ˜πu(x) ∝Pn(ξ(x) ∈˜Gu), with
+Gn+1 ⊂˜Gu ⊂Gn. The corresponding modiﬁcation of Algorithm 4 is straightforward. It is very similar
+to the procedure described in Algorithms 2 and 3 and is not repeated here for the sake of brevity.
+
+=== PAGE 16 ===
+16
+
+
+
+
+
+ Algorithm 4: Reweight-Resample-Move procedure to construct Xn
+
+    1  if n = 0 then
+                            1
+    2     Set X0 =  x0,k, m 1≤k≤m with x0,1, . . . , x0,m independent and uniformly distributed on X.
+    3 else
+    4     Reweight Xn−1 according to Equation (32) to obtain X n.0
+    5     Resample with a residual resampling scheme (see, e.g., Douc and Cappé, 2005) to obtain a set of particles
+       X n1 =  x1n,k, m1  1≤k≤m.
+                                                                                        1
+    6    Move the particles with an MCMC transition kernel to obtain Xn =  xn,k, m 1≤k≤m.
+
+
+
+
+Remark 10 A closed form expression of the probability of improvement is available in the single-objective
+case, as soon as one feasible point has been found. When no closed form expression is available, we
+estimate the probability of improvement using a Monte Carlo approximation: 1/N PNk=1 1Gn(Zk), where
+(Zk)1≤k≤N  is an N-sample of Gaussian vectors, distributed as ξ(x) under Pn. A rigorous justiﬁcation
+for the use of such an unbiased estimator inside a Metropolis-Hastings transition kernel (see the Move
+step of Algorithm 4) is provided by Andrieu and Roberts (2009).
+
+
+Remark 11 It sometimes happens that a new evaluation result—say, the n-th evaluation result—changes
+the posterior so dramatically that the ESS falls below the threshold νm (see Algorithm 3) for the current
+region Gn−1. When that happens, we simply restart the sequential Monte Carlo procedure using a
+sequence of transitions from P0 = ∅to the target front P⋆(notation introduced in Algorithm 3).
+
+
+Remark 12 For the sake of clarity, the number of particles used in the SMC approximation has been
+denoted by m both in Section 4.1 and in Section 4.2. Note that the two sample sizes are, actually, not
+tied to each other. We will denote them respectively by mX and mY in Section 5.
+
+
+
+5 Experiments
+
+
+5.1 Settings
+
+
+The BMOO algorithm has been written in the Matlab/Octave programming language, using the Small
+Toolbox for Kriging (STK) (Bect et al., 2016) for the Gaussian process modeling part. All simulation
+results have been obtained using Matlab R2014b.
+
+In all our experiments, the algorithm is initialized with a maximin Latin hypercube design consisting of
+Ninit = 3d evaluations. This is an arbitrary rule of thumb. A dedicated discussion about the size of initial
+designs can be found in Loeppky et al. (2009). The objective and constraint functions are modeled using
+independent Gaussian processes, with a constant but unknown mean function, and a Matérn covariance
+function with regularity parameter ν = 5/2 (these settings are described, for instance, in Bect et al.,
+2012). The variance parameter σ2 and the range parameters θi, 1 ≤i ≤d, of the covariance functions
+are (re-)estimated at each iteration using a maximum a posteriori (MAP) estimator. Besides, we assume
+that the observations are slightly noisy to improve the conditioning of the covariance matrices, as is
+usually done in kriging implementations.
+
+In Sections 5.3 and 5.4, the computation of the expected improvement is carried out using the SMC
+method described in Section 4.1. Taking advantage of Remark 9, the integration is performed only on
+the constraint space (prior to ﬁnding a feasible point) or the objective space (once a feasible point is
+found). In the case of single-objective problems (Section 5.3), we perform exact calculation using (16)
+once a feasible point has been observed. The parameter ν of Algorithm 3 is set to 0.2 and we take
+m = mY = 1000 particles. The bounding hyper-rectangles Bo and Bc are determined using the adaptive
+procedure described in Appendix B with λo = λc = 5.
+
+=== PAGE 17 ===
+                                                                                                        17
+
+
+
+
+
+      15                                     15
+
+                                                                                                  -50
+
+      10                                     10                                         -100
+
+ x2                         x2                              f2 -150
+
+       5                                      5                                         -200
+
+
+                                                                                              -250
+
+       0                                              0
+         -5        0         5        10                                                       -5        0         5        10               -300     -200     -100      0
+                  x1                              x1                                   f1
+
+           (a) Constraint function                (b) Objective functions                     (c) Objective space
+
+Fig. 5: Figure (a) represents contour lines of the constraint function, and Figure (b) corresponds to contour lines of the
+two objective functions. The three gray areas correspond to the feasible region on Figures (a) and (b), and the image
+of the feasible region by the objective functions on Figure (c). Thick dark curves correspond to the set of feasible and
+non-dominated solutions on Figures (a) and (b). On Figure (c), thick dark curves correspond to the Pareto front.
+
+
+
+For the optimization of the sampling criterion, we use the SMC method of Section 4.2, with m = mX =
+1000 particles, residual resampling (Douc and Cappé, 2005), and an adaptive anisotropic Gaussian
+random walk Metropolis-Hastings algorithm to move the particles (Andrieu and Thoms, 2008; Roberts
+and Rosenthal, 2009). When the probability of improvement cannot be written under closed-form, a
+Monte Carlo approximation (see Remark 10) with N = 100 simulations is used.
+
+
+
+
+5.2 Illustration on a constrained multi-objective problem
+
+
+In this section, the proposed method is illustrated on a two-dimensional two-objective toy problem,
+which allows for easy visualization. The optimization problem is as follows:
+
+
+                    minimize     f1 and f2 ,
+                      subject to    c(x) ≤0 and x = (x1, x2) ∈[−5, 10] × [0, 15] ,
+
+
+where
+
+        f1 : (x1, x2) 7→−(x1 −10)2 −(x2 −15)2,
+                        f2 : (x1, x2) 7→−(x1 + 5)2 −x22,
+
+                                                                2
+                                           5                                  + 10  1 −1                  c : (x1, x2)  7→  x2 −5.1                                              x1 −6                                                                          cos(x1) + 9.                                       x21 +                                          4π2                                      π                                                          8π
+
+
+The set of solutions to that problem is represented on Figure 5. The feasible subset consists of three
+disconnected regions of relatively small size compared to that of the search space. The solution Pareto
+front consists of three corresponding disconnected fronts in the space of objectives. (The visualization is
+achieved by evaluating the objectives and constraints on a ﬁne grid, which would not be aﬀordable in
+the case of truly expensive-to-evaluate functions.)
+
+The behavior of BMOO is presented in Figure 6. The algorithm is initialized with 5d = 10 function
+evaluations. Figure 6 shows that the algorithm correctly samples the three feasible regions, and achieves
+good covering of the solution Pareto front after only a few iterations. Note that no feasible solution is
+given at the beginning of the procedure and that the algorithm ﬁnds one after 10 iterations.
+
+=== PAGE 18 ===
+18
+
+
+
+
+                      Input space (n = 10)               Objective space (n = 10)
+                     15
+
+
+                                                                     -100
+
+                     10
+                                                                     -200
+            x2                               f2
+
+                                                                     -300
+                      5
+
+
+                                                                    -400
+
+                      0
+                           -5         0         5        10                -300    -200    -100     0
+                              x1                                    f1
+                      Input space (n = 20)              Objective space (n = 20)
+                     15
+
+                                                                        -50
+
+
+                     10                                           -100
+
+           x2                                f2 -150
+
+                      5                                           -200
+
+
+                                                                     -250
+
+                     0
+                           -5        0         5        10                -300      -200     -100
+                              x1                                    f1
+                     Input space (n = 40)              Objective space (n = 40)
+                    15
+
+                                                                        -50
+
+
+                    10                                           -100
+
+           x2                                f2 -150
+
+                     5                                           -200
+
+
+                                                                     -250
+
+                     0
+                          -5        0         5        10                -300      -200     -100
+                             x1                                    f1
+                     Input space (n = 60)              Objective space (n = 60)
+                    15
+
+                                                                        -50
+
+
+                    10                                           -100
+
+           x2                                f2 -150
+
+                     5                                           -200
+
+
+                                                                     -250
+
+                     0
+                          -5        0         5        10                -300      -200     -100
+                             x1                                    f1
+
+Fig. 6: Convergence of the algorithm after n = 10, 20, 40 and 60 evaluations. The left column shows the input space X,
+whereas the right one shows the objective space Bo. Dominated observations are represented by triangles (ﬁlled or empty),
+and non-dominated ones by circles (or disks). The symbols are ﬁlled for feasible points and empty otherwise. On the left
+column, the small dots represent the particles used for the optimization of the expected improvement (see Section 4.2).
+On the right column, the small dots represent the particles used for the computation of the expected improvement (see
+Section 4.1). Note in particular that they appear only when a feasible point has been observed: before that, the term ρfeasn
+(see Section 3.3) can be computed analytically.
+
+=== PAGE 19 ===
+                                                                                                        19
+
+
+
+
+
+                      Pbm      d    q     Γ(%)      Best    Target
+                              g1        13   9    4 · 10−4      -15      -14.85
+                          g3mod    20   1     10−4      -0.693     -0.33
+                          g5mod    4    5    8.7 · 10−2    5126.2    5150
+                              g6        2    2    6.6 · 10−3   -6961.8    -6800
+                              g7        10   8     10−4       24.3      25
+                              g8        2    2       0.86      -0.0958    -0.09
+                              g9        7    4       0.52       680.6     1000
+                              g10       8    6    7 · 10−4    7049.4    8000
+                           g13mod   5    3       4.5       0.0035    0.005
+                              g16       5   38   1.3 · 10−2    -1.916      -1.8
+                              g18       9   13   2 · 10−10    -0.866      -0.8
+                              g19       15   5    3.4 · 10−3    32.66      40
+                              g24       2    2       44.3      -5.5080      -5
+                         SR7       7   11   9.3 · 10−2    2994.4    2995
+                       PVD4     4    3    5.6 · 10−1    5804.3    6000
+                    WB4      4    6    5.6 · 10−2    2.3813      2.5
+
+
+                 Table 1: Main features of the mono-objective problems of our ﬁrst benchmark.
+
+
+
+5.3 Mono-objective optimization benchmark
+
+
+The ﬁrst benchmark that we use to assess the performance of BMOO consists of a set of sixteen con-
+strained single-objective test problems proposed by Regis (2014). Table 1 summarizes the main features
+of these problems. The input dimension d varies from 2 to 20, and the number q of constraints from 1
+to 38. The problems may have linear or non-linear constraints but this information is not used by the
+algorithms that we use in our comparisons (all functions are regarded as black boxes). Column Γ(%)
+gives the ratio in percents of the volume of feasible region C to the volume of the search space X. This
+ratio has been estimated using Monte Carlo sampling and gives an indication on the diﬃculty of the
+problem for ﬁnding a feasible point. Note that problems g1, g3mod, g6, g7, g10, g19 and in particular
+problem g18 have very small feasible regions. The last two columns correspond respectively to the best
+known feasible objective value and to target values for the optimization. The target values are the ones
+used in the work of Regis (2014).
+
+BMOO is compared to two classes of algorithms. The ﬁrst class consists of four local optimization
+algorithms: the COBYLA algorithm of Powell (1994), using the implementation proposed by Johnson
+(2012), and three algorithms implemented in the Matlab function fmincon7, namely, an interior-point
+algorithm, an active-set algorithm and an SQP algorithm. Local optimization methods are known to
+perform well on a limited budget provided that good starting points are chosen. We think that they are
+relevant competitors in our context. The second class of algorithms are those proposed by Regis (2014),
+which are state-of-the-art—to the best of our knowledge—algorithms for constrained optimization under
+a limited budget of evaluations.
+
+Each algorithm is run 30 times on each problem of the benchmark. Note that we use a random starting
+point uniformly distributed inside the search domain for local search algorithms, and a random initial
+design for BMOO, as described in Section 5.1. For the local search algorithms the maximum number
+of evaluations is set to two hundred times the dimension d of the problem. Concerning the algorithms
+proposed by Regis (2014), we simply reproduce the results presented by the author; the reader is referred
+to the original article for more details about the settings. Results are presented in Tables 2 and 3. In
+both tables, a solution is considered as feasible when there is no constraint violation larger than 10−5.
+
+In Table 2, we measure the performance for ﬁnding feasible solutions. For local algorithms and Regis’
+algorithms, only the results of the best scoring algorithm are reported in the table. Full results are
+
+  7 Optimization toolbox v7.1, MATLAB R2014b
+
+=== PAGE 20 ===
+20
+
+
+
+
+
+presented in Appendix C. For local algorithms, the ﬁrst column indicates the best scoring algorithm:
+Cob for the COBYLA algorithm, IP for the interior-point algorithm, AS for the active-set algorithm
+and SQP for the SQP algorithm. Similarly, for the algorithms proposed by Regis (2014), the ﬁrst col-
+umn indicates the best scoring algorithm: CG for COBRA-Global, CL for COBRA-Local and Ext for
+Extended-ConstrLMSRBF. The second column gives the number of successful runs—a run being success-
+ful when at least one feasible solution has been found. The third column gives the number of function
+evaluations that were required to ﬁnd the ﬁrst feasible point, averaged over the successful runs. The
+corresponding standard deviation is given in parentheses.
+
+Table 3 presents convergence results. Again, for local algorithms and for those proposed by Regis (2014),
+the ﬁrst column indicates the best scoring algorithm. The next columns give successively the number of
+successful runs (a run being considered successful when a feasible solution with objective value below
+the target value of Table 1 has been found), the average number—over successful runs—of evaluations
+that were required to reach the target value, and the corresponding standard deviation (in parentheses).
+The reader is referred to Appendix C for the full results.
+
+BMOO achieves very good results on most test problems. It very often comes close to the best algorithm
+in each of the two classes of competitors, and sometimes signiﬁcantly outperforms both of them—see,
+in particular, the results for g1, g6, g7, g9, g16 and WB4 in Table 3. However, BMOO stalls on test
+problems g3mod, g10, g18 and PVD4. We were able to identify the causes of theses problems and to
+propose remedies, which are presented in the following paragraphs. It can also be observed that BMOO
+is sometimes slower than the best algorithm of Regis (2014) to ﬁnd a ﬁrst feasible point. In almost all
+cases (except for g10, g18 and PVD4, which are discussed separately below), this is easily explained by
+the size of the initial design which is Ninit = 3d in our experiments (see Section 5.1). Further work on
+this issue is required to make it possible to start BMOO with a much smaller set of evaluations.
+
+Regarding g3mod, g10 and PVD4, the diﬃculty lies in the presence of functions, among the objective or
+the constraints, which are not adequately modeled using a Gaussian process with a stationary covariance
+function. However, as we can see in Table 4, the performances of BMOO are greatly improved in all
+three cases if a transformation of the form f →f λ (for λ > 0) is applied to the functions that cause the
+problem (see Appendix D for more details). Thus, we think that the theoretical foundations of BMOO
+are not being questioned by these tests problems, but further work is needed on the Gaussian process
+models for a proper treatment of these cases. In light of the results of our experiments, one promising
+direction would be to consider models of the form ξλ, where ξ is a Gaussian process and λ is a parameter
+to be estimated from the evaluation results (see, e.g., Box and Cox, 1964; Snelson et al., 2004).
+
+Regarding the g18 test problem, the diﬃculty stems from our choice of a sampling density derived
+from the probability of improvement for optimizing the expected improvement. When the number of
+constraints is high (q = 13 for the g18 test problem) and no feasible point has yet been found, the
+expected number of particles in the feasible region C is typically very small with this choice of density.
+Consequently, there is a high probability that none of the particles produced by the SMC algorithm
+are good candidates for the optimization of the expected improvement. To illustrate this phenomenon,
+consider the following idealized setting. Suppose that q = d, X = [−1/2, 1/2]q and cj : x = (x1, . . . , xq) 7→
+|xj| −ε2, j = 1, . . . , q, for some ε ∈(0; 1]. Thus, the feasible domain is C = [−ε/2, ε/2]q and the volume
+of the subset of X where exactly k constraints are satisﬁed is
+                                  Vk ≈( kq ) εk (1 −ε)q−k .
+
+Assume moreover that the Gaussian process models are almost perfect, i.e.,
+
+                            (                                                            1,   if cj(x) ≤0,
+                          Pn (ξc,j(x) ≤0) ≈                                               (33)
+                                                            0,  otherwise,
+
+for j = 1, . . . , q. Further assume n = 1 with X1 =   12, . . . , 12  and observe that ξ(X1) is dominated
+by ξ(x) for any x ∈X (except at the corners) so that the probability of improvement Pn (ξ(x) ∈G1) is
+close to one everywhere on X. As a consequence, the sampling density πX1 that we use to optimize the
+expected improvement is (approximately) uniform on X and the expected number of particles satisfying
+
+=== PAGE 21 ===
+                                                                                                        21
+
+
+
+
+
+            Pbm        Local (best among 4)       Regis (best among 3)     BMOO
+                g1        IP    30    128.4 (27.8)  CG   30    15.0 (0)    30    44.2 (1.9)
+              g3mod     IP    30    342.3 (66.3)   Ext   30   31.2 (0.3)   30    63.1 (0.6)
+              g5mod    AS    30     35.0 (5.5)   CL   30    6.4 (0.1)    30    13.0 (1.2)
+                g6      AS    30     29.7 (5.0)   CL   30   10.9 (0.3)   30    9.7 (0.7)
+                g7      SQP   30    107.6 (9.3)   CG   30    47.5 (4.6)    30   38.8 (3.3)
+                g8        IP    30     12.1 (7.7)   CL   30    6.5 (0.2)    30    7.0 (0.2)
+                g9        IP    30    170.9 (42.9)  CG   30   21.5 (1.9)   30   21.8 (5.1)
+                g10     SQP   25   144.6 (132.3)  CG   30   22.8 (1.5)   30   71.5 (28.1)
+              g13mod    IP    30    21.4 (17.1)    Ext   30    8.6 (0.7)    30    10.5 (5.6)
+                g16      Cob   27    31.5 (20.4)    Ext   30   19.6 (1.8)   30   21.7 (7.3)
+                g18     SQP   30   101.9 (19.8)  CL   30   108.6 (6.5)   0         - (-)
+                g19     SQP   30    19.7 (6.1)   CL   30   16.5 (0.5)   30    46.4 (3.0)
+                g24       IP    30      4.0 (3.5)   CG   30    1.3 (0.1)    30     2.6 (1.6)
+             SR7     SQP   30     27.1 (3.6)   CG   30    9.5 (0.1)    30    22.0 (0.2)
+           WB4    SQP   30    76.6 (21.9)   CL   30    37.4 (5.9)    30   19.1 (5.8)
+            PVD4   SQP   26     7.6 (4.8)   CG   30    7.9 (0.4)    30    15.7 (5.7)
+
+
+Table 2: Number of evaluations to ﬁnd a ﬁrst feasible point. In bold, the good results in terms of average number of
+evaluations. We consider the results to be good if more than 20 runs where successful and the average number of evaluations
+is at most 20% above the best result. See Tables 11 and 13 in Appendix C for more detailed results. Dash symbols are
+used when a value cannot be calculated.
+
+
+
+
+           Pbm        Local (best among 4)       Regis (best among 3)      BMOO
+               g1        IP    20    349.7 (57.0)  CG   30    125.2 (15.3)   30    57.7 (2.6)
+             g3mod     IP    30    356.9 (65.1)   Ext   30   141.7 (8.6)    0          - (-)
+             g5mod    AS    30     35.8 (4.3)   CL   30    12.9 (0.5)    30    16.3 (0.6)
+               g6      AS    30     29.7 (5.0)   CL   30    53.6 (14.0)    30    13.3 (0.8)
+               g7      SQP   30    107.6 (9.3)   CG   30     99.8 (5.7)    30    55.8 (2.8)
+               g8        IP    18    59.3 (87.0)   CL   30    30.3 (2.8)    30   26.3 (10.4)
+               g9        IP    30    179.3 (42.0)  CG   30    176.4 (26.3)   30   61.6 (14.3)
+               g10     SQP   18   658.3 (316.7)  CG   29    193.7 (-)     0          - (-)
+             g13mod    IP    25   122.5 (70.3)   Ext   30   146.4 (29.2)   30   180.3 (84.6)
+               g16      Cob   27    60.0 (65.2)    Ext   30     38.4 (3.6)    30   30.3 (12.3)
+               g18     SQP   21    97.5 (23.8)   CL   24     195.9 (-)     0          - (-)
+               g19     SQP   30    61.3 (12.4)   CL   30    698.5 (75.3)   30    133.3 (6.2)
+               g24       IP    16     10.4 (5.3)   CG   30     9.0 (0)     30    9.9 (1.0)
+             SR7     SQP   30    27.1 (3.6)   CG   30    33.5 (1.6)    30    29.3 (0.7)
+          WB4    SQP   30    78.3 (18.0)   CL   30    164.6 (12.2)   30   44.5 (13.3)
+           PVD4   SQP   23    54.7 (27.5)  CG   30    155.4 (38.2)    2    151.0 (21.2)
+
+
+Table 3: Number of evaluations to reach speciﬁed target. See Table 2 for conventions. See Tables 12 and 14 in Appendix C
+for more detailed results.
+
+
+
+
+exactly k constraints is m Vk. In particular, if q is large, the particles thus tend to concentrate in regions
+where k ≈qε, and the expected number m Vq of particles in C is small. To compensate for the decrease
+of Vk, when k is close to q, we suggest using the following modiﬁed sampling density:
+
+                              πXn ∝En K(x)! 1ξ(x)∈Gn   ,
+
+
+where K(x) is the number of constraints satisﬁed by ξ at x. Table 5 shows the promising results obtained
+with this modiﬁed density on g18. Further investigations on this particular issue are left for future work.
+
+=== PAGE 22 ===
+22
+
+
+
+
+
+                     Pbm                  Feasible           Target
+                           modiﬁed-g3mod   30   63.3 (0.8)   30   151.8 (12.2)
+                             modiﬁed-g10      30   48.4 (8.0)   30    63.1 (10.4)
+                          modiﬁed-PVD4   30   12.9 (1.6)   30    32.9 (13.2)
+
+
+Table 4: Number of evaluations to ﬁnd a ﬁrst feasible point and to reach the target on transformed versions of the g3mod,
+g10 and PDV4 problems, using the BMOO algorithm.
+
+
+
+
+                         Pbm        Feasible           Target
+                                  g18    30   75.5 (11.5)   30   83.6 (9.1)
+
+
+Table 5: Number of evaluations to ﬁnd a ﬁrst feasible point and to reach the target using a modiﬁed probability density
+function for the criterion optimization.
+
+
+                  Pbm          d   q   p  Γ(%)    V              yrefo
+                 BNH          2   2   2    93,6    5249         [140; 50]
+                  SRN          2   2   2    16,1    31820        [200; 50]
+                 TNK          2   2   2     5,1    0,6466         [1,2; 1,2]
+                  OSY          6   6   2     3,2    16169           [0; 80]
+                        TwoBarTruss   3   1   2    86,3    4495        [0,06; 105]
+                      WeldedBeam   4   4   2    45,5    0,4228        [50; 0,01]
+                  CONSTR      2   2   2    52,5    3,8152           [1; 9]
+                 WATER       3   7   5    92     0,5138    [1; 1; 1; 1,6; 3,2]
+
+
+                  Table 6: Main features of the multi-objective problems in our benchmark.
+
+
+
+5.4 Multi-objective optimization benchmark
+
+
+The second benchmark consists of a set of eight constrained multi-objective test problems from Chafekar
+et al. (2003) and Deb et al. (2002). The main features of these problems are given in Table 6. The input
+dimension d varies from two to six, and the number q of constraints from one to seven. All problems
+have two objective functions, except the WATER test problem, which has ﬁve. As in Table 1, column
+Γ(%) gives an estimate of the ratio (in percents) of the volume of the feasible region to that of the
+search space. Column V gives the volume of the region dominated by the Pareto front8, measured using
+a reference point yrefo  , whose coordinates are speciﬁed in the last column. As an illustration, the result
+of one run of BMOO is shown on Figure 7, for each test problem.
+
+To the best of our knowledge, published state-of-the-art methods to solve multi-objective optimization
+problems in the presence of non-linear constraints are based on genetic or evolutionary approaches. The
+most popular algorithms are probably NSGA2 (Deb et al., 2002) and SPEA2 (Zitzler et al., 2002). Such
+algorithms, however, are not primarily designed to work on a limited budget of function evaluations.
+Some methods that combine genetic/evolutionary approaches and surrogate modeling techniques have
+been proposed in the literature (see, e.g., Emmerich et al., 2006; Jin, 2011, and references therein), but a
+quantitative comparison with these methods would necessitate to develop proper implementations, which
+is out of the scope of this paper. In this section, we shall limit ourselves to emphasizing advantages and
+limitations of the proposed approach. Since the ability of the BMOO algorithm to ﬁnd feasible solutions
+has already been demonstrated in Section 5.3, we will focus here on the other contributions of the paper:
+the SMC methods for the computation and optimization of the expected improvement sampling criterion.
+
+First, we demonstrate the eﬀectiveness of the proposed SMC algorithm for optimizing expected im-
+provement based criteria. We compare our SMC approach (see Section 4.2) with the approach used by
+
+  8 This volume has been obtained using massive runs of the gamultiobj algorithm of Matlab. It might be slightly under-
+estimated.
+
+=== PAGE 23 ===
+                                                                                                        23
+
+
+
+
+
+                                                                                 2000
+                  45
+
+
+
+
+                  30                                                             1000
+          f2                                          f2
+
+
+
+                  15
+
+                                                                                    0
+
+
+
+                   0
+
+                      0           40           80          120                         0            100           200           300
+                                f1                                                f1
+
+                                (a) BNH                                             (b) SRN
+
+
+
+                     1.2
+
+                                                                                  150
+
+
+
+
+                     0.8
+
+                                                                                  100
+          f2                                          f2
+
+
+                     0.4
+                                                                                   50
+
+
+
+                   0                                                                0
+
+                       0             0.4            0.8            1.2                        -300           -200           -100           0
+                                f1                                                f1
+
+                                 (c) TNK                                             (d) OSY
+
+
+                                                                                       0.012
+
+
+                  90k
+
+
+
+                                                                                       0.008
+
+                  60k
+          f2                                          f2
+
+                                                                                       0.004
+
+                  30k
+
+
+
+
+
+                                                                                    0
+                    0
+
+                       0             0.03           0.06           0.09                       0           15          30          45
+                                f1                                                f1
+
+                              (f) TwoBarTruss                                       (g) WeldedBeam
+
+
+
+
+                                                                                                ✶
+
+                   7                                                                      ✵ ✄
+                                                                                              ✵ ✂
+
+                                                                                                ✶
+
+
+                                                                                              ✵ ✁
+
+                   5                                                                        ✵
+                                                                                                ✶
+          f2                                                                         ✵ ✁
+
+
+                                                                                                ✵
+                   3                                                                        ✷
+
+                                                                                                ✶
+
+
+                                                                                                ✵
+
+                                                                                                ✹
+                   1                                                                        ✷
+
+                          0.3           0.5           0.7           0.9                         ✵
+                                f1                                              ✵ ✂  ✵ ✄   ✶  ✵  ✵ ✁   ✶  ✵  ✵ ✁  ✶  ✵   ✶   ✷  ✵   ✷   ✹
+
+                            (h) CONSTR                                                    (i) WATER
+
+
+Fig. 7: Result of one run of the BMOO algorithm on the problems of Table 6, with n = 100 evaluations on the bi-objective
+problems and n = 200 evaluations on the WATER problem. Black dots represent non-dominated solutions. For bi-objective
+problems, the set of feasible objective values is shown in gray. On the subﬁgure corresponding to the WeldedBeam problem,
+a zoom has been made to improve visualization.
+
+=== PAGE 24 ===
+24
+
+
+
+
+
+Couckuyt et al. (2014), that we shall call MCSQP (for Monte-Carlo Sequential Quadratic Programming).
+This approach consists in selecting the best point out of a population of candidates uniformly distributed
+on the search space X, and then running an SQP algorithm starting from this point. In our experiments,
+the number of candidates is chosen equal to the population size mX = 1000 of the SMC method.
+
+Table 7 presents experimental results obtained with the extended EHVI criterion proposed in Section 3
+as a sampling criterion. As a preliminary remark, observe that the ﬁnest target precision is systematically
+reached by our SMC method in all but three test cases (OSY, TwoBarTruss and WeldedBeam). The
+OSY case will be discussed below. On the TwoBarTruss and WeldedBeam problems, we found out that
+the poor performances are due to Gaussian process modeling issues, similar to those encountered earlier
+on the g3mod, g10 and PVD4 test problems (see Section 5.3). The results on these problems are thus
+left out of the analyses in the following, but will motivate future work on the models, as concluded
+in Section 5.3. Regarding the optimization of the criteria, the results show that our SMC approach
+compares very favorably with MCSQP. More speciﬁcally, we note a drop of performance of the MCSQP
+method compared with the SMC approach as we try to converge more ﬁnely toward the Pareto front
+(see, in particular, column “Target 99%” of Table 7, but this is also visible in the other columns as well
+for most of the test cases). Because of its sequential nature, the SMC approach is able to track much
+more eﬃciently the concentration of the sampling criterion in the search domain, and thus makes it
+possible to reach higher accuracy.
+
+Tables 8 and 9 provide additional results obtained when performing the same study with respectively the
+EMMI and WCPI criteria9 (see Svenson and Santner, 2010; Keane, 2006, respectively). These criteria
+are not primarily designed to address constrained problems, but they can easily be extended to handle
+constraints by calculating them using only feasible values of the objectives, and then multiplying them
+by the probability of satisfying the constraints (as explained in Section 2.3). When no feasible solution
+is available at the start of the optimization procedure, we use the probability of feasibility as a sampling
+criterion, as advised by Gelbart et al. (2014). The conclusions drawn from Table 7 for the extended EHVI
+criterion carry through to the results presented in Tables 8–9. It shows that the SMC algorithm proposed
+in Section 4.2 can be viewed as a contribution of independent interest for optimizing improvement-based
+sampling criteria.
+
+Next we study the inﬂuence on the convergence of the algorithm of the number m = mY of particles used
+in Algorithm 1 for approximating the expected improvement value. In Table 10 we compare the number
+of evaluations required to dominate successively 90%, 95% and 99% of the volume V of Table 6 when
+using diﬀerent numbers of particles. As expected, the overall performances of the algorithm deteriorate
+when the number mY of particles used to approximate the expected improvement decreases. However,
+the algorithm maintains satisfactory convergence properties even with a small number of particles. For
+reference, we have also included results obtained by choosing the evaluation point randomly in the set
+of candidate points. Notice that these results are always much worse than those obtained using the
+sampling criterion with mY = 200. This shows that not all candidate points are equally good, and thus
+conﬁrms that the sampling criterion, even with a rather small value of mY, is eﬀectively discriminating
+between good and bad candidate points.
+
+We observe poor performances of the BMOO algorithm on the OSY test problem, regardless of the
+number of particles that are used to estimate the expected improvement. Figure 8 reveals that this is
+due to the choice of a uniform sampling density on Bo \ Hn as the target density of the SMC algorithm
+used for the approximate computation of the criterion. Indeed, most of the particles do not eﬀectively
+participate to the approximation of the integral, since they lie outside the set of feasible objective values
+(see Figure 7(d)). Further work is required on this topic to propose a better sampling density, that would
+concentrate on objective values that are likely to be feasible (instead of covering uniformly the entire
+non-dominated region Bo \ Hn).
+
+In practice, for problems with a small number of objectives, and especially for bi-objective problems,
+we do not recommend the use of our SMC algorithm for the (approximate) computation of the EHVI
+
+  9 An implementation of the EMMI criterion is available in the STK. An implementation of the WCPI sampling crtiterion
+for bi-objective problems is distributed alongside with Forrester et al.’s book (Forrester et al., 2008).
+
+=== PAGE 25 ===
+                                                                                                        25
+
+
+
+
+
+              Problem        optimizer      Target 90%         Target 95%         Target 99%
+
+                    SMC       30     8.5 (0.6)    30    12.7 (0.7)    30    34.6 (1.3)
+          BNH
+                    MCSQP    30     8.4 (0.6)    30    12.8 (0.7)    30    38.9 (2.2)
+
+                    SMC       30    16.7 (0.9)    30    22.4 (1.0)    30    52.6 (4.1)
+           SRN
+                    MCSQP    30    20.5 (2.4)    30    35.6 (5.9)    0   > 250 (-)
+
+                    SMC       30    35.5 (2.6)    30    44.1 (2.5)    30    71.1 (4.0)
+          TNK
+                    MCSQP    30    43.5 (4.6)    30    71.6 (11.3)    0   > 250 (-)
+
+                    SMC       30    29.0 (1.7)    30    38.2 (3.4)    13   119.8 (53.0)
+          OSY
+                    MCSQP    0   > 250 (-)     0   > 250 (-)     0   > 250 (-)
+
+                    SMC       22    90.9 (62.0)    1      234 (-)      0   > 250 (-)
+              TwoBarTruss
+                    MCSQP    26    88.7 (68.4)    2    162.0 (29.7)   0   > 250 (-)
+
+                    SMC       28   146.5 (41.1)   2    212 (33.9)    0   > 250 (-)
+             WeldedBeam
+                    MCSQP    26   171.3 (46.9)   1     229.0 (-)     0   > 250 (-)
+
+                    SMC       30    12.4 (1.0)    30    19.2 (1.4)    30    83.5 (5.9)
+          CONSTR
+                    MCSQP    30    13.8 (1.4)    30    26.3 (3.3)    0   > 250 (-)
+
+                    SMC       30    48.3 (3.6)    30    80.7 (5.6)    30    139.1 (8.0)
+          WATER
+                    MCSQP    30    53.5 (4.8)    30    88.7 (7.5)    30    164.3 (9.6)
+
+
+Table 7: Results achieved when using either SMC or MCSQP for the optimization of the extended EHVI, on the problems of
+Table 6. We measure the number of function evaluations for dominating successively 90%, 95% and 99% of the volume V . For
+each target, the ﬁrst column contains the number of successful runs over 30 runs. The second column contains the number
+of function evaluations, averaged over the successful runs, with the corresponding standard deviation (in parentheses).
+Dash symbols are used when a value cannot be calculated.
+
+
+
+
+
+                                   Bo
+
+                                      250
+
+
+
+
+                                      200
+
+
+
+
+                                      150
+                             f2
+
+
+                                      100
+
+
+
+
+                                       50
+
+
+
+
+                                        0
+
+                                           -1600          -1200          -800           -400           0
+
+                                                             f1
+
+Fig. 8: An illustration, in the objective domain Yo, of BMOO running on the OSY test problem. The small dots are the
+particles used for the computation of the expected improvement. They are uniformly distributed on the non-dominated
+subset of Bo. Dark disks indicate the non-dominated solutions found so far, light gray disks indicate the dominated ones.
+
+
+
+
+
+criterion since exact and eﬃcient domain-decomposition-based algorithms are available (see Hupkens
+et al., 2014; Couckuyt et al., 2014, and references therein). An in-depth study of the quality of the
+approximation provided by our SMC method, and a comparison with exact methods, is therefore needed
+before more precise recommandations can be made.
+
+=== PAGE 26 ===
+26
+
+
+
+
+
+              Problem        optimizer      Target 90%         Target 95%         Target 99%
+
+                    SMC       30     9.8 (1.1)    30    15.9 (1.5)    30    41.2 (2.8)
+          BNH
+                    MCSQP    30     9.5 (0.7)    30    15.4 (1.4)    30    42.6 (2.4)
+
+                    SMC       30    15.5 (1.2)    30    21.0 (1.4)    30    48.3 (2.8)
+           SRN
+                    MCSQP    30    18.6 (1.8)    30    29.1 (2.7)    30    90.9 (9.0)
+
+                    SMC       30    47.7 (3.5)    30    61.8 (4.4)    30    100.2 (5.4)
+          TNK
+                    MCSQP    30    60.6 (8.2)    30    94.3 (13.2)    5    224.2 (15.0)
+
+                    SMC       30    32.3 (2.9)    30    41.9 (3.9)    25    73.6 (20.8)
+          OSY
+                    MCSQP    0   > 250 (-)     0   > 250 (-)     0   > 250 (-)
+
+                    SMC       28   116.5 (48.5)   3    199.0 (24.1)   0   > 250 (-)
+              TwoBarTruss
+                    MCSQP    26   130.9 (63.9)   1     174.0 (-)     0   > 250 (-)
+
+                    SMC       16   156.6 (50.5)   4    177.0 (40.5)   0   > 250 (-)
+             WeldedBeam
+                    MCSQP    9    161.9 (60.1)   3    156.0 (35.8)   0   > 250 (-)
+
+                    SMC       30    22.1 (2.5)    30    33.8 (3.0)    30    100.9 (8.6)
+          CONSTR
+                    MCSQP    30    18.4 (2.1)    30    30.9 (3.1)    30    154.8 (9.0)
+
+                    SMC       30    60.4 (6.5)    30    93.4 (8.8)    30    153.9 (9.0)
+          WATER
+                    MCSQP    30    68.2 (8.1)    30   103.9 (11.3)   30   172.7 (13.7)
+
+
+           Table 8: Results achieved when using the EMMI criterion. See Table 7 for more information.
+
+
+              Problem        optimizer      Target 90%         Target 95%         Target 99%
+
+                    SMC       30    20.9 (8.9)    30    43.4 (7.6)    30   132.4 (15.4)
+          BNH
+                    MCSQP    30    18.7 (8.2)    30    49.0 (14.2)   30   176.1 (29.1)
+
+                    SMC       30    39.1 (6.0)    30    57.53 (7.5)   30   154.9 (12.8)
+           SRN
+                    MCSQP    20   154.5 (62.1)   1     248.0 (-)     0   > 250 (-)
+
+                    SMC       30    53.3 (6.8)    30    68.3 (6.9)    30   120.8 (13.7)
+          TNK
+                    MCSQP    0   > 250 (-)     0   > 250 (-)     0   > 250 (-)
+
+                    SMC       30    39.7 (5.7)    29    61.5 (22.0)   14   123.0 (41.9)
+          OSY
+                    MCSQP    0   > 250 (-)     0   > 250 (-)     0   > 250 (-)
+
+                    SMC       29    70.1 (40.3)    8    180.4 (40.0)   0   > 250 (-)
+              TwoBarTruss
+                    MCSQP    29    69.6 (47.3)   11   185.2 (53.0)   0   > 250 (-)
+
+                    SMC       0   > 250 (-)     0   > 250 (-)     0   > 250 (-)
+             WeldedBeam
+                    MCSQP    0   > 250 (-)     0   > 250 (-)     0   > 250 (-)
+
+                    SMC       30    40.0 (5.6)    30    60.4 (7.8)    30   212.1 (15.6)
+          CONSTR
+                    MCSQP    30    42.2 (16.0)   26   150.7 (42.8)   0   > 250 (-)
+
+
+           Table 9: Results achieved when using the WCPI criterion. See Table 7 for more information.
+
+
+
+
+6 Conclusions and future work
+
+
+In this article, a new Bayesian optimization approach is proposed to solve multi-objective optimization
+problems with non-linear constraints. The constraints are handled using an extended domination rule
+and a new expected improvement formulation is proposed. In particular, the new formulation makes it
+possible to deal with problems where no feasible solution is available from the start. Several criteria from
+the literature are recovered as special cases.
+
+The computation and optimization of the new expected improvement criterion are carried out using
+sequential Monte Carlo sampling techniques. Indeed, the criterion takes the form of an integral over the
+space of objectives and constraints, for which no closed-form expression is known. Besides, the sampling
+
+=== PAGE 27 ===
+                                                                                                        27
+
+
+
+
+
+           Problem   EHVI                  Target 90%         Target 95%         Target 99%
+
+                SMC (mY = 5000)   30     8.3 (0.7)    30    12.5 (0.5)    30    32.8 (1.0)
+
+                SMC (mY = 1000)   30     8.5 (0.6)    30    12.7 (0.7)    30    34.6 (1.3)
+        BNH
+                SMC (mY = 200)    30     8.8 (0.6)    30    13.1 (0.7)    30    39.2 (2.0)
+
+                     random             30    12.8 (2.7)    30    29.6 (6.0)    30   106.8 (13.2)
+
+                SMC (mY = 5000)   30    16.3 (1.0)    30    21.6 (1.1)    30    47.3 (2.1)
+
+                SMC (mY = 1000)   30    16.7 (0.9)    30    22.4 (1.0)    30    52.6 (4.1)
+         SRN
+                SMC (mY = 200)    30    16.6 (1.3)    30    23.0 (1.9)    30    60.9 (6.9)
+
+                     random             30    30.6 (5.2)    30    51.1 (8.2)    30   146.2 (13.2)
+
+                SMC (mY = 5000)   30    36.2 (4.4)    30    43.4 (3.6)    30    65.1 (3.1)
+
+                SMC (mY = 1000)   30    35.5 (2.6)    30    44.1 (2.5)    30    71.1 (4.0)
+        TNK
+                SMC (mY = 200)    30    37.7 (4.1)    30    48.4 (5.0)    30    87.3 (5.9)
+
+                     random             30    64.0 (10.3)   30    94.2 (12.4)   29   193.3 (27.4)
+
+                SMC (mY = 5000)   30    28.6 (2.0)    30    36.0 (2.8)    22    82.5 (33.5)
+
+                SMC (mY = 1000)   30    29.0 (1.7)    30    38.2 (3.4)    13   119.8 (53.0)
+         OSY
+                SMC (mY = 200)    30    32.4 (3.1)    29    49 (16.0)     5    164.8 (54.6)
+
+                     random             30   140.2 (21.0)   25   203.4 (21.4)   0   > 250 (-)
+
+                SMC (mY = 5000)   30    12.2 (0.7)    30    18.0 (1.0)    30    68.8 (4.7)
+
+                SMC (mY = 1000)   30    12.4 (1.0)    30    19.2 (1.4)    30    83.5 (5.9)
+        CONSTR
+                SMC (mY = 200)    30    12.9 (1.2)    30    21.0 (1.6)    30   109.2 (10.7)
+
+                     random             30    31.1 (6.6)    30    58.1 (8.5)    18   235.1 (11.0)
+
+                SMC (mY = 5000)   30    45.8 (4.0)    30    75.3 (6.2)    30    127 (8.2)
+
+                SMC (mY = 1000)   30    48.3 (3.6)    30    80.7 (5.6)    30    139.1 (8.0)
+        WATER
+                SMC (mY = 200)    30    52.5 (4.5)    30    88.6 (6.0)    30    154.8 (8.8)
+
+                     random             14   223.2 (15.4)   0   > 250 (-)     0   > 250 (-)
+
+Table 10: Results achieved on the problems of Table 6 when using successively mY = 200, 1000 and 5000 particles for
+the approximate computation of the extended EHVI criterion. For reference, results obtained by selecting the evaluation
+point randomly in the pool of candidates points are provided (“random” rows). See Table 7 for more information.
+
+
+
+
+criterion may be highly multi-modal, as is well known in the special case of unconstrained single-objective
+optimization, which makes it diﬃcult to optimize. The proposed sampling techniques borrow ideas from
+the literature of structural reliability for estimating the probability of rare events, and can be viewed as
+a contribution in itself.
+
+We show that the resulting algorithm, which we call BMOO, achieves good results on a set of single-
+objective constrained test problems, with respect to state-of-the-art algorithms. In particular, BMOO
+is able to eﬀectively ﬁnd feasible solutions, even when the feasible region is very small compared to
+the size of the search space and when the number of constraints is high. In the case of multi-objective
+optimization with non-linear constraints, we show that BMOO is able to yield good approximations of
+the Pareto front on small budgets of evaluations.
+
+Several questions are left open for future work. First, our numerical studies reveal that the choice
+of sampling densities in the input domain (as demonstrated by unsatisfactory results on the g18 test
+problem) and in the output domain (as shown on the OSY case) could be improved. Suggestions for
+improvement are proposed in the article and will be the object of future investigations. Second, an in-
+depth study of the quality of the approximation provided by our SMC method, and a comparison with
+exact methods, is needed before recommandations can be made on when to switch between exact and
+approximate calculation of the expected improvement, and how to select the sample size—possibly in
+an adaptive manner—used for the SMC approximation. Last, the choice of the random processes used
+for modeling objective and constraint functions deserves more attention. Stationary Gaussian process
+
+=== PAGE 28 ===
+28
+
+
+
+
+
+models have been found to lack ﬂexibility on some single- and multi-objective cases (g3mod, g10, PVD4,
+TwoBarTruss and WeldedBeam). Several types of models proposed in the literature—warped Gaussian
+processes (Snelson et al., 2004), non-stationary Gaussian processes (see Toal and Keane, 2012, and
+references therein), deep Gaussian processes (Damianou and Lawrence, 2013), etc.—provide interesting
+directions regarding this issue.
+
+
+Acknowledgements This research work has been carried out within the Technological Research Institute SystemX, using
+public funds from the French Programme Investissements d’Avenir.
+
+
+
+References
+
+C. Andrieu and G. O. Roberts. The pseudo-marginal approach for eﬃcient monte carlo computations.
+  The Annals of Statistics, 37(2):697–725, 2009.
+Christophe Andrieu and Johannes Thoms. A tutorial on adaptive mcmc. Statistics and Computing, 18
+  (4):343–373, 2008.
+F. Archetti and B. Betrò. A probabilistic algorithm for global optimization. CALCOLO, 16(3):335–343,
+  1979.
+S.-K. Au and J. L Beck. Estimation of small failure probabilities in high dimensions by subset simulation.
+  Probabilistic Engineering Mechanics, 16(4):263–277, 2001.
+J. Bader and E. Zitzler. Hype: An algorithm for fast hypervolume-based many-objective optimization.
+  Evolutionary Computation, 19(1):45–76, 2011.
+D. C. Bautista. A sequential design for approximating the pareto front using the expected pareto im-
+  provement function. PhD thesis, The Ohio State University, 2009.
+J. Bect, D. Ginsbourger, L. Li, V. Picheny, and E. Vazquez. Sequential design of computer experiments
+   for the estimation of a probability of failure. Statistics and Computing, 22(3):773–793, 2012.
+J. Bect, E. Vazquez, et al. STK: a Small (Matlab/Octave) Toolbox for Kriging. Release 2.4 (to appear),
+  2016. URL http://kriging.sourceforge.net.
+R. Benassi. Nouvel algorithme d’optimisation bayésien utilisant une approche Monte-Carlo séquentielle.
+  PhD thesis, Supélec, 2013.
+R. Benassi, J. Bect, and E. Vazquez. Bayesian optimization using sequential Monte Carlo. In Learning
+  and Intelligent Optimization. 6th International Conference, LION 6, Paris, France, January 16-20,
+  2012, Revised Selected Papers, volume 7219 of Lecture Notes in Computer Science, pages 339–342.
+  Springer, 2012.
+N. Beume.  S-metric calculation by considering dominated hypervolume as klee’s measure problem.
+  Evolutionary Computation, 17(4):477–492, 2009.
+M. Binois and V. Picheny. GPareto: Gaussian Processes for Pareto Front Estimation and Optimization,
+  2015. URL http://CRAN.R-project.org/package=GPareto. R package version 1.0.1.
+G. E. P. Box and D. R. Cox. An analysis of transformations. Journal of the Royal Statistical Society.
+  Series B (Methodological), 26(2):211–252, 1964.
+F. Cérou, P. Del Moral, T. Furon, and A. Guyader. Sequential Monte Carlo for rare event estimation.
+   Statistics and Computing, 22(3):795–808, 2012.
+D. Chafekar, J. Xuan, and K. Rasheed. Constrained multi-objective optimization using steady state
+  genetic algorithms. In Genetic and Evolutionary Computation-GECCO 2003, pages 813–824. Springer,
+  2003.
+C. Chevalier, J. Bect, D. Ginsbourger, E. Vazquez, V. Picheny, and Y. Richet. Fast parallel kriging-based
+  stepwise uncertainty reduction with application to the identiﬁcation of an excursion set. Technometrics,
+  56(4):455–465, 2014.
+A. R. Conn, N. I. M. Gould, and P. Toint. A globally convergent augmented lagrangian algorithm for
+  optimization with general constraints and simple bounds. SIAM Journal on Numerical Analysis, 28
+  (2):545–572, 1991.
+I. Couckuyt, D. Deschrijver, and T. Dhaene. Fast calculation of multiobjective probability of improve-
+  ment and expected improvement criteria for pareto optimization. Journal of Global Optimization, 60
+  (3):575–594, 2014.
+
+=== PAGE 29 ===
+                                                                                                        29
+
+
+
+
+
+A. Damianou and N. Lawrence. Deep gaussian processes. In Proceedings of the Sixteenth International
+  Conference on Artiﬁcial Intelligence and Statistics, pages 207–215, 2013.
+K. Deb, A. Pratap, S. Agarwal, and T. Meyarivan. A fast and elitist multiobjective genetic algorithm:
+  NSGA-II. Evolutionary Computation, IEEE Transactions on, 6(2):182–197, 2002.
+P. Del Moral, A. Doucet, and A. Jasra. Sequential monte carlo samplers. Journal of the Royal Statistical
+  Society: Series B (Statistical Methodology), 68(3):411–436, 2006.
+R. Douc and O. Cappé. Comparison of resampling schemes for particle ﬁltering. In Image and Signal
+  Processing and Analysis, 2005. ISPA 2005. Proceedings of the 4th International Symposium on, pages
+  64–69. IEEE, 2005.
+M. Emmerich. Single- and multiobjective evolutionary design optimization assisted by Gaussian random
+  ﬁeld metamodels. PhD thesis, Technical University Dortmund, 2005.
+M. Emmerich and J. W. Klinkenberg. The computation of the expected improvement in dominated
+  hypervolume of Pareto front approximations. Technical report, Leiden University, 2008.
+M. Emmerich, K. C. Giannakoglou, and B. Naujoks. Single- and multi-objective evolutionary optimiza-
+  tion assisted by Gaussian random ﬁeld metamodels. IEEE Transactions on Evolutionary Computation,
+  10(4):421–439, 2006.
+C. M. Fonseca and P. J. Fleming. Multiobjective optimization and multiple constraint handling with evo-
+  lutionary algorithms. I. A uniﬁed formulation. IEEE Transactions on Systems, Man and Cybernetics.
+  Part A: Systems and Humans, 28(1):26–37, 1998.
+A. I. J. Forrester, A. Sobester, and A. J. Keane. Engineering design via surrogate modelling: a practical
+  guide. John Wiley & Sons, 2008.
+M. A. Gelbart. Constrained Bayesian Optimization and Applications. PhD thesis, Harvard University,
+  Graduate School of Arts and Sciences, 2015.
+M. A. Gelbart, J. Snoek, and R. P. Adams. Bayesian optimization with unknown constraints. arXiv
+  preprint arXiv:1403.5607, 2014.
+D. Ginsbouger and R. Le Riche. Towards Gaussian process-based optimization with ﬁnite time horizon.
+  In Invited talk at the 6th Autumn Symposium of the "Statistical Modelling" Research Training Group,
+  November 21st 2009.
+R. B. Gramacy and H. Lee. Optimization under unknown constraints. In Bayesian Statistics 9. Pro-
+  ceedings of the Ninth Valencia International Meeting, pages 229–256. Oxford University Press, 2011.
+R. B. Gramacy, G. A. Gray, S. Le Digabel, H. K. H. Lee, P. Ranjan, G. Wells, and S. M. Wild. Modeling
+  an augmented lagrangian for blackbox constrained optimization. Technometrics, just accepted.
+D. Hernández-Lobato, J. M. Hernández-Lobato, A. Shah, and R. P. Adams. Predictive entropy search
+   for multi-objective bayesian optimization. arXiv preprint arXiv:1511.05467, 2015a.
+J. M. Hernández-Lobato, M. A. Gelbart, M. W. Hoﬀman, R. P. Adams, and Z. Ghahramani. Predic-
+  tive entropy search for bayesian optimization with unknown constraints. In Proceedings of the 32nd
+  International Conference on Machine Learning, Lille, France, 2015. JMLR: W&CP volume 37, 2015b.
+J. M. Hernández-Lobato, M. A. Gelbart, R. P. Adams, M. W. Hoﬀman, and Z. Ghahramani. A general
+  framework for constrained bayesian optimization using information-based search. TBD, to appear.
+D. Horn, T. Wagner, D. Biermann, C. Weihs, and B. Bischl. Model-based multi-objective optimization:
+  Taxonomy, multi-point proposal, toolbox and benchmark. In Evolutionary Multi-Criterion Optimiza-
+   tion, pages 64–78. Springer, 2015.
+I. Hupkens, M. Emmerich, and A. Deutz. Faster computation of expected hypervolume improvement.
+  arXiv preprint arXiv:1408.7114, 2014.
+S. Jeong and S. Obayashi.  Eﬃcient global optimization (ego) for multi-objective problem and data
+  mining.  In Evolutionary Computation, 2005. The 2005 IEEE Congress on, volume 3, pages 2138–
+  2145, 2005.
+S. Jeong, Y. Minemura, and S. Obayashi. Optimization of combustion chamber for diesel engine using
+  kriging model. Journal of Fluid Science and Technology, 1(2):138–146, 2006.
+Y. Jin.  Surrogate-assisted evolutionary computation: Recent advances and future challenges. Swarm
+  and Evolutionary Computation, 1(2):61–70, 2011.
+S. G. Johnson. The nlopt nonlinear-optimization package (version 2.3). URL http://ab-initio. mit.
+  edu/nlopt, 2012.
+
+=== PAGE 30 ===
+30
+
+
+
+
+
+D. R. Jones, M. Schonlau, and W. J. Welch. Eﬃcient global optimization of expensive black-box func-
+   tions. Journal of Global Optimization, 13(4):455–492, 1998.
+A. J. Keane.  Statistical improvement criteria for use in multiobjective design optimization. AIAA
+  journal, 44(4):879–891, 2006.
+J. Knowles. Parego: a hybrid algorithm with on-line landscape approximation for expensive multiobjec-
+  tive optimization problems. Evolutionary Computation, IEEE Transactions on, 10(1):50–66, 2006.
+J. Knowles and E. J. Hughes. Multiobjective optimization on a budget of 250 evaluations. In Evolutionary
+  Multi-Criterion Optimization, pages 176–190. Springer, 2005.
+H. J Kushner. A new method of locating the maximum point of an arbitrary multipeak curve in the
+  presence of noise. Journal of Fluids Engineering, 86(1):97–106, 1964.
+L. Li. Sequential Design of Experiments to Estimate a Probability of Failure. PhD thesis, Supélec, 2012.
+L. Li, J. Bect, and E. Vazquez. Bayesian Subset Simulation: a kriging-based subset simulation algorithm
+   for the estimation of small probabilities of failure. In Proceedings of PSAM 11 & ESREL 2012, 25-29
+  June 2012, Helsinki, Finland. IAPSAM, 2012.
+J. S. Liu. Monte Carlo strategies in scientiﬁc computing. Springer, 2001.
+J. L. Loeppky, J. Sacks, and W. J. Welch.  Choosing the sample size of a computer experiment: A
+  practical guide. Technometrics, 51(4), 2009.
+J. Mockus. On Bayesian methods of optimization.  In Towards Global Optimization, pages 166–181.
+  North-Holland, 1975.
+J. Mockus.  Bayesian approach to global optimization: theory and applications, volume 37.  Kluwer
+  Academic Publishers, 1989.
+J. Mockus, V. Tiesis, and A. Žilinskas. The application of Bayesian methods for seeking the extremum. In
+  L. C. W. Dixon and Gábor. P. Szegö, editors, Towards Global Optimization, volume 2, pages 117–129,
+  North Holland, New York, 1978.
+A. Oyama, K. Shimoyama, and K. Fujii. New constraint-handling method for multi-objective and multi-
+  constraint evolutionary optimization. Transactions of the Japan Society for Aeronautical and Space
+  Sciences, 50(167):56–62, 2007.
+J. M. Parr, A. J. Keane, A. I. J. Forrester, and C. M. E. Holden. Inﬁll sampling criteria for surrogate-
+  based optimization with constraint handling. Engineering Optimization, 44(10):1147–1166, 2012.
+V. Picheny. A stepwise uncertainty reduction approach to constrained global optimization. In Proceed-
+  ings of the 17th International Conference on Artiﬁcial Intelligence and Statistics (AISTATS), 2014,
+  Reykjavik, Iceland., volume 33, pages 787–795. JMLR: W&CP, 2014a.
+V. Picheny.  Multiobjective optimization using Gaussian process emulators via stepwise uncertainty
+  reduction. Statistics and Computing, DOI:10.1007/s11222-014-9477-x:1–16, 2014b.
+W. Ponweiser, T. Wagner, D. Biermann, and M. Vincze. Multiobjective optimization on a limited budget
+  of evaluations using model-assisted S-metric selection. In Parallel Problem Solving from Nature (PPSN
+  X), volume 5199 of Lecture Notes in Computer Science, pages 784–794. Springer, 2008.
+M. J. D. Powell. A direct search optimization method that models the objective and constraint functions
+  by linear interpolation. In Advances in optimization and numerical analysis, pages 51–67. Springer,
+  1994.
+T. Ray, K. Tai, and K. C. Seow.  Multiobjective design optimization by an evolutionary algorithm.
+  Engineering Optimization, 33(4):399–424, 2001.
+R. G. Regis. Constrained optimization by radial basis function interpolation for high-dimensional ex-
+  pensive black-box problems with infeasible initial points. Engineering Optimization, 46(2):218–243,
+  2014.
+C. Robert and G. Casella. Monte Carlo statistical methods. Second Edition. Springer, 2004.
+Gareth O Roberts and Jeﬀrey S Rosenthal. Examples of adaptive mcmc. Journal of Computational and
+  Graphical Statistics, 18(2):349–367, 2009.
+T. J. Santner, B. J. Williams, and W. Notz. The design and analysis of computer experiments. Springer,
+  2003.
+M. J. Sasena.  Flexibility and eﬃciency enhancements for constrained global design optimization with
+  kriging approximations. PhD thesis, University of Michigan, 2002.
+M. J. Sasena, P. Papalambros, and P. Goovaerts. Exploration of metamodeling sampling criteria for
+  constrained global optimization. Engineering Optimization, 34(3):263–278, 2002.
+
+=== PAGE 31 ===
+                                                                                                        31
+
+
+
+
+
+M. Schonlau, W. J. Welch, and D. R. Jones. Global versus local search in constrained optimization of
+  computer models. In New Developments and Applications in Experimental Design: Selected Proceedings
+  of a 1997 Joint AMS-IMS-SIAM Summer Conference, volume 34 of IMS Lecture Notes-Monographs
+  Series, pages 11–25. Institute of Mathematical Statistics, 1998.
+K. Shimoyama, K. Sato, S. Jeong, and S. Obayashi. Updating kriging surrogate models based on the
+  hypervolume indicator in multi-objective optimization. Journal of Mechanical Design, 135(9):094503,
+  2013.
+E. Snelson, C. E. Rasmussen, and Z. Ghahramani. Warped gaussian processes.  Advances in neural
+  information processing systems, 16:337–344, 2004.
+M. L. Stein. Interpolation of Spatial Data: Some Theory for Kriging. Springer, 1999.
+J. D. Svenson and T. J. Santner.  Multiobjective optimization of expensive black-box functions via
+  expected maximin improvement.  Technical report, Tech. rep., 43210, Ohio University, Columbus,
+  Ohio, 2010.
+D. J. J. Toal and A. J. Keane. Non-stationary kriging for design optimization. Engineering Optimization,
+  44(6):741–765, 2012.
+E. Vazquez and J. Bect. A new integral loss function for Bayesian optimization.  arXiv preprint
+  arXiv:1408.4622, 2014.
+J. Villemonteix, E. Vazquez, and E. Walter. An informational approach to the global optimization of
+  expensive-to-evaluate functions. Journal of Global Optimization, 44(4):509–534, 2009.
+T. Wagner, M. Emmerich, A. Deutz, and W. Ponweiser. On expected-improvement criteria for model-
+  based multi-objective optimization. In Parallel Problem Solving from Nature, PPSN XI. 11th Inter-
+  national Conference, Krakov, Poland, September 11-15, 2010, Proceedings, Part I, volume 6238 of
+  Lecture Notes in Computer Science, pages 718–727. Springer, 2010.
+B. J. Williams, T. J. Santner, W. I. Notz, and J. S. Lehman. Sequential design of computer experiments
+   for constrained optimization. In T. Kneib and G. Tutz, editors, Statistical Modelling and Regression
+  Structures, pages 449–472. Physica-Verlag HD, 2010.
+C. K. I. Williams and C. Rasmussen. Gaussian processes for machine learning. the MIT Press, 2(3):4,
+  2006.
+Q. Zhang, W. Liu, E. Tsang, and B. Virginas. Expensive multiobjective optimization by MOEA/D with
+  gaussian process model. Evolutionary Computation, IEEE Transactions on, 14(3):456–474, 2010.
+E. Zitzler, M. Laumanns, and L. Thiele. SPEA2: Improving Strength Pareto Evolutionary Algorithm.
+  In Evolutionary Methods for Design, Optimisation and Control with Application to Industrial Prob-
+  lems (EUROGEN 2001), pages 95–100. International Center for Numerical Methods in Engineering
+  (CIMNE), 2002.
+
+
+
+A On the bounded hyper-rectangles Bo and Bc
+
+
+We have assumed in Section 3 that Bo and Bc are bounded hyper-rectangles; that is, sets of the form
+
+                                    Bo =  y ∈Yo; ylowo  ≤y ≤yuppo      ,
+                                      Bc =  y ∈Yc; ylowc  ≤y ≤yuppc      ,
+
+for some ylowo   , yuppo  ∈Yo and ylowc    , yuppc   ∈Yc, with the additional assumption that ylowc,j < 0 < yuppc,j  for all j ≤q.
+Remember that upper bounds only where required in the unconstrained case discussed in Section 2.2. To shed some light
+on the role of these lower and upper bounds, let us now compute the improvement I1(X1) = |H1| brought by a single
+evaluation.
+
+If X1 is not feasible, then
+                                                   q
+                                                                     γj                  1−γj
+                              |H1| = |Bo|  · Y  yuppc,j −ylowc,j     yuppc,j −ξc,j(X1)                                 (34)
+                                        j=1
+where γj = 1ξc,j(X1)≤0. It is clear from the right-hand side of (34) that both Bo and Bc have to be bounded if we want
+|H1| < +∞for any γ = (γ1, , . . . , γq) ∈{0, 1}q. Note, however, that only the volume of Bo actually matters in this
+expression, not the actual values of ylowo  and yuppo    . Equation (34) also reveals that the improvement is a discontinuous
+function of the observations: indeed, the jth term in the product jumps from yuppc,j  to yuppc,j −ylowc,j > yuppc,j  when ξc,j(X1)
+
+=== PAGE 32 ===
+32
+
+
+
+
+goes from 0+ to 0. The increment −ylowc,j can be thought of as a reward associated to ﬁnding a point which is feasible with
+respect to the jth constraint.
+
+
+The value of |H1| when X1 is feasible is
+
+               |H1| = |Bo| ·  |Bc| − B−c  + Y  min  ξo,j(X1), yuppo,j  −max  ξo,j(X1), ylowo,j       · B−c   ,           (35)
+                                        j≤p
+
+where B−c = Qqj=1 ylowc,j   is the volume of the feasible subset of Bc, B−c = Bc ∩]−∞; 0]q. The ﬁrst term in the right-hand
+side of (35) is the improvement associated to the domination of the entire unfeasible subset of B = Bo × Bc; the second
+term measures the improvement in the space of objective values.
+
+
+
+B An adaptive procedure to set Bo and Bc
+
+
+This section describes the adaptive numerical procedure that is used, in our numerical experiments, to deﬁne the hyper-
+rectangles Bo and Bc. As said in Section 3.3, these hyper-rectangles are deﬁned using estimates of the range of the objective
+and constraint functions, respectively. To this end, we will use the available evaluations results, together with posterior
+quantiles provided by our Gaussian process models on the set of candidate points Xn (deﬁned in Section 4.2).
+
+More precisely, assume that n evaluation results ξ(Xi), 1 ≤i ≤n, are available. Then, we deﬁne the corners of Bo by
+
+            
+                          ylowo,i,n = min mini≤n ξo,i(Xi), minx∈Xn bξo, i, n(x) −λoσo, i, n(x)   ,                                                                                                                                (36)
+                        yuppo,i,n = max maxi≤n ξo,i(Xi), maxx∈Xn bξo, i, n(x) + λoσo, i, n(x)   ,            
+
+for 1 ≤i ≤p, and the corners of Bc by
+
+            
+                         ylowc,j,n = min  0, mini≤n ξc,j(Xi), minx∈Xn bξc, j, n(x) −λcσc, j, n(x)   ,                                                                                                                                (37)
+                       yuppc,j,n = max  0, maxi≤n ξc,j(Xi), maxx∈Xn bξc, j, n(x) + λcσc, j, n(x)   ,            
+
+for 1 ≤j ≤q, where λo and λc are positive numbers.
+
+
+
+
+C Mono-objective benchmark result tables
+
+
+In Section 5.3, only the best results for both the “Local” and the “Regis” groups of algorithms were shown. In this Appendix,
+we present the full results. Tables 11 and 12, and Tables 13 and 14 present respectively the results obtained with the local
+optimization algorithms and the results obtained by Regis (2014) on the single-objective benchmark test problems (see
+Table 1). Table 11 and Table 12 show the performances for ﬁnding feasible solutions and for reaching the targets speciﬁed
+in Table 1 for the COBYLA, Active-Set, Interior-Point and SQP algorithms. Similarly, Table 13 and Table 14 show
+the performances for ﬁnding feasible solutions and for reaching the targets for the COBRA-Local, COBRA-Global and
+Extended-ConstrLMSRBF algorithms of Regis (2014).
+
+
+
+
+D Modiﬁed g3mod, g10 and PVD4 test problems
+
+
+We detail here the modiﬁed formulations of the g3mod, g10 and PVD4 problems that were used in Section 5.3 to overcome
+the modeling problems with BMOO. Our modiﬁcations are shown in boldface. The rationale of the modiﬁcations is to
+smooth local jumps.
+
+
+ – modiﬁed-g3mod problem
+                                 √
+                                           f(x) = −plog((  d)d Qdi=1 xi)0.1
+                                              c(x) = (Pdi=1 x2i ) −1
+
+=== PAGE 33 ===
+                                                                                                        33
+
+
+
+
+
+        Pbm       COBYLA             active-set           interior-point        SQP
+           g1        30    52.3 (102.3)   30     15.0 (0.0)    30    128.4 (27.8)   30     15.0 (0.0)
+          g3mod    28   386.1 (645.8)   30   643.2 (248.9)   30    342.3 (66.3)   30    794.3 (53.7)
+          g5mod    22    30.7 (23.0)    30     35.0 (5.5)    30    41.3 (16.9)    30    38.5 (10.5)
+           g6        26    39.7 (12.7)    30     29.7 (5.0)    30    99.7 (14.3)    30     32.6 (5.4)
+           g7        28   162.4 (175.7)   30    109.4 (11.2)   30    146.0 (18.1)   30    107.6 (9.3)
+           g8        28    53.3 (77.1)    28     17.6 (5.0)    30     12.1 (7.7)    30     19.6 (8.5)
+           g9        25    95.2 (104.7)   30    313.7 (84.4)   30    170.9 (42.9)   30    194.5 (60.2)
+           g10       2      14.5 (3.5)     9     53.6 (41.9)    12   469.8 (393.8)   25   144.6 (132.3)
+          g13mod   30    53.9 (68.8)    30    74.0 (59.5)    30    21.4 (17.1)    30    69.4 (62.4)
+           g16       27    31.5 (20.4)    30    38.0 (15.0)    22   100.9 (160.3)   30    40.7 (17.1)
+           g18       26   345.0 (275.7)   30    114.5 (41.5)   30    70.3 (22.2)    30    101.9 (19.8)
+           g19       19    31.4 (19.5)    30     21.8 (7.5)    30    291.3 (57.9)   30     19.7 (6.1)
+           g24       30     7.7 (10.2)    30      5.2 (5.3)     30      4.0 (3.5)     30      5.1 (5.2)
+          SR7      29    30.0 (50.1)    30     27.5 (3.9)    30    78.6 (23.1)    30     27.1 (3.6)
+        WB4     27    71.8 (82.5)    30    125.7 (71.0)   30    93.5 (48.9)    30    76.6 (21.9)
+        PVD4    12    50.8 (70.2)    3     51.3 (27.7)    30    59.1 (43.5)    26      7.6 (4.8)
+
+
+Table 11: Number of evaluations to ﬁnd a ﬁrst feasible point for the COBYLA, Active-Set, Interior-Point and SQP local
+optimization algorithms. See Table 2 for conventions.
+
+
+
+
+        Pbm       COBYLA              active-set           interior-point        SQP
+           g1        7     212.9 (225.8)    6     22.0 (7.7)    20    349.7 (57.0)    6      22.0 (7.7)
+         g3mod    16   1312.3 (1123.6)   24   760.5 (79.8)   30    356.9 (65.1)   30    794.3 (53.7)
+         g5mod    22      53.4 (20.3)     30    35.8 (4.3)    30    54.8 (11.7)    30     41.8 (7.5)
+           g6        26      41.0 (11.1)     30    29.7 (5.0)    30    99.7 (14.3)    30     32.6 (5.4)
+           g7        20    495.5 (461.3)    30   109.4 (11.2)   30    147.2 (18.2)   30    107.6 (9.3)
+           g8        4      79.5 (84.6)     2     30.5 (2.1)    18    59.3 (87.0)    4     55.8 (27.0)
+           g9        22    144.9 (143.7)    30   334.5 (84.0)   30    179.3 (42.0)   30    194.5 (60.2)
+           g10       0            - (-)        0          - (-)       0           - (-)       18   658.3 (316.7)
+          g13mod   23    191.9 (209.7)    24   153.9 (46.6)   25    122.5 (70.3)   22    147.6 (75.1)
+           g16       27      60.0 (65.2)     14    85.1 (41.1)   13   400.0 (242.1)   30    152.2 (53.2)
+           g18       14    383.0 (389.3)    21   101.0 (30.2)   21    149.1 (39.4)   21    97.5 (23.8)
+           g19       16    912.1 (685.8)    30    61.3 (12.4)   30    335.5 (65.4)   30    61.3 (12.4)
+           g24       18      17.5 (8.9)     17    14.7 (3.9)    16     10.4 (5.3)    17     16.4 (5.3)
+         SR7      28      62.5 (52.1)     30    27.5 (3.9)    30    80.2 (22.1)    30     27.1 (3.6)
+       WB4     24    247.1 (176.2)    29   162.0 (73.1)   30    168.2 (94.4)   30    78.3 (18.0)
+        PVD4     2      58.0 (35.4)     3    54.0 (25.1)   26   146.7 (115.2)   23    54.7 (27.5)
+
+
+Table 12: Number of evaluations to reach the target for the COBYLA, Active-Set, Interior-Point and SQP local opti-
+mization algorithms. See Table 2 for conventions.
+
+
+
+
+ – modiﬁed-g10 problem
+
+                 f(x) = x1 + x2 + x3
+                       =                              +                                   −1                                  c1(x)                                         0.0025(x4                                                   x6)
+                       =                              +                                      −1                                  c2(x)                                         0.0025(x5                                                 x7                                          −x4)                                                  c3(x) = 0.01(x8 −x5) −1
+                       =                                                                  −83333.333)7                                  c4(x)                                         plog(100x1                                        −x1x6                                   + 833.33252x4
+                       =                                        +                                  c5(x)                                        plog(x2x4                                       −x2x7                                               −1250x4                                                                  1250x5)7
+                       =                                        +                                                                  1250000)7                 c6(x)                                        plog(x3x5                                       −x3x8                                               −2500x5
+
+ – modiﬁed-PVD4 problem
+
+                f(x) = 0.6224x1x3x4 + 1.7781x2x23 + 3.1661x21x4 + 19.84x21x3
+                c1(x) = −x1 + 0.0193x3
+                               c2(x) = −x2 + 0.00954x3
+                c3(x) = plog(−πx23x4 −4/3πx33 + 1296000)7
+
+=== PAGE 34 ===
+34
+
+
+
+
+
+              Pbm     COBRA-Local   COBRA-Global   Extended-ConstrLMSRBF
+                   g1        30    15.0 (0.0)   30    15.0 (0.0)   30         19.1 (0.4)
+                 g3mod    30    23.5 (0.2)   30    23.5 (0.2)   30         31.2 (0.3)
+                 g5mod    30     6.4 (0.1)    30     6.4 (0.1)    30          9.6 (0.3)
+                   g6        30    10.9 (0.3)   30    10.9 (0.3)   30         11.9 (0.2)
+                   g7        30    47.5 (4.6)   30    47.5 (4.7)   30         39.8 (2.9)
+                   g8        30     6.5 (0.2)    30     6.5 (0.2)    30          5.2 (0.2)
+                   g9        30    21.5 (1.9)   30    21.5 (1.9)   30         23.1 (2.3)
+                   g10       30    22.8 (1.5)   30    22.8 (1.5)   30         51.1 (6.5)
+                 g13mod   30     9.4 (0.8)    30     9.4 (0.8)    30          8.6 (0.7)
+                   g16       30    14.7 (2.4)   30    14.7 (2.4)   30         19.6 (1.8)
+                   g18       30   108.6 (6.5)   30   108.6 (6.5)   30        122.0 (5.6)
+                   g19       30    16.5 (0.5)   30    16.5 (0.5)   30         20.8 (0.8)
+                   g24       30     1.3 (0.1)    30     1.3 (0.1)    30          1.3 (0.1)
+                SR7      30     9.5 (0.1)    30     9.5 (0.1)    30         12.4 (0.4)
+             WB4     30    37.4 (5.9)   30    37.4 (5.9)   30         25.0 (4.1)
+              PVD4    30     7.9 (0.4)    30     7.9 (0.4)    30         10.4 (0.7)
+
+
+Table 13: Number of evaluations to ﬁnd a ﬁrst feasible point for the COBRA-Local, COBRA-Global and Extended-
+ConstrLMSRBF optimization algorithms. These results are taken from (Regis, 2014).See Table 2 for conventions.
+
+
+
+
+             Pbm      COBRA-Local    COBRA-Global   Extended-ConstrLMSRBF
+                  g1        7     387.8 (-)    30   125.2 (15.3)   0     > 500 (-)
+                g3mod    6     451.1 (-)     6     440.0 (-)    30        141.7 (8.6)
+                g5mod    30    12.9 (0.5)    30    16.6 (1.8)    30         40.3 (1.4)
+                  g6        30    53.6 (14.0)   30    62.5 (10.5)   26         101.2 (-)
+                  g7        30   199.5 (20.7)   30    99.8 (5.7)    30        264.5 (34.2)
+                  g8        30    30.3 (2.8)    30    31.2 (2.5)    30         46.2 (6.2)
+                  g9        28     275.5 (-)    30   176.4 (26.3)   29         294.0 (-)
+                  g10       30   276.4 (43.6)   29     193.7 (-)    24         394.3 (-)
+                g13mod   30   221.7 (35.6)   30   169.0 (19.1)   30        146.4 (29.2)
+                  g16       30    38.8 (9.3)    30    46.3 (13.5)   30         38.4 (3.6)
+                  g18       24     195.9 (-)    23     212.8 (-)    21         276.0 (-)
+                  g19       30   698.5 (75.3)   30   850.9 (70.6)   0     > 1000 (-)
+                  g24       30     9.0 (0.0)    30     9.0 (0.0)    30         91.9 (6.0)
+               SR7      30    35.0 (2.7)    30    33.5 (1.6)    0     > 500 (-)
+            WB4     30   164.6 (12.2)   30   202.0 (13.0)   30        238.6 (20.0)
+              PVD4    28     212.2 (-)    30   155.4 (38.2)   29         263.5 (-)
+
+
+Table  14: Number  of  evaluations  to  reach  the  target  for  the COBRA-Local, COBRA-Global and Extended-
+ConstrLMSRBF optimization algorithms. These results are taken from (Regis, 2014). See Table 2 for conventions.
+
+
+
+
+Note that the above deﬁned problems make use of the plog function deﬁned below (see Regis (2014)).
+
+
+                                                        log(1 + x)    if x ≥0
+                                         plog(x) =
+                                               −log(1 −x) otherwise

@@ -1,0 +1,1313 @@
+
+=== PAGE 1 ===
+                                                   Transportation Research Part B 124 (2019) 18–43
+
+
+
+                                      Contents lists available at ScienceDirect
+
+                    Transportation Research Part B
+
+
+                                      journal homepage: www.elsevier.com/locate/trb
+
+
+
+High-dimensional oﬄine origin-destination (OD) demand
+calibration for stochastic traﬃc simulators of large-scale road
+networks
+
+Carolina Osorio
+
+Civil and Environmental Engineering Department, Massachusetts Institute of Technology, Oﬃce 1-232, Cambridge, Massachusetts 02139,
+USA
+
+
+
+a r t i c l e    i n f o             a b s t r a c t
+
+
+Article history:                                   This  paper  considers  high-dimensional  oﬄine  calibration  problems  for  large-scale
+Received 27 October 2017                       simulation-based network models. We propose a metamodel simulation-based optimiza-
+Revised 14 January 2019                          tion (SO) approach. The proposed method is formulated and validated on a simple syn-
+Accepted 15 January 2019
+                                                   thetic toy network. It is then applied to a high-dimensional case study of a large-scale
+Available online 16 April 2019
+                                            Singapore network. Compared to two benchmark methods, a derivative-free pattern search
+                                     method and the SPSA method, the proposed method improves the objective function es-
+                                             timates by two orders of magnitude. Moreover, this improvement is achieved after only 2
+                                             simulation runs. Hence, the proposed method is computationally eﬃcient.
+                                           The main idea of the proposed approach is to embed, within the SO algorithm, infor-
+                                         mation from an analytical (i.e., lower-resolution) yet differentiable and tractable network
+                                           model. It is this analytical structural information that enables the SO algorithm to become
+                                          both suitable for high-dimensional problems and computationally eﬃcient. For a network
+                                          with n links, the analytical network model is implemented as a system of n nonlinear
+                                               equations. Hence, it scales linearly with the number of links in the network and indepen-
+                                              dently of link attributes (such as link length) and of the dimension of the route choice
+                                                         set.
+                                                              © 2019 Published by Elsevier Ltd.
+
+
+
+
+
+1. Introduction
+
+
+   High-resolution urban traﬃc and mobility data is becoming increasingly available worldwide. This has sparked an in-
+creased interest in the development of traﬃc models to inform the design and the operations of urban mobility networks.
+Additionally, both the supply and the demand of our transportation systems are becoming more complex (e.g., with vehicle-
+to-vehicle and vehicle-to-infrastructure communications). This is leading to more sophisticated and more intricate traﬃc
+models. Nonetheless, in order to enable the use of this new generation of higher resolution traﬃc models to inform prac-
+tice, there is a pressing need to provide practitioners with systematic tools that enable the adequate calibration and vali-
+dation of these models. The problem of model calibration has been widely studied in the literature. Nonetheless, there is a
+lack of algorithms that can eﬃciently address the diﬃcult (e.g., high-dimensional, simulation-based, non-convex) calibration
+problems faced in practice.
+
+
+
+
+    E-mail address: osorioc@mit.edu
+
+
+https://doi.org/10.1016/j.trb.2019.01.005
+0191-2615/© 2019 Published by Elsevier Ltd.
+
+=== PAGE 2 ===
+                                                         C. Osorio / Transportation Research Part B 124 (2019) 18–43                                         19
+
+
+Table 1
+Recent demand calibration literature overview. Table adapted from Zhang and Osorio (2019) .
+
+                     OD   Joint   Online  Oﬄine   Simulation-  Analytical Time-      Nodes   Links    Dimension  Other ﬁeld data
+                                                       based                dependency
+  Kim et al. (2001)      ✓          ✓          ✓                   9       14      8
+  Tavana (2001)        ✓          ✓    ✓           ✓          178     441
+  Zhou et al. (2003)      ✓          ✓    ✓           ✓          31      80
+  Antoniou (2004)         ✓   ✓        ✓           ✓          15 on/off-ramps  80           Speed, density
+  Bierlaire and Crittin (2004) ✓     ✓        ✓           ✓         296     618     627
+  Jha et al. (2004)      ✓ 1          ✓    ✓           ✓          1479    3756    41,906
+  Kattan and Abdulhai (2006) ✓          ✓    ✓           ✓         30      50      400
+  Nie (2006)         ✓          ✓          ✓                    17      23      4              Link-to-link counts,
+                                                                                                                         path travel time
+  Zhou and          ✓          ✓    ✓           ✓          31      80                      Link-to-link counts
+  Mahmassani (2006)
+  Balakrishna et al. (2007)     ✓       ✓    ✓           ✓         243     606     4629
+  Hazelton (2008)       ✓          ✓          ✓     ✓          21      50      1190
+  Zhang et al. (2008)     ✓          ✓          ✓     ✓          29 on/off-ramps  928         Subpath travel time
+  Lee and Ozbay (2009)    ✓          ✓    ✓           ✓          A one-way                Speed
+                                                                                                freeway
+  Vaze et al. (2009)        ✓       ✓    ✓           ✓         825     1767    6470        Subpath travel time
+  Huang (2010)           ✓   ✓        ✓           ✓         56      85      638          Speed, density
+  Cipriani et al. (2011)    ✓          ✓    ✓           ✓         221     734                 Speed
+  Flötteröd et al. (2011)    ✓          ✓    ✓           ✓           24,180   60,492   187,484
+  Frederix et al. (2011)    ✓          ✓          ✓     ✓         39      56
+  Verbas et al. (2011)     ✓          ✓    ✓           ✓          28,406  6 8,4 90  10 6 -10 8
+  Ben-Akiva et al. (2012)      ✓       ✓    ✓           ✓          1698    3180    69,093       Link travel time
+  Lu et al. (2015)          ✓       ✓    ✓           ✓          831     1040    373,646
+  Tympakianaki et al. (2015) ✓          ✓    ✓           ✓           N.A.     1101    1848
+  Zhang and Osorio (2019)  ✓          ✓    ✓                                   11,345   24,335  2585
+  Osorio (this paper)     ✓          ✓    ✓                              924     1150    4050
+
+1 Demand parameters of driver behavior and route choice models are also calibrated.
+
+
+
+
+   This paper focuses on the oﬄine calibration of demand, as deﬁned by origin-destination (OD) matrices, for simulation-
+based traﬃc models. In general, the problem of calibrating demand for simulation-based models aims to identify demand
+inputs for the simulator that minimize a distance function between network performance estimates (e.g., link ﬂows, link
+speeds, link travel times) obtained from ﬁeld measurements and those obtained via simulation.
+  We distinguish between the following two problems: (i) general OD estimation problems (also known as travel demand
+estimation problems), where the outputs are stand-alone OD matrices that can be used for a variety of planning and opera-
+tional network analysis, and (ii) model calibration problems, where the goal is to calibrate (or estimate) the inputs (such as
+the demand inputs speciﬁed as OD matrices) of a speciﬁc traﬃc model and the output is a calibrated traﬃc model that can
+itself be used for analysis. Traﬃc models have a variety of demand and supply parameters that require calibration. Hence,
+one implication of this distinction is that for the second class of problems (calibration problems) the values of the calibrated
+input model parameters should not be interpreted in isolation. In particular, the calibrated OD matrix should not be used as
+a stand-alone OD matrix for planning purposes. This is because it is calibrated conditional on the values of the other input
+model parameters (e.g., route choice model coeﬃcients).
+   The two classes of problems often have common mathematical formulations. In particular, the ﬁrst class can be formu-
+lated with the use of a traﬃc model. Since it is an underdetermined problem (i.e., there is an observability issue), the use
+of a traﬃc model serves to constrain the solution set in order to regularize the problem. In other words, the use of a model
+further constrains the problem by adding behavioral assumptions (e.g., route choice) or network knowledge.
+   This paper focuses on the second class of problems. Our goal is to calibrate the OD matrix input of a traﬃc simulator,
+which is then to be used to inform network planning and operations decisions. A recent review of general OD estimation
+problems (i.e., not limited to model calibration algorithms) is given in Cascetta et al. (2013) .
+  A detailed problem formulation is given in Section 2.1 . The goal of this paper is to design an OD calibration algorithm
+suitable for high-dimensional problems and large-scale networks. Moreover, the aim is to design a computationally eﬃcient
+algorithm that can identify good quality solutions within few simulation runs. In practice, calibration algorithms are used
+within tight computational budgets  (i.e., few simulation runs are carried out). Hence, the design of eﬃcient algorithms
+contributes to current, and pressing, needs of practitioners.
+  A review of the recent OD calibration literature is provided in Zhang and Osorio (2019) . Table 1 , adapted from Zhang and
+Osorio (2019) , summarizes recent OD calibration literature. It has been expanded to include this paper in the last row of
+the table. For each paper  (i.e., each row), the table indicates whether the work focuses on: (i) OD calibration or on the
+joint calibration of OD’s along with other demand and supply parameters, (ii) online or oﬄine calibration, (iii) whether a
+time-dependent (i.e., dynamic) formulation is addressed. For the largest case study of each paper, the table indicates the
+number of nodes, the number of links and the dimension of the decision vector. Table entries are left empty when the
+
+=== PAGE 3 ===
+20                                                       C. Osorio / Transportation Research Part B 124 (2019) 18–43
+
+
+corresponding dimensions are not directly reported in the papers. All papers use counts as ﬁeld data. The last column of
+the table indicates whether additional types of ﬁeld data are also used.
+   The most common approach to the calibration of OD matrices for simulation-based traﬃc models has been the use
+of general-purpose optimization algorithms. The Stochastic Perturbation Simultaneous Approximation (SPSA) algorithm of
+Spall (1992, 2003) has been extensively used ( Balakrishna et  al., 2007; Vaze et  al., 2009; Lee and Ozbay, 2009; Cipriani
+et al., 2011; Ben-Akiva et al., 2012 ) and more recently extended to improve its eﬃciency ( Cipriani et al., 2011; Cantelmo
+et  al., 2014; Lu et  al., 2015; Tympakianaki et  al., 2015; Antoniou et  al., 2015 ). The genetic algorithm (GA) has also been
+commonly used ( Kim et al., 2001; Stathopoulos and Tsekeris, 2004; Kattan and Abdulhai, 2006; Vaze et al., 2009 ). These
+commonly used general-purpose algorithms are guaranteed to achieve asymptotic convergence properties for a broad class
+of problems (e.g., non-transportation problems). Nonetheless, this generality comes with a lack of computational eﬃciency.
+In other words, the algorithms are not designed to identify good quality solutions fast  (i.e., within tight computational
+budgets or few simulation runs). Nonetheless, when used to address OD calibration problems, they are typically used within
+tight computational budgets. There is a current need to design eﬃcient calibration algorithms.
+   In the broader ﬁeld of OD estimation (not limited to the calibration of traﬃc models), there has been a long-standing
+and growing interest in the design of methods that are both more eﬃcient and also more scalable. This has been mostly
+driven by challenges in the ﬁeld of oﬄine dynamic as well as real-time OD estimation ( Bierlaire and Crittin, 2004; Djukic
+et al., 2012; Prakash et al., 2018 ).
+   This paper proposes to achieve computational eﬃciency by designing algorithms speciﬁcally tailored for calibration prob-
+lems. More speciﬁcally, we propose to embed within the algorithm analytical and differentiable problem-speciﬁc structural
+information that enables the algorithm to identify good quality solutions within few simulation runs. The main idea, which
+we have successfully used for other continuous transportation problems (e.g., signal control ( Chong and Osorio, 2018; Osorio
+and Nanduri, 2015b ), congestion pricing ( Osorio and Atastoy, 2019 )), is to formulate, and embed within the algorithm, an
+analytical network model that provides an approximation of the (simulation-based) mapping between the decision vector
+and the objective function. For a calibration problem, the mapping approximates the relationship between the calibration
+vector (e.g., OD matrix) and the simulation-based components of the objective function (expected link ﬂows).
+   The general challenges of designing simulation-based optimization (SO) algorithms apply to the design of SO calibration
+algorithms. Namely, the simulator is computationally costly to evaluate, the SO objective function is non-convex, and often
+non-differentiable, with many local minima. The calibration problem brings two additional challenges. First, the problem is
+high-dimensional. The dimension of the decision vector is often in the order of several thousand. In continuous SO, prob-
+lems with dimension 200 are considered large-scale ( Wang et al., 2016 ). Hence, there is a lack of, and a need for, algorithms
+that are both eﬃcient and suitable for high-dimensional problems. Second, the formulation of an analytical mapping that
+approximates the OD matrix to the expected link ﬂows is particularly challenging due to the need to provide an approxi-
+mation of traﬃc assignment that is both analytical, differentiable, scalable and tractable (i.e., can be evaluated eﬃciently for
+large-scale networks). These challenges are described in more detail in Sections 2.1 and 2.2 .
+   Our recent work in this area ( Zhang and Osorio, 2019 ) has also followed these ideas, yet it has proposed the use of
+an (approximate) analytical mapping with exogenous assignment. It has shown, for a large-scale Berlin case study, that
+the analytical information from the analytical network model provides structural information needed to yield an eﬃcient
+algorithm. Nonetheless, for general networks with elaborate traﬃc management strategies (e.g., congestion pricing), the use
+of a mapping with endogenous assignment is more suitable. For instance, the case study of this paper considers a Singapore
+network with congestion pricing. Thus, the use of an analytical network model with endogenous assignment is appropriate.
+The methodological differences between the methodology proposed in this paper and that of our recent demand calibration
+work ( Zhang and Osorio, 2019; Zhang et al., 2017 ) are detailed after the proposed methodology is presented in Section 2.2 .
+   This paper uses the metamodel SO algorithm of Osorio and Bierlaire (2013) , which builds upon the derivative-free trust-
+region (TR) algorithm of Conn et al. (2009) . Computational eﬃciency is achieved through the formulation and use of an
+analytical and differentiable metamodel that approximates the mapping between the OD matrix and expected link ﬂows,
+allowing for endogenous traﬃc assignment.
+   This paper proposes a methodology to calibrate the OD matrix input of a traﬃc simulator, which is then to be used to
+inform network planning and operations decisions. The traﬃc simulator we use is a mesoscopic dynamic traﬃc model. The
+simulator deﬁnes demand as a set of time-dependent OD matrices. This paper focuses on the estimation of an OD matrix for
+a single time period. Its extension to simultaneously estimate multiple OD matrices is given in Osorio (2019) . We propose a
+methodology that enables high-dimensional oﬄine OD matrix calibration problems for large-scale simulation-based network
+models to be addressed in a computationally eﬃcient way. The proposed method is applied to a high-dimensional problem
+(4050 decision variables) for a congested large-scale network of Singapore. More speciﬁcally, the main contributions of this
+paper are the following.
+
+
+ • Computational eﬃciency. For all algorithmic runs of the Singapore case study, the proposed method identiﬁes points
+   with objective function estimates that are reduced (i.e., improved) by two orders of magnitude compared to those of
+   the initial points. This is achieved within 2 simulation runs (i.e., after 2 demand points are simulated). Hence, the pro-
+   posed method is computationally eﬃcient. The method is compared to a general-purpose derivative-free algorithm and
+   to the SPSA (Simultaneous Perturbation Stochastic Approximation) algorithm, which upon depletion of the computational
+   budget (i.e., after 20 points are simulated) yield average improvements of 4.4% and 1.4%, respectively. Experiments with
+
+=== PAGE 4 ===
+                                                         C. Osorio / Transportation Research Part B 124 (2019) 18–43                                        21
+
+
+   larger computational budgets are also carried out. They indicate that even when allowing for more than double the
+   computation time of the proposed method, the benchmark methods are still outperformed by the proposed method by 2
+   orders of magnitude. This remarkable computational eﬃciency establishes the proposed approach as a potential building
+   block for real-time (i.e., online) OD calibration.
+ • Scalability. The performance of the proposed method  is evaluated on a high-dimensional problem with 4050 de-
+   cision variables. In the ﬁeld of SO, problems with dimension in the order of 200 are considered high-dimensional
+    ( Wang et al., 2016 ). Hence, the proposed approach illustrates how the use of analytical structural information enables
+   high-dimensional SO problems to be addressed. Moreover, such problems can be addressed eﬃciently. The structural
+   information is derived by an analytical network model which was ﬁrst formulated in Osorio and Atastoy (2019) for toll
+   optimization. The model is speciﬁed as a system of nonlinear equations. For a network with n links, the model is im-
+   plemented as a system of n nonlinear equations. This makes it a suitable model for high-dimensional OD calibration
+   problems.
+ • Metamodel SO. The proposed approach is a metamodel SO method. More speciﬁcally, at every iteration of the SO al-
+   gorithm an analytical approximate optimization problem is solved. The latter problem is known as the metamodel op-
+   timization problem. It replaces the simulation-based objective function with an analytical objective function, known as
+   the metamodel. The key component of the proposed metamodel approach is the use of a metamodel that embeds a
+   problem-speciﬁc, analytical and differentiable, approximation of the simulation-based objective function. The goal of the
+   problem-speciﬁc component is to provide the SO algorithm with structural information. It is this information that enables
+   the design of a computationally eﬃcient algorithm. This general idea of formulating a metamodel with a problem-speciﬁc
+   component has been the key to designing computationally eﬃcient algorithms for various continuous transportation SO
+   problems ( Osorio and Chong, 2015; Osorio and Nanduri, 2015a; 2015b; Osorio et al., 2019; Chong and Osorio, 2018; Os-
+   orio and Selvam, 2017 ). For a given problem, the main challenge is the formulation of an analytical and differentiable
+   network model that approximates well the SO objective function while also being scalable (i.e., suitable for large-scale
+   networks and for high-dimensional problems), computationally tractable (because the metamodel optimization problem
+    is solved at every iteration of the SO algorithm), and differentiable (such that eﬃcient traditional gradient-based algo-
+   rithms can be used to address the metamodel optimization problem). The formulation of such a metamodel is particu-
+    larly intricate for calibration problems because it involves formulating an analytical approximate mapping of the decision
+   vector (e.g., OD matrix) to the simulation-based performance metrics (e.g., link ﬂows). Given the elaborate traﬃc dynam-
+    ics present in large-scale road networks, the formulation of such an analytical network model is a challenge. Compared
+   to our past metamodel formulations for various demand calibration problems ( Zhang and Osorio, 2019; Zhang et  al.,
+   2017 ), the proposed approach allows for an analytical description of the impacts on the network of endogenous traﬃc
+   assignment (i.e., it describes how changes in demand can impact route choice and, ultimately, also impact the spatial
+   distribution of congestion throughout the network) while still using a tractable metamodel formulation. For instance,
+   compared to our past calibration work, a single metamodel is used, rather than one metamodel for each link with a
+   sensor. The proposed method is particularly suitable for the calibration of large-scale networks with elaborate traﬃc
+   dynamics (e.g., with traﬃc-responsive traﬃc management strategies).
+ • Robustness to the quality of initial points. The experiments indicate that the structural information provided by the
+    analytical network model enable the SO algorithm to be robust to the quality of the initial points. This is of particular
+    interest for cases where the prior OD matrix is not reliable (e.g., outdated).
+ • Transportation practice. Transportation practitioners address these calibration problems under tight computational bud-
+    gets. There is a lack of computationally eﬃcient calibration algorithms. The proposed approach contributes to ﬁll this
+   gap. Moreover, given the growing interest, among both public and private transportation stakeholders, in the use of traf-
+   ﬁc models to inform their decision making, the design of eﬃcient calibration algorithms is essential for transportation
+    practice.
+
+   This paper is structured as follows. Section 2 formulates the OD calibration problem and the proposed methodology.
+The method is validated with experiments on a small toy network ( Section 3 ) and then applied and benchmarked on a
+high-dimensional problem for a large-scale network of Singapore ( Section 4 ). Conclusions are given in Section 5 .
+
+
+2. Methodology
+
+
+   This section presents the OD calibration problem of interest ( Section 2.1 ) and formulates the proposed methodology
+( Section 2.2 ).
+
+
+2.1. Problem formulation
+
+
+  An urban area is spatially divided into traﬃc analysis zones, each of which can constitute a potential origin or destina-
+tion for trips. Travel demand, for a given time period, is modeled by an origin-destination (OD) matrix, which deﬁnes the
+expected number of trips from each origin to each destination. We focus on an oﬄine calibration problem. During the time
+interval of interest, we consider a single OD matrix. The OD calibration problem consists of identifying an OD matrix that
+leads to simulated traﬃc metrics that are reﬂective of traﬃc conditions observed from the ﬁeld. For oﬄine calibration, the
+
+=== PAGE 5 ===
+22                                                       C. Osorio / Transportation Research Part B 124 (2019) 18–43
+
+
+OD matrix is determined oﬄine based on historical ﬁeld measurements. This differs from online (i.e., real-time) OD calibra-
+tion, where the OD matrix is determined in real-time based on real-time traﬃc measurements. To formulate the problem,
+we introduce the following notation.
+
+     d z     expected travel demand for OD pair z (scalar);
+          f      simulation-based objective function;
+      Fi    ﬂow on link i as deﬁned by the simulator;
+     y i     average ﬂow on link i estimated from ﬁeld data (scalar);
+     d˜z      prior value for the expected demand for OD pair z (scalar);
+     u 1     vector of endogenous simulation variables;
+     u 2     vector of exogenous simulation parameters;
+     δ       scalar weight parameter for prior information;
+     d max   upper bound vector;
+      z 0    number of OD pairs;
+     I       set of indices of links with sensors;
+    Z      set of indices of OD pairs Z = { 1 , 2 , . . . , z 0 };
+
+The problem is traditionally formulated as follows:
+
+               1                                         1
+     min f(d) =                                                 d˜z −d z 2                                                   (1)                           ( y i −E[ Fi (d, u 1 ; u 2 )] )2 + δ
+         d          |I|                            |Z|
+                                                   i ∈I                                  z∈Z
+
+
+     0 ≤d ≤d max .                                                                                                      (2)
+
+   The decision vector d is the vector of expected demand for each OD pair. The notation |I| (resp. |Z| ) denotes the cardi-
+nality of the set I (resp. Z). The ﬁrst summation term of  (1) represents the distance between traﬃc conditions described
+by ﬁeld measurements and traﬃc conditions estimated by the simulator. More speciﬁcally, a set I of links in the network
+are deployed with sensors. This set is usually a low-dimensional set, i.e., there are few links with sensors. For a given traﬃc
+performance metric (e.g., link counts, link speeds), the corresponding ﬁeld measurement on link  i is denoted y i , and the
+corresponding simulation-based metric on link  i is denoted E [ F i ( d, u 1 ; u 2 )]. In this paper, we focus on the measurements
+that are most commonly available worldwide: link counts. In other words, y i represents an estimate, based on ﬁeld mea-
+surements, of ﬂow on link i , and E [ F i ( d, u 1 ; u 2 )] represents the simulation-based expected ﬂow on link i . The simulator has a
+vector of endogenous variables, u 1 (e.g., link queue-lengths, travel times) and a vector of exogenous variables, u 2 (e.g., speci-
+ﬁcation of other demand models, such as route choice; speciﬁcation of supply models, such as traﬃc management strategies
+or link attributes). The second term of the objective function (1) represents the distance between the decision vector, d , and
+a prior OD matrix, d˜. This distance is normalized by the number of terms in the summation |Z| and by a scalar weight
+factor δ. The OD calibration problem is, for a realistic network, an underdetermined problem. In particular, the dimension
+of the decision vector, d , is often orders of magnitude higher than the cardinality of the set of links with measurements, I.
+The second summation of (1) is introduced such as to yield solutions that are physically plausible (e.g., OD matrices that
+are consistent with land-use patterns in the city). In the literature, the prior matrix is also referred to as the seed matrix or
+the initial matrix. It is often a matrix obtained from past traﬃc studies, such as studies with lower resolution traﬃc models
+(e.g., static assignment models). The parameter δ reﬂects the level of reliability or importance of the prior OD matrix. The
+OD calibration problem has upper and lower bound constraints (2) .
+   Let us illustrate the intricacy of the function E [ F i ( d, u 1 ; u 2 )] (hereafter denoted E [ F i ]). It embeds a detailed description
+of elaborate spatial-temporal supply-demand interactions. More speciﬁcally, it maps travel demand, as deﬁned by the OD
+matrix, to link-level traﬃc conditions. For a given realization of demand, the ﬂows on a given link  i are the outcomes of
+the, pre-trip and en-route, travel decisions made by each of the simulated travelers (e.g., route choice, lane-changing, car-
+following). These decisions are made based on past and prevailing traﬃc conditions. In particular, they depend themselves
+on the spatial and temporal distribution of link ﬂows. Hence, an estimate of the expected link ﬂow ( E [ F i ]) can be obtained
+by running sequential simulations, which can be interpreted as a learning process over consecutive days. Every day the
+travelers make travel decisions based on the most recent (current and previous days) traﬃc conditions, this leads to new
+traﬃc conditions (i.e., new link ﬂows).
+   Problem (1) - (2) consists of a continuous, most often non-convex and non-differentiable, simulation-based objective func-
+tion with analytical (i.e., non-simulation-based) bound constraints. The main challenges of this SO problem are the following.
+First, it is a high-dimensional problem. The dimension of d is often in the thousands. Problems with a dimension in the or-
+der of 200 are considered high-dimensional for SO algorithms ( Wang et al., 2016 ). The case study of Section 4 addresses
+a problem of dimension 4050. Second, as discussed above, the problem is underdetermined with many local minima. The
+simulation-based term E [ F i ] is a nonlinear and non-convex function. It is computationally costly to estimate. The goal of
+this work is to design an algorithm that tackles the above challenges. Additionally, the goal is to design a computationally
+eﬃcient algorithm. In other words, the algorithm identiﬁes solutions with good performance at a low computational cost
+(i.e., within few simulation runs).
+
+=== PAGE 6 ===
+                                                         C. Osorio / Transportation Research Part B 124 (2019) 18–43                                      23
+
+
+
+
+
+                                                    Fig. 1. Metamodel simulation-based optimization framework.
+
+
+
+
+2.2. Metamodel formulation
+
+
+  We ﬁrst summarize the main ideas of the SO framework used in this paper. We then present the metamodel formulation.
+We use the general metamodel SO approach of Osorio and Bierlaire (2013) , which is based on the derivative-free trust-region
+(TR) algorithm of Conn et al. (2009) . The main steps of each iteration of the SO algorithm are displayed in Fig. 1 . The main
+idea of a metamodel approach is to approximate the simulation-based objective function with an analytical function, known
+as the metamodel, and to use this metamodel to solve an analytical and differentiable optimization problem, known as the
+metamodel optimization problem. The use of the metamodel allows to perform optimization directly on an analytical and
+differentiable model, for which a variety of standard solvers are available.
+   Let m k denote the metamodel at iteration k of the algorithm. The metamodel is a parametric function with parameter
+vector βk . The following steps are carried out at every iteration of the metamodel SO algorithm. The set of simulation ob-
+servations, collected so far, are used to ﬁt the parameters of the metamodel (see Step 1 of Fig. 1 ). An estimate of the meta-
+model parameter vector is denoted βkˆ  in Fig. 1 . This ﬁtting or estimation problem is deﬁned as a least-squares problem
+that minimizes the distance between the simulation-based objective function estimates and the metamodel approximations.
+Appendix A formulates the least squares problem. The metamodel is then used in Step 2a to solve the metamodel optimiza-
+tion problem, the solution of which is known as the trial point. The latter is simulated (Step 3), leading to new objective
+function estimates,  fˆ(d) . In Step 4, the point with best performance, known as the current iterate, is determined. It is de-
+noted d k in Fig. 1 . As the iterations advance, these steps are iterated, such as to collect new simulation observations, update
+the metamodel and ultimately identify points with improved (simulation-based) performance. Step 2b of Fig. 1 indicates
+that points other than those that are solutions to the metamodel optimization problem can also be simulated. The sampling
+of such points can aim to improve the metamodel ﬁt or the geometric properties of the sampled space.
+   In the proposed framework, a metamodel is ﬁtted and a metamodel optimization problem is solved, at every iteration of
+the SO algorithm. This differs from the pioneering metamodel literature which ﬁrst collects an extensive number of simu-
+lation observations through a design of experiments and then proceeds once (rather than iteratively) to ﬁt the metamodel
+and to solve an analytical metamodel optimization problem. In this case, the metamodel replaces the simulator and the SO
+problem is replaced by a single analytical optimization problem. These traditional approaches lack computational eﬃciency
+because they typically require a large number of simulation evaluations prior to performing optimization.
+   Instead, in the iterative approach adopted here the role of the metamodel is not to replace the simulator nor is it to be an
+accurate approximation of the simulator. Instead, the role of the metamodel is to provide the SO algorithm with analytical
+(approximate) problem-speciﬁc structural information. This allows the SO algorithm to no longer treat the simulator as a
+black-box, which in turn enables it to eﬃciently search high-dimensional feasible regions. In other words, it enables the SO
+algorithm to achieve both computational eﬃciency and scalability.
+   Metamodels are classiﬁed as functional metamodels, which are general-purpose functions chosen based on mathematical
+properties, and physical metamodels, which are problem-speciﬁc functions ( Søndergaard, 2003 , Chaper 2). The majority
+of the metamodel literature has focused on the use of functional metamodels, the most common choices are low-order
+
+=== PAGE 7 ===
+24                                                       C. Osorio / Transportation Research Part B 124 (2019) 18–43
+
+
+polynomials, radial-basis functions, Kriging functions ( Jones et al., 1998; Barton and Meckesheimer, 2006; Wild et al., 2008;
+Kleijnen et al., 2010; Ankenman et al., 2010 ). A review of metamodel approaches appears in Osorio (Chap. 5, 2010 ).
+   To formulate the proposed metamodel, we introduce the following notation. The index k refers to a given SO algorithm
+iteration.
+
+
+   m k       metamodel function;
+     βk        parameter vector of metamodel m k ;
+       βk,j        scalar element  j of the parameter vector βk ;
+          f A (d)      analytical approximation of the ﬁrst summation of the SO objective
+                 function provided by an analytical traﬃc model;
+     φ(d;βk )   polynomial component of the metamodel m k ;
+              Endogenous variables of the analytical traﬃc model:
+       λi         expected hourly demand for link i (scalar);
+     k i         expected density per lane of link i (scalar);
+     v i         expected (space-mean) speed per lane of link i (scalar);
+        t r         expected travel time for route r (scalar);
+     P (r)       route choice probability for route r (scalar).
+              Exogenous parameters of the analytical traﬃc model:
+     k jami        jam density per lane of link i (scalar);
+     v maxi       maximum speed of link i (scalar);
+     q cap       lane ﬂow capacity (scalar);
+     n i       number of lanes of link i (scalar) ;
+      ℓ i         average lane length of link i (scalar);
+      z r            toll cost for route r;
+      θ1 , θ2     coeﬃcients of the route choice model (scalars);
+     α1 ,i , α2 ,i   parameters of the fundamental diagram of link i (scalars);
+      c           scaling parameter common to all links (scalar);
+    O (r)     OD pair of route r;
+   R 1 (i )      set of routes that include link i ;
+   R 2 (s )      set of routes of OD pair s ;
+    L (r)       set of links of route r.
+
+
+   In this paper, the metamodel optimization problem, at iteration k of the SO algorithm, is formulated as follows.
+
+
+                                       1                2
+     min m k (d;βk ) = βk, 0 f A (d) + φ(d;βk ) + δ       d˜z −d z                                                         (3)         d                                    |Z|
+                                                        z∈Z
+     φ(d;βk ) = βk, 1 +    βk,z+1 d z                                                                                      (4)
+                          z∈Z
+            1               2
+          f A (d) =        ( y i −λi )                                                                                           (5)
+                |I|
+                                           i ∈I
+       λi =      P (r) d O (r)                                                                                                (6)
+           r∈R 1 (i )
+                                                    r + θ2 z r                  e θ1 t
+     P (r) =                                                                                                             (7)
+                                                                                         j + θ2 z j                  j∈R 2 (O (r)) e θ1 t
+        t r =       t i                                                                                                         (8)
+                        i ∈L (r)
+           ℓ i
+        t i =                                                                                                                (9)
+         v i
+                                   α1 ,i  α2 ,i
+            max        k i
+     v i = v i    1 −    jam                                                                                          (10)
+                    k i
+           k jami   λi                                                                                                                       (11)     k i = c
+          q cap n i
+     0 ≤d ≤d max .                                                                                                (12)
+
+=== PAGE 8 ===
+                                                         C. Osorio / Transportation Research Part B 124 (2019) 18–43                                      25
+
+
+   There are two main differences between the SO Problem (1) - (2) and the metamodel optimization Problem (3) - (12) . First,
+the simulation-based objective function ( f of (1) ) is replaced by an analytical metamodel function ( m k of (3) ). The bound
+Constraint (2) appears as Constraint (12) , yet Problem (3) - (12) has an additional set of Constraints (4) - (11) deﬁned as a
+system of nonlinear equations. These serve to deﬁne the analytical components of the metamodel. We now describe these
+in more detail.
+   Note that the second summation of the SO objective function ( Eq. (1) ) is an analytical function (i.e., we do not need to
+evaluate it via simulation). Hence, there is no need to propose an analytical approximation for this summation term, it ap-
+pears as is in the metamodel function ( Eq. (3) ). On the other hand, the ﬁrst summation of the SO objective function ( Eq. (1) )
+does contain simulation-based terms. Hence, the metamodel proposes an analytical approximation of this summation term.
+This approximation is deﬁned as the sum of a functional (i.e., general-purpose) metamodel component, denoted φ, and of a
+physical metamodel component, denoted f A . The functional component is deﬁned as a linear (polynomial) function ( Eq. (4) ).
+The physical component is deﬁned in Eq. (5) . The role of this physical component is to provide a problem-speciﬁc, analytical
+and differentiable, approximation of the ﬁrst summation of Eq. (1) . This approximation considers the ﬁrst summation and
+replaces the simulation-based term ( E [ F i ]) by the expected hourly demand on link i , denoted λi . The latter is derived from
+an analytical traﬃc model which is deﬁned by the system of nonlinear Eqs. (6) - (11) . This analytical traﬃc model was ﬁrst
+formulated in Osorio and Atastoy (2019) to address a toll optimization problem.
+   Let us now describe the analytical traﬃc model. The expected hourly demand on link  i, λi , is deﬁned in Eq. (6) as
+the sum of the expected route demand, for all the routes that include link  i . The expected route demand for route r is
+deﬁned as the product of the expected (hourly) demand for the OD of that route, d O ( r ) , times the route choice probability,
+P ( r ). The latter probability is deﬁned in Eq. (7) as a multinomial logit model with a utility function that depends on the
+route’s travel time, t r , and travel toll cost, z r . Since the case study of Section 4 considers a Singapore network with tolled
+links, the toll cost is accounted for in this formulation. For networks without tolling, the tolling cost terms in the route
+choice model can be neglected. The (expected) travel time for route r is deﬁned as the sum of the (expected) link travel
+times for each link of route r ( Eq. (8) ). The (expected) travel time of link  i is approximated in Eq. (9) as the ratio of the
+average link length (averaged over the various lanes of the link) and the expected (space-mean) speed of the link. The
+latter is deﬁned in Eq. (10) and consists of a differentiable approximation of the non-differentiable fundamental diagram
+used by the mesoscopic simulator used in the case studies of this paper (DynaMIT, Ben-Akiva et al. (2010) ). Finally, the
+link’s (expected) density ( Eq. (12) ) is approximated by assuming a linear relationship between expected link demand, λi ,
+and expected link density, k i . The coeﬃcients of this linear relationship are the link’s jam density, k jami    , a lane ﬂow capacity
+term, q cap , which is assumed the same for all lanes of the network, and a constant, c , that is ﬁtted based on insights from
+toy network experiments. For the experiments of this paper, it is set to 1/6.
+   To summarize, the ﬁrst summation of the SO objective function is replaced by an analytical function, which is deﬁned
+as a problem-speciﬁc analytical approximation derived by an analytical traﬃc model (term f A ) that is corrected parametri-
+cally by both a scaling term (term βk ,0 ) and an additive linear error term (term φ). The proposed approach addresses the
+non-differentiable simulation-based optimization Problem (1) - (2) by iteratively solving a set of analytical and differentiable
+(metamodel) optimization problems of the form (3) - (12) .
+   As the case studies of this paper indicate, the use of an analytical traﬃc model yields a good global approximation
+(i.e., a good approximation in the entire feasible region) of the SO objective function, while metamodels that are limited to
+functional components are formulated to provide a good local approximation (e.g., a good approximation near the current
+iterate). The use of a global approximation enables the algorithm to become robust to the quality of the initial point. In
+other words, the proposed SO algorithm has similar performance regardless of the quality of the initial points. This is in
+contrast to general-purpose SO algorithms that, when used with tight computational budgets as in this paper, are sensitive
+to the quality of the initial point. The metamodel parameters are ﬁtted by solving a weighted least squares problem, which
+is described in Appendix A .
+   Of particular importance is that, for a network with n links, the analytical traﬃc model ( Eqs. (6) - (11) ) is implemented as
+a system of n nonlinear equations. This makes it scalable. In other words, the complexity of the model (i.e., the dimension
+of the corresponding system of equations) scales linearly with the network size. Its complexity does not depend on link
+attributes (e.g., link lengths). Most importantly, the model has endogenous traﬃc assignment, yet its complexity is indepen-
+dent of the dimension of the route choice set. For instance, for the Singapore case study of this paper, the analytical model
+considers a network with 860 links, 4050 OD pairs and over 18,200 routes; and is implemented as a system of 860 nonlinear
+equations. Additionally, the analytical derivatives of this system of equations have been derived. This enables us to address
+the metamodel optimization problem by eﬃciently using a variety of traditional gradient-based optimization algorithms.
+   The analytical traﬃc model ( Eqs. (6) –(11) ) embeds a variety of simpliﬁcations compared to the simulation-based traﬃc
+model used for the case studies of this paper. It does not capture traﬃc dynamics, rather it is a stationary formulation. This
+is discussed in more detail in the next paragraph. Unlike the simulator, the analytical model assumes all lanes of a link are
+homogenous (i.e., they have both common supply parameters and they exhibit common traﬃc conditions). The simulator
+describes between-link interactions (e.g., vehicular spillbacks) in detail, while the analytical model has decoupled link mod-
+els. More speciﬁcally, for a given link i , its traﬃc conditions are fully deﬁned based on the links expected demand, λi , and
+the links supply conﬁguration (e.g., its supply parameters k jami    , v maxi    , q cap , n i , ℓ i , α1 ,i and α2, i ). Metamodels that analytically
+capture vehicular spillback have been used for signal control studies ( Osorio and Chong, 2015; Osorio et al., 2019 ). Their use
+
+=== PAGE 9 ===
+26                                                       C. Osorio / Transportation Research Part B 124 (2019) 18–43
+
+
+for calibration has yet to be explored. As mentioned above, the fundamental diagram is a differentiable approximation of
+the simulators (non-differentiable) fundamental diagram. The route choice model is also simpliﬁed. For example, in Dyna-
+MIT, the route choice process is described in detail through a set of three types of models: habitual route choice, pre-trip
+route choice and en-route choice. Also, the simulator accounts for the populations heterogeneity in value of time (VOT) by
+assuming a random VOT that is lognormal distributed. In contrast, the analytical model considers a unique value of time
+for the entire population. The simulator takes as input a pre-deﬁned route choice set. This route choice set is the same
+as that used by the analytical traﬃc model. In our past OD calibration work with a Berlin metropolitan region case study,
+we showed that the use of an analytical traﬃc model with a ﬁxed exogenous route choice can be suitable even when the
+simulator has an endogenous route choice set ( Zhang and Osorio, 2019 ).
+   The OD calibration Problem (1) –(2) assumes a dynamic simulation-based traﬃc model is used (i.e., the expectation E [ F i ]
+in  (1) is an expectation from a dynamic traﬃc model). On the other hand, the analytical network model used to formulate
+the metamodel, which is deﬁned by Eqs. (6) –(11) , considers a stationary regime. The fact that a stationary network model,
+deﬁned as a simple system of nonlinear equations, can capture suﬃcient problem structure of an underlying dynamic net-
+work model is remarkable. In the majority of our past work, stationary formulations have been suﬃcient to approximate
+various network performance metrics of dynamic simulators. This has held across simulation softwares (e.g., Aimsun, MAT-
+Sim, DynaMIT) and across optimization problems (e.g., signal control, congestion pricing, calibration). Metamodel formu-
+lations based on analytical dynamic network models have been proposed, yet they are less tractable than their stationary
+counterparts ( Chong and Osorio, 2018 ). Their use for high-dimensional SO problems, like OD estimation problems, has yet to
+be explored. Moreover recent work has showed that stationary models, like the one proposed in this paper, can be suitable
+to address dynamic OD estimation problems (i.e., problems where a set of time periods are considered and one OD matrix
+is estimated for each time period) ( Osorio, 2019 ).
+   There are three main differences between the proposed approach and that of Zhang and Osorio (2019) . First, the calibra-
+tion Problem (1) - (2) is formulated in Zhang and Osorio (2019) without the use of the normalization terms 1 / |I| and 1 / |Z| .
+Second, the method of Zhang and Osorio (2019) formulates one metamodel for each of the links with sensors (i.e., ∀ i ∈ I).
+In other words, there is one metamodel for each simulation-based term, E [ F i ], in the SO objective function ( Eq. (1) ). The pro-
+posed approach formulates a single metamodel for the entire SO objective function. This leads to a lower dimensional set of
+metamodel parameters. The third, and most important, difference is that the proposed metamodel uses an analytical traﬃc
+model with endogenous traﬃc assignment. In other words, the route choice probabilities are deﬁned as a function of the
+OD matrix. In Zhang and Osorio (2019) , the traﬃc assignment is exogenous. The use of endogenous assignment allows for a
+more realistic analytical traﬃc model. Nonetheless, this comes at the cost of decreased tractability in the analytical network
+model. More speciﬁcally, for a network with n links, the analytical model of Zhang and Osorio (2019) is implemented as a
+linear system of n equations, while the proposed model is implemented a nonlinear system of n equations.
+   The work of Zhang et al. (2017) proposes a metamodel approach to the calibration of parameters of disaggregate be-
+havioral models. It considers the calibration of the travel time parameter of the route choice model. Unlike the present
+paper, which addresses a demand calibration problem of dimension 4050, the work of Zhang et al. (2017) considers a one-
+dimensional problem. From a methodological perspective the main differences are as follows. First, Zhang et al. (2017) for-
+mulate one metamodel for each of the links with sensors, while the proposed approach considers a single metamodel for
+the entire network. As mentioned above, this reduces the number of metamodel parameters. Second, the analytical net-
+work model of Zhang et al. (2017) is based on a link model derived from probabilistic ﬁnite capacity queueing theory, while
+the proposed approach uses a differentiable approximation of the simulator’s deterministic link fundamental diagram. Both
+Zhang et al. (2017) and the proposed approach consider an analytical network model with endogenous assignment. Both
+models are formulated as a system of nonlinear equations. Nonetheless, the implementation of Zhang et al. (2017) explicitly
+implements the link-to-link turning probabilities. Hence, the full network model is less scalable and less computationally
+eﬃcient than the proposed approach.
+   As mentioned previously, we consider computationally eﬃcient oﬄine calibration algorithms to be essential compo-
+nents for the design of real-time calibration algorithms. For online calibration, we view the method of Zhang and Oso-
+rio (2019) and the proposed method as suitable building blocks for real-time algorithms. For networks with elaborate traﬃc
+dynamics, where assignment varies signiﬁcantly within short time intervals (e.g., networks with dynamic congestion pricing
+or with real-time traﬃc management strategies), we expect the proposed method to be suitable (since it has endogenous
+assignment). For networks with simpler traﬃc dynamics, we expect the method of Zhang and Osorio (2019) to be a suitable
+choice.
+
+
+3. Validation
+
+
+  We now validate the proposed method with a simple synthetic toy network. We use the network topology  of
+Astarita et al. (2001) displayed in Fig. 2 .  It consists of 3 origin nodes (labeled o 1 , o 2 , o 3 ), 3 destination nodes (labeled
+d 1 , d 2 , d 3 ) and 9 OD’s (i.e., all origin-destination combinations are feasible). Hence, the OD calibration problem is a nine-
+dimensional problem. All links are one-way. The network mimics a multi-lane highway (top links) with on-ramps and off-
+ramps and a single-lane arterial (below horizontal links). The network is modeled as a set of 28 links and 43 lanes. We
+assume that all links have sensors. Note that even when all sensors have links, there are multiple OD matrices that can
+lead to the same link counts. In this section and in Section 4 , we use the mesoscopic dynamic simulator DynaMIT (DYnamic
+
+=== PAGE 10 ===
+                                                         C. Osorio / Transportation Research Part B 124 (2019) 18–43                                       27
+
+
+
+
+
+                                           Fig. 2. Synthetic simple network topology proposed by Astarita et al. (2001) .
+
+
+Network Assignment for the Management of Information to Travelers) ( Ben-Akiva et al., 2010 ). We ﬁrst validate the analyt-
+ical traﬃc model ( Section 3.1 ). We then benchmark the performance of the proposed approach versus other optimization
+algorithms ( Section 3.2 ).
+
+
+3.1. Validation of the analytical traﬃc model
+
+
+  We consider three scenarios with increasing levels of demand. For a given demand level, we compute synthetic link
+counts via simulation, and assume these to be the “true” ﬁeld counts (i.e., term y i of Eq. (1) ). Each element of the prior
+OD matrix (term d˜ of Eq. (1) ) is obtained as the sum of the corresponding true OD value and a randomly drawn normal
+distributed error term with an expectation of zero and a standard deviation of 20% of the true OD value. Hereafter, when
+performing optimization, estimates of the simulation-based functions are obtained from a single simulation replication. Ex-
+periments based on multiple simulation replications were carried out on a subset of experiments, and led, for all methods,
+to the same trends than those presented hereafter. Nonetheless, the use of multiple replications may be warranted for other
+case studies.
+   Each plot of Fig. 3 considers a given demand level. Each plot displays a one-dimensional cut of the simulation-based
+summation term of the objective function (i.e., ﬁrst summation of Eq. (1) ). The cut is obtained by assuming that all OD’s have
+common value (i.e., all elements of the decision vector d have the same value). The x -axis displays the common OD value,
+and the y -axis displays the ﬁrst summation term of the objective function. The blue circles represent the simulation-based
+estimates of objective function term. The red crosses represent the analytical approximations derived by the analytical traﬃc
+model, f A of Eq. (5) . For all three demand levels, the analytical model yields an accurate approximation of the simulation-
+based summation term of objective function.
+
+
+
+
+
+Fig. 3 . Comparison of the simulation-based estimates of a one-dimensional cut of the simulation-based term of the objective function and of the corre-
+sponding analytical approximations, considering three levels of demand.
+
+=== PAGE 11 ===
+28                                                       C. Osorio / Transportation Research Part B 124 (2019) 18–43
+
+
+
+
+
+Fig. 4. Comparison of the simulation-based estimates and the analytical approximations of a one-dimensional cut of the simulation-based term of the
+objective function.
+
+
+
+    Fig. 4 compares in a single plot all points of the 3 plots of Fig. 3 . Each point is represented by a black circle. For each
+point, it considers the simulation-based term of the objective function  (i.e., the ﬁrst summation of Eq. (1)) and displays
+the analytical traﬃc model approximation along the x -axis (i.e., term f A of Eq. (5) ) and the corresponding simulation-based
+estimate along the y -axis. It also displays the diagonal line ( y = x ) in red. All points are along the diagonal. This indicates an
+accurate approximation of the simulation-based objective function provided by the analytical network model. Recall from
+Section 2.2 that the goal of the analytical traﬃc model (and of the metamodel) is to enable the SO algorithm to eﬃciently
+search in high-dimensional feasible regions. In other words, the role of the analytical traﬃc model is to identify subregions
+of the feasible region that have points with good simulation-based performance. Note that this can be achieved without
+the analytical traﬃc model providing an accurate (or even a positively correlated) approximation of the simulation-based
+objective function.
+  We now evaluate the performance of the proposed algorithm for this simple synthetic network. We apply the SO al-
+gorithm for each of the three levels of demand mentioned above. For each demand, we consider 10 random initial points,
+which are uniformly drawn from the feasible region (Constraint (2) ). For each initial point, we run the algorithm and termi-
+nate it once a total of 20 points have been simulated (i.e., the computational budget is 20).
+   Each plot of Fig. 5 considers a demand level. Each plot displays 10 curves that correspond to the 10 algorithmic runs
+(i.e., based on 10 different initial points). The x -axis displays the number of simulated points, and the y -axis displays the
+simulation-based objective function estimate of the current iterate (i.e., the point considered to have best performance so
+far). These plots indicate that regardless of the initial point and of the level of demand, the proposed approach identiﬁes
+points with good performance as of the second simulated point ( x = 2 ). For all runs, the initial points have bad performance
+(i.e., high objective function estimates). There is also high variability across the performance of the initial points. Nonethe-
+less, for all initial points the proposed approach identiﬁes a point with good performance as of the second simulation. This
+shows the robustness of the proposed approach to the quality of the initial points.
+   Recall that at every iteration of the SO algorithm, the metamodel optimization problem is solved (Problem (3) - (12) ).
+A solution to that problem is known as a trial point. Fig. 6 considers the trial points of all the 30 SO runs (10 runs for
+each of the 3 demand levels). The ﬁgure compares, for each trial point, the objective function approximation provided by
+the analytical traﬃc model ( f A of Eq. (5) ) along the x -axis to the simulation-based objective function along the y -axis. The
+diagonal line ( y = x ) is displayed in red. This ﬁgure illustrates the accuracy of the approximations derived by the analytical
+traﬃc model.
+   Each plot of Fig. 7 considers the 10 solutions of a given demand level. Each blue cross represents the counts for a given
+solution and a given link with a sensor. The x -axis displays the “true” (synthetic) counts (term y i of Eq. (1) ) and the y -axis
+displays the simulated estimate for the corresponding OD solution (i.e., this is an estimate of the term E [ F i ( d, u 1 ; u 2 )] of
+Eq. (1) ). The diagonal line is displayed as a dashed red line. Note that each plot contains a total of 28 ∗10 points (for each
+of the 10 solutions there are 28 links with sensors), yet there are typically 4 points visible in the plots. This is because
+
+=== PAGE 12 ===
+                                                         C. Osorio / Transportation Research Part B 124 (2019) 18–43                                      29
+
+
+
+
+
+    Fig. 5 . Performance of the SO algorithm as a function of the number of simulated points (i.e., the computational budget), for three demand levels.
+
+
+
+
+
+Fig. 6. Comparison, for all the trial points of all the SO runs, of the simulation-based estimates of the objective function to the analytical approximations
+of the objective function derived by the analytical traﬃc model.
+
+
+
+many links have common counts. Hence, their corresponding points overlap in the plots. This ﬁgure indicates that for all 10
+runs of all 3 demand levels, the solutions proposed by the algorithm accurately replicate the true counts for all links with
+sensors.
+
+
+3.2. Validation versus benchmark methods
+
+
+  We now benchmark the performance of the proposed approach to that of two other methods: a derivative-free gener-
+alized pattern search algorithm (GPS) ( Mathworks, Inc., 2016 ), and the Stochastic Perturbation Simultaneous Approximation
+(SPSA) algorithm ( Spall, 1992; 2003 ). The algorithmic parameters of the GPS are set based on standard guidelines as well
+as on its performance on toy network experiments. The SPSA parameters are set based on standard guidelines ( Spall, 2003 ,
+Chap. 7) and based on insights from its past use for calibration by MIT’s ITS (Intelligent Transportation Systems) Lab mem-
+bers.
+  We consider here a broader set of demand scenarios in order to account for both time-varying demand conditions (e.g.,
+transitions from uncongested to congested conditions and vice versa), as well transient traﬃc conditions. We consider three
+demand levels with low (denoted L ), medium (denoted M ) and high (denoted H ) congestion levels, respectively. For each
+experiment, we deﬁne one demand level (denoted D 1 ) for 7-8am and a second demand level (denoted D 2 ) for 8-9am. This
+leads to a total of 9 demand scenarios, deﬁned as ( D 1 , D 2 ) ∈ { L, M, H } 2 . In other words, the demand scenarios result from all
+
+=== PAGE 13 ===
+30                                                       C. Osorio / Transportation Research Part B 124 (2019) 18–43
+
+
+
+
+
+Fig. 7. Comparison of the “true” link counts to the simulation-based count estimates obtained from the proposed OD solutions, for each of the 10 SO runs
+and 3 demand levels.
+
+
+
+
+
+       Fig. 8 .  Fit to counts of the solutions derived by the proposed method, for all 9 demand scenarios (one for each plot) and all 10 initial points.
+
+
+
+pairwise combinations of demands { L, M, H }. The simulated counts are estimated based on traﬃc conditions observed from
+8:30-9am. When performing optimization, we assume D 1 is known and ﬁxed, while D 2 is assumed unknown (it deﬁnes the
+decision vector).
+   For a given demand scenario ( D 1 , D 2 ), we proceed as in Section 3.1 , we compute synthetic link counts via simulation,
+and assume these to be the “true” ﬁeld counts  (i.e., term y i of Eq. (1) ). We compute the prior OD matrix following the
+same procedure as in Section 3.1 . We proceed as in Section 3.1 and consider a set of 10 different initial points, uniformly
+randomly drawn from the feasible region. For each of the 9 demand scenarios and each of the 3 methods (proposed, GPS
+and SPSA), we run it 10 times, once for each initial point. We terminate the method once a total of 20 points (i.e., 20 OD
+matrices) have been simulated. In other words, the computational budget is set to 20.
+    Figs. 8 , 9 and 10 , consider the performance of the proposed, GPS and SPSA methods, respectively. Each ﬁgure contains
+9 plots, one for each demand scenario. The top (resp. middle and bottom) row plots consider scenarios where the ﬁrst
+
+=== PAGE 14 ===
+                                                         C. Osorio / Transportation Research Part B 124 (2019) 18–43                                        31
+
+
+
+
+
+          Fig. 9 .  Fit to counts of the solutions derived by the GPS method, for all 9 demand scenarios (one for each plot) and all 10 initial points.
+
+
+
+
+
+         Fig. 10 .  Fit to counts of the solutions derived by the SPSA method, for all 9 demand scenarios (one for each plot) and all 10 initial points.
+
+
+demand D 1 is set to L (resp. M and H ). The left-most (resp. middle and right-most) column plots consider scenarios where
+the second demand D 2 is set to L (resp. M and H ). Each plot displays, for all links with sensors, the “true” synthetic counts
+along the x -axis and the counts of the OD matrix derived by the corresponding algorithm along the y -axis. Each plot displays
+the performance of 10 OD solutions, one for each initial point.
+    Fig. 8 considers the proposed method. It shows that for all initial points and all 9 demand scenarios (i.e., all plots), the
+derived OD’s yield an accurate ﬁt to the true counts. Fig. 9 considers the GPS method. It shows that for a given demand
+scenario (i.e., a given plot) the performance of the method varies across initial points. This holds for all 9 demand scenarios.
+The GPS solutions do not accurately ﬁt the counts. Fig. 9 considers the SPSA method. The same conclusions as for GPS hold.
+    Fig. 11 evaluates the performance of the methods as a function of the computational budget. Just as for the previous
+ﬁgures, each plot considers one of the 9 demand scenarios. Each plot displays the performance of the proposed method
+(red solid lines with crosses), GPS (black dash-dotted lines with crosses) and SPSA (blue dashed lines with circles). For each
+method there are 10 lines, one for each initial point. Each line displays the estimate of the objective function of the current
+iterate as a function of the total number of simulated points. Each plot has a logarithmic scale. All plots have the following
+similar trends. GPS and SPSA have similar performance for all demand scenarios. The proposed method outperforms GPS
+
+=== PAGE 15 ===
+32                                                       C. Osorio / Transportation Research Part B 124 (2019) 18–43
+
+
+
+
+
+Fig. 11. Performance of each method as a function of the number of simulated points, for all 9 demand scenarios (one for each plot) and all 10 initial
+points.
+
+
+
+and SPSA by 1 to 3 orders of magnitude. For a given demand scenario (i.e., a given plot) the performance of GPS and of
+SPSA varies by up to 1 order of magnitude, this shows their sensitivity to the performance of the initial point. The proposed
+method has a performance that is mostly insensitive to that of the initial points. The highest sensitivity is observed in the
+plot of the top row and middle column. For all other plots, the performance of the proposed method has similar performance
+across initial points. This illustrates its robustness to the quality of the initial points.
+  We now evaluate the performance of the methods as a function of the weight given to the prior OD information. We
+consider six different values of the weight parameter δ of Eq. (2) , δ ∈ {10, 1, 0.1, 0.01, 0.001, 0.0 0 01}. Note that the above
+experiments were carried out with δ set to 0.01. For each value of δ, we run each method for a single (and common) initial
+point and for all 9 demand scenarios. As before, we terminate each method once the computational budget of 20 simulation
+evaluations is depleted. The left (resp. middle and right) plot of Fig. 12 considers the performance of the proposed (resp. GPS
+and SPSA) method. Each plot considers the performance of 54 solutions (i.e., each combination of 6 δ values and 9 demand
+scenarios). For each solution, the counts over all links are displayed. As before, the x -axis displays the true (synthetic) counts
+and the y -axis displays the simulated counts derived through optimization. Note that when disaggregating these results to
+create one plot for each method and for each of the 6 δ values, the ﬁt to counts presents very similar trends. In other words,
+the performance of a method did not vary for different δ values. This holds for all methods. This is why we have grouped
+all 6 solutions in a single plot. The ﬁgure indicates that the proposed method slightly outperforms GPS and SPSA. This is
+systematically the case across δ values.
+    Figs. 13 evaluates the performance of the methods as a function of the computational budget. Each plot considers one
+of the 6 δ values. The highest δ value is that of the top-left plot, values decrease across columns for the ﬁrst row of plots,
+followed by smaller values that decrease across columns for the second row of plots. Each plot displays the performance
+of the proposed method (red solid lines with crosses), GPS (black dash-dotted lines with crosses) and SPSA (blue dashed
+lines with circles). For each method there are 9 lines, one for each demand scenario. Note that each combination of demand
+scenario and δ value deﬁnes a different OD calibration problem. Thus, for a given method, the different runs need not have
+similar performance. As before, each line displays the estimate of the objective function of the current iterate as a function
+of the total number of simulated points. Each plot has a logarithmic scale along the y -axis. All plots have the following
+similar trends. GPS and SPSA have similar performance for most δ values, with SPSA slightly outperforming GPS for 3 of the
+6 δ values (plots in the top-right, top-left and bottom-middle). The proposed method outperforms GPS and SPSA by 1 to 4
+orders of magnitude.
+  We now evaluate the performance of the methods as a function of the bias in the prior OD. For a given true OD value,
+denoted d z∗ , the corresponding prior OD value is sampled from a normal distribution with expectation sd z∗ and with standard
+deviation 0 . 2 sd z∗ . The scalar s denotes the scaling factor of the prior OD matrix. We consider three types of experiments with
+
+=== PAGE 16 ===
+                                                         C. Osorio / Transportation Research Part B 124 (2019) 18–43                                       33
+
+
+
+
+
+Fig. 12.  Fit to counts of the solutions derived by the proposed method, GPS and SPSA, considering all combinations of the 6 δ values and the 9 demand
+scenarios.
+
+
+
+
+
+ Fig. 13. Performance of each method as a function of the number of simulated points, for all 6 δ values (one for each plot) and all 9 demand scenarios.
+
+=== PAGE 17 ===
+34                                                       C. Osorio / Transportation Research Part B 124 (2019) 18–43
+
+
+
+
+
+Fig. 14.  Fit to counts of the solutions derived by the proposed method, GPS and SPSA, for all 3 scaling factors of the expectation of the prior OD and 10
+initial points.
+
+
+s ∈ {1, 0.7, 1.3}. Note that all past experiments in this section have considered an unbiased prior (i.e., s = 1 ). For each scaling
+factor value, we run each method 10 times with 10 different initial points and terminate the run once the computational
+budget of 20 simulation evaluations is depleted. All experiments consider the same demand scenario, which was deﬁned
+previously as having initially medium levels of congestion followed by high levels of congestion (i.e., (D 1 , D 2 ) = (M, H) ).
+   The left (resp. middle and right) plot of Fig. 14 consider the performance of the proposed (resp. GPS and SPSA) method.
+Each plot considers the performance of 30 solutions (i.e., for each of the 3 s values we perform 10 SO runs). Each plot has
+the same layout as those of Fig. 12 . Note that when disaggregating these results to create one plot for each method and
+for each of the 3 s values, the ﬁt to counts presents very similar trends. In other words, the performance of a method did
+not vary for different s values. This holds for all methods. This is why we have grouped the results of the 3 experiments
+in a single plot. The ﬁgure indicates that GPS and SPSA have similar performance, and are outperformed by the proposed
+method. Again, these observations hold across all s values.
+    Fig. 15 evaluates the performance of the methods as a function of the computational budget. The top (resp. middle and
+bottom) plot considers s set to 1 (resp. 0.7 and 1.3). Each plot displays the performance of the proposed method (red solid
+lines with crosses), GPS (black dash-dotted lines with crosses) and SPSA (blue dashed lines with circles). For each method
+there are 10 lines, one for each initial point. As before, each line displays the estimate of the objective function of the
+current iterate as a function of the total number of simulated points. Each plot has a logarithmic scale along the y -axis. All
+plots have the following similar trends: (i) GPS and SPSA have similar performance, (ii) the proposed method outperforms
+GPS and SPSA by 2 orders of magnitude.
+
+
+4. Singapore case study
+
+
+  We now evaluate the performance of the proposed approach with a large-scale network model. We consider the network
+of major arterials and expressways of Singapore. Fig. 16 a displays a map of the network, with the location of the tolls indi-
+cated in red, the expressway links represented in orange and the major arterials represented in yellow. The corresponding
+network model is displayed below the map. The network model is deﬁned by 1150 links, over 2300 lanes, 4050 OD pairs
+with over 18,0 0 0 routes. Of the 1150 links of the simulator, only 860 are modeled by the analytical network model. These
+are the links that are deﬁned in the pre-determined route choice set.
+  We calibrate demand for all 4050 OD pairs  (i.e., the dimension of the decision vector is 4050). We consider a single
+ﬁxed OD matrix for a weekday 7:00–7:30am. We use 6–7am as the warm-up period. More speciﬁcally, when simulating the
+performance of a given OD matrix, we use it to deﬁne the demand for 6:00–7:30am, yet only extract simulation statistics
+for the 7:00–7:30am period. For this Singapore network, we do not have access to ﬁeld measurements (terms y i of Eq. (1) ).
+Hence, we use synthetic simulated data to estimate the ﬁeld measurements. More speciﬁcally, we use a pre-calibrated OD
+matrix as the “true” OD matrix. We embed it within the simulator and extract link counts on a set of 172 links (i.e., 15%
+of the links have measurements). These synthetic link counts are assumed to be ﬁeld counts. In other words, they are used
+to estimate the terms y i of Eq. (1) . A given element of the prior OD matrix ( d˜z of Eq. (1) ) is deﬁned as the corresponding
+
+=== PAGE 18 ===
+                                                         C. Osorio / Transportation Research Part B 124 (2019) 18–43                                       35
+
+
+
+
+
+Fig. 15. Performance of each method as a function of the number of simulated points, for all 3 values of the scaling factor of the prior OD expectation
+(one for each plot) and all 10 initial points.
+
+
+“true” OD value plus a random normally distributed error term with expectation 0 and standard deviation 20% of its value.
+We set the upper bound ( d max of Eq. (2) ) to 20 0 0 vehicles per hour.
+   As before, we compare our proposed approach with GPS and SPSA. Their algorithmic parameters are ﬁne-tuned as de-
+scribed in Section 3.2 . Recall that unlike the proposed method, these benchmark methods are not designed to be used
+under tight computational budgets. Instead, they are designed based on asymptotic performance properties. As mentioned
+in Section 1 , there are no SO methods that are designed to address high-dimensional problems under tight computational
+budgets. This is precisely the literature gap that this paper contributes to.
+  We consider 10 different initial points. The initial points are uniformly drawn from the feasible region ( Eq. (2) ) and such
+that the total OD demand is equal to that of the prior OD. For each initial point, we run each method and terminate it once
+20 simulations have been evaluated. In other words, the computational budget is 20.
+    Fig. 17 displays for each algorithmic run, the objective function of the current iterate as a function of the number of
+simulation points. There are 10 solid red (resp. solid black and dashed blue) lines that correspond to the 10 runs of the
+proposed (resp. GPS and SPSA) approach. Recall that all methods share the same set of 10 initial points. Almost all lines
+of the metamodel approach overlap. Once the second point is simulated, they all have a signiﬁcant improvement in the
+objective function estimate. More speciﬁcally, the improvement is of 2 orders of magnitude (the average initial point perfor-
+mance is 1.18 e 6 and the average performance of the second simulated point is 2.8 e 4). This indicates the added value of the
+analytical structural information provided by the analytical model. In particular, for all initial points the proposed method
+yields a current iterate at sample size 2 with similar performance. This shows how the analytical structural information of
+the analytical network model enables the method to become robust to the quality of the initial points.
+  On the other hand, both benchmark methods (GPS and SPSA) gradually identify points with improved performance.
+Nonetheless, none of the runs yield a signiﬁcant improvement compared to the proposed approach. Upon depletion of the
+simulation budget (i.e., x = 20 ), the solutions of the GPS method yield an average improvement of 4.4% compared to the
+initial solutions (the average initial point performance is 1.18 e 6 and the average performance of the ﬁnal GPS solutions is
+1.13 e 6). For SPSA, the average improvement is 1.4% compared to the initial solutions (1.18 e 6 versus 1.17 e 6).
+    Fig. 18 presents, in more detail, the performance of the proposed method. It displays the same 10 red lines of Fig. 17 yet
+omits the initial point estimates (i.e., it starts at x = 2 ). This ﬁgure illustrates that, after the second simulation, the proposed
+method continues to yield points with improved performance. The average performance improvement between x = 2 and
+x = 20 is 35% (i.e., 2.77 e 4 versus 1.80 e 4). While Fig. 17 indicated that, for all initial points, the metamodel proposed solu-
+tions with performance estimates that have the same order of magnitude, this ﬁgure shows that there is variability in the
+performance. This variability can be can be due to the initial points. It can also be due to the stochasticity of the simulator
+or to the stochasticity of the sampling strategy of the algorithm (i.e., Step 2b of Fig. 1 involves random sampling).
+
+=== PAGE 19 ===
+36                                                       C. Osorio / Transportation Research Part B 124 (2019) 18–43
+
+
+
+
+
+                                                        Fig. 16. Singapore network. (See Google Maps (2017) ).
+
+
+
+  We now compare the performance of the methods in terms of computation time. The computation times include all
+computations, not just simulation times. In particular, for the proposed method the computation times account for the time
+needed to solve the metamodel optimization problem. Note that the various computations are carried out on several servers.
+For a given server, the allocation of CPU resources for a job can vary over time because it depends on what other jobs are
+running simultaneously. Hence, these computation statistics can give a general idea of runtimes, yet their differences cannot
+be solely attributed to algorithmic performance. Fig. 19 displays for each algorithmic run, the objective function of the
+current iterate as a function of the computation time. As before, the 10 solid red (resp. solid black and dashed blue) lines
+correspond to the 10 runs of the proposed (resp. GPS and SPSA) approach.
+   To put these computation times into context, note that one simulation run  (i.e., the evaluation of the simulator)
+takes approximately 2.5 hours, hence the computation of 20 sequential simulations is in the order of 2.1 days. This high
+
+=== PAGE 20 ===
+                                                         C. Osorio / Transportation Research Part B 124 (2019) 18–43                                       37
+
+
+
+
+
+                           Fig. 17. Objective function estimate of the current iterate as a function of the number of simulated points.
+
+
+
+
+
+Fig. 18. Objective function estimate of the current iterate as a function of the number of simulated points excluding the initial point simulations  (i.e.,
+x -axis starts at 2).
+
+
+
+computation time of a single simulation illustrates the need for computationally eﬃcient algorithms,  i.e., algorithms that
+can identify points with good performance within few simulation runs. This ﬁgure indicates that when comparing the per-
+formance as a function of computation time, the proposed method also outperforms the benchmark methods. The average
+computation time needed to deplete the computational budget (20 points) is 2.8 days for the proposed method versus 2.0
+days for GPS and 2.2 days for SPSA. The longest computation time needed to deplete the computational budget is 4.3 days
+for the proposed method, 2.2 days for GPS and 2.7 days for SPSA.
+
+=== PAGE 21 ===
+38                                                       C. Osorio / Transportation Research Part B 124 (2019) 18–43
+
+
+
+
+
+                                Fig. 19. Objective function estimate of the current iterate as a function of the computation time.
+
+
+
+
+
+          Fig. 20. Objective function estimate of the current iterate as a function of the computation time excluding the initial point simulations.
+
+
+    Fig. 20 is similar to Fig. 19 , yet it zooms into the performance of the proposed method. It displays the performance
+of the proposed method excluding the initial points (i.e., these are accounted for in the total computation time, but the
+corresponding initial objective function is not displayed). This ﬁgure illustrates that even after the initial signiﬁcant im-
+provement in the objective function (which is displayed in Fig. 19 ), the proposed method gradually identiﬁes points with
+further improved performance.
+    Fig. 21 compares the performance of the methods in terms of their ability to replicate the link counts. Each plot of
+Fig. 21 compares the “true” counts (these are the y i values of Eq. (1) ) to the estimated simulation-based link counts of a
+given solution (these are estimates of the terms E [ F i ] of Eq. (1) ). The 10 plots in the top (resp. middle and bottom) row
+correspond to the 10 solutions obtained by the proposed (resp. GPS and SPSA) method for each of the 10 initial points
+
+=== PAGE 22 ===
+                                                         C. Osorio / Transportation Research Part B 124 (2019) 18–43                                      39
+
+
+
+
+
+Fig. 21 . Comparison of the simulated counts of the proposed solutions to the “true” counts, for each method (i.e., each row) and each initial point (i.e.,
+each column).
+
+
+
+and allowing for a computational budget of 20 simulations. Each column of plots corresponds to the solutions obtained for
+a given initial point. Each plot also displays the diagonal axis (function y = x ) as a red dashed line. For a given solution,
+the closer the distance between the “true” counts and the simulated counts (i.e., the closer the points are to the diagonal
+axis), the better the performance of the solution in terms of ﬁt to the counts. For a given row, all plots have the same y -axis
+limits, yet those across rows differ. For a given row, only the y -axis limits of the left-most plot is displayed, this improves the
+legibility of the plot. These ﬁgures show that all 10 solutions derived by the proposed method have good performance. The
+similarity in performance of the solutions derived by the proposed method (plots of the top row) illustrates the robustness
+of the method to the quality of the initial point. Both benchmark methods (plots of second and third rows) fail to identify
+solutions with good performance within the tight computational budget.
+    Fig. 22 evaluates the ability of each method to recover the “true” OD. From left to right, the four plots of Fig. 22 consider
+the performance of the metamodel approach, GPS, SPSA and the initial ODs. For each plot, the x -axis displays the true OD
+value, and the y -axis displays the proposed OD value. Each plot displays the 10 OD values proposed by each method (there
+is one for each of the 10 initial points). For the right-most plot, the y -axis displays the 10 initial points used to initialize
+the algorithms. The plots also display a red diagonal line with equation y = x . The closer the points are to the diagonal
+line, the better the solution. The main insights from these plots are as follows. None of the methods yield accurate ODs.
+Given the tight computational budget (20 simulation observations for a problem of dimension 4050) this is not surprising.
+The conclusions from Fig. 21 were that the proposed approach was capable of identifying solutions with good ﬁt to counts,
+while the left-most plot of Fig. 22 indicates that it does not accurately identify the true OD. As discussed before, the OD
+calibration problem is underdetermined, hence the ability of an OD to replicate traﬃc counts does not indicate that the
+proposed OD is similar to the true OD. The second (from left to right), third and fourth plots of Fig. 22 are similar. This
+highlights how the algorithms that treat the simulator as a black-box (GPS and SPSA) are not designed to perform well
+under tight computational budgets and remain close to the initial ODs. As part of ongoing work, we are studying how
+the use of higher-resolution mobility data can mitigate this underdetermination issue, while preserving the computational
+eﬃciency of the proposed calibration algorithm.
+   Given that the computational budget is depleted faster for the benchmark methods than for the proposed method, Fig. 23
+allows the benchmark methods to compute a larger set of simulation points, such that the total computation time exceeds
+that of the proposed method. The red lines are the same as those of Fig. 19 . In other words, additional computational
+resources are not given to the proposed method. The benchmark methods are allowed to compute for an average of 7 days
+(compared to the average 2.8 days of the proposed method). This ﬁgure indicates that even when allowing for more than
+double the computation time of the proposed method, the benchmark methods are outperformed by the proposed method
+by almost 2 orders of magnitude.
+
+=== PAGE 23 ===
+40                                                       C. Osorio / Transportation Research Part B 124 (2019) 18–43
+
+
+
+
+
+Fig. 22. Comparison of the OD values of the proposed solutions to the “true” values. From left to right, the plots consider the proposed method, GPS, SPSA
+and the initial ODs.
+
+
+
+
+
+                                Fig. 23. Objective function estimate of the current iterate as a function of the computation time.
+
+
+   The congestion levels in this Singapore case study vary depending on the OD value considered. The main trends that hold
+over all points (i.e., all simulated ODs) is that average congestion levels (computed as averages across links) gradually in-
+crease throughout the 7:00-7:30am time period. During this period, transient traﬃc conditions are observed and congestion
+is not uniformly distributed across space: typically a small set of links are highly congested. To give an order of magni-
+tude, considering an SPSA solution, the average (across links) density increases from 48 veh/mile at 7am to 64 veh/mile at
+7:30am. The percentage of links that have unstable traﬃc conditions (deﬁned as densities above 30 veh/mile) varies from
+20% to 23% and the percentage of links with high levels of density (deﬁned as above 67 veh/mile) increases from 13% at
+7am to 18% at 7:30pm.
+
+
+5. Conclusions
+
+
+   This paper proposes a metamodel simulation-based optimization (SO) approach for oﬄine calibration problems that are
+high-dimensional and consider large-scale simulation-based network models. The main component of the metamodel is an
+
+=== PAGE 24 ===
+                                                         C. Osorio / Transportation Research Part B 124 (2019) 18–43                                        41
+
+
+analytical network model. The latter is speciﬁed as a nonlinear system of equations, the dimension of which scales linearly
+with the number of links in the network. It is tractable: it can be eﬃciently evaluated with standard solvers for systems
+of equations. It is also scalable: for a network with n links, it is implemented as a system of n nonlinear equations. This
+makes it suitable for large-scale network analysis. The proposed method is validated with a simple synthetic toy network. It
+is then applied to a high-dimensional problem for a large-scale network of Singapore. It is benchmarked versus a general-
+purpose derivative-free pattern search algorithm and versus the SPSA (Simultaneous Perturbation Stochastic Approximation)
+algorithm. Experiments with a computational budget of 20 simulation runs are carried out. The proposed method yields an
+average improvement of the objective function of 2 orders of magnitude, while the benchmark methods, GPS and SPSA, yield
+average improvements of 4.4% and 1.4%, respectively. Experiments with larger computational budgets are also carried out.
+They indicate that even when allowing for more than double the computation time of the proposed method, the benchmark
+methods are still outperformed by the proposed method by 2 orders of magnitude.
+   This remarkable computational eﬃciency is achieved thanks to the structural information provided by the analytical
+network model. The latter is differentiable, tractable and scalable. Hence, it enables high-dimensional calibration problems
+to be addressed eﬃciently. Moreover, the structural information it provides the SO algorithm enables it to become robust to
+the quality of the initial points.
+   For general OD estimation problems, the travel behavior that underlies the traﬃc measurements (e.g., route choice, mode
+choice) is unknown. This contributes to the observability issue. Nonetheless for OD calibration problems of traﬃc models,
+where the goal is to estimate the parameter inputs of the traﬃc simulator, the behavioral models of the traﬃc simulators
+are speciﬁed. This speciﬁcation information can be directly used in the calibration algorithm to design eﬃcient algorithms.
+For example, in this paper, Eqs. (7) and (10) , respectively, are approximations of the route choice model and of the funda-
+mental diagram of the speciﬁc simulator used. Since the simulator speciﬁcations tend to be intricate (e.g., rely on dynamic
+and traveler-speciﬁc information), the challenge lies in the formulation of approximate expressions that are also analytical,
+differentiable and computationally tractable to evaluate.
+   The general OD estimation problem is underdetermined. This makes the problem particularly diﬃcult. A recent review
+and discussion on this is included in Yang and Fan (2015) ; Yang et al. (2018) . The use of, more recently available, disaggregate
+travel data (e.g., trajectory, license plate, cell phone) has great potential to address this issue ( Castillo et al., 2008 ). As part
+of ongoing work, we are extending the proposed methodology to account for turning proportions. The metamodel approach
+then relates these ﬁeld measurements to route choice probabilities, which signiﬁcantly improves the underdetermination
+problem. In the study of data traﬃc across computer networks, this issue has been extensively studied under the name of
+passive network tomography or inferential network monitoring (reviews include Castro et al. (2004) ; Lawrence et al. (2006) ;
+Xi et al. (2015) ). Similar to the transportation literature, the underdetermination issue has been addressed through the use
+of parametric statistical models. Most OD estimation problems for data networks are formulated as stochastic OD estimation
+problems, with similar ideas than those recently proposed by Yang et al. (2018) . In both ﬁelds a major challenge is the design
+of scalable and computationally eﬃcient techniques. Just like the transportation literature has inspired the computer science
+literature ( Xi et al., 2015 ), our transportation metamodel ideas could be used to enhance the scalability and eﬃciency of
+network tomography methods. Moreover, the various analytical queueing models formulated for data traﬃc could be readily
+used to formulate similar metamodels.
+   Recent ideas proposed by Yang and Fan (2015) , indicate that the use of only partial information from the prior OD matrix,
+rather than using the full matrix, can contribute to improve the quality of the OD estimation and the uniqueness of the
+underlying solution. A natural extension to this research is the design of eﬃcient online calibration algorithms for both high-
+dimensional problems and large-scale networks. One approach is to combine an eﬃcient oﬄine sampling strategy with an
+eﬃcient online optimization strategy. The proposed approach can be used both as the basis of the oﬄine sampling strategy
+and to identify a small set of points to simulate in real-time. The use of a time-dependent analytical network model may be
+of interest, a time-dependent metamodel formulation was proposed for signal control in Chong and Osorio (2018) . The use
+of metamodels to perform joint calibration of demand and supply parameters is also of interest. The analytical structural
+information provided by these metamodels can also enable the use of higher-resolution mobility data for calibration. For
+instance, analytical approximations of, link or path, travel time distributions can be used in combination with trajectory
+data for enhanced calibration. The extension of this framework for eﬃcient online calibration could also by achieved by
+embedding structural assumptions on the traﬃc dynamics. For instance, quasi-dynamic assumptions ( Cascetta et al., 2013;
+Marzano et al., 2015 ) could contribute to account for dynamics in a tractable way. The computational budgets considered
+in this manuscript are considered tight even for the recent extensions of SPSA, such as c-SPSA ( Tympakianaki et al., 2015 )
+and W-SPSA ( Lu et  al., 2015 ). Of ongoing interest is the combination of these metamodel ideas with these recent SPSA
+formulations, such as to further enhance their computational eﬃciency.
+
+
+
+Acknowledgments
+
+
+   The work of C. Osorio is partially supported by the U.S. National Science Foundation under Grant No. 1334304 . Any
+opinions, ﬁndings and conclusions or recommendations expressed in this material are those of the authors and do not nec-
+essarily reﬂect the views of the National Science Foundation . We acknowledge the support of the Intelligent Transportation
+Systems (ITS) Lab both at MIT and SMART (Singapore-MIT Alliance for Research and Technology). Special thanks to Dr. Bilge
+
+=== PAGE 25 ===
+42                                                       C. Osorio / Transportation Research Part B 124 (2019) 18–43
+
+
+Atasoy and Ravi Seshadri for their help in using the Singapore network model, which was developed and calibrated by the
+DynaMIT team at SMART.
+
+
+Appendix A. Metamodel ﬁtting process
+
+
+   This appendix details how the metamodel parameters are ﬁtted. This corresponds to Step 1 of Fig. 1 . This occurs at every
+iteration of the algorithm. At iteration k , the metamodel parameters βk are ﬁtted by solving the following least squares
+problem.
+
+     min   w k (d)( Eˆ [ Fi (d, u 1 ; u 2 )] −  βk, 0 f A (d) + φ(d;βk )   2 + w 20  (βk, 0 −1) 2 + β2k, 1 +   β2k,z+1   ,             (13)
+         βk
+           d∈S k                                                                                     z∈Z
+
+where Eˆ [ Fi (d, u 1 ; u 2 )] denotes the simulation-based estimate of the expected ﬂow on link i for point d (i.e., OD matrix d ), S k
+represents the set of points simulated up until iteration k, φ( d ; βk ) is deﬁned by Eq. (4) , w 0 is an exogenous (ﬁxed) scalar
+weight coeﬃcient (which is set to 0.001) and w k ( d ) is a scalar weight for point d deﬁned, as in Osorio and Bierlaire (2013) ,
+by the following equation:
+
+                 1
+    w k (d) =                     ,                                                                                       (14)
+            1 +  d −d k
+                                2
+
+where d k denotes the current iterate.
+   Problem (13) ﬁts the metamodel parameters by solving a weighted least squares problem. The ﬁrst term of Prob-
+lem (13) represents the weighted distance between the link ﬂows predicted by the metamodel and those estimated by
+the simulator. For a given point d , its weight is proportional to its distance from the current iterate, d k . This aims to im-
+prove the local (in the vicinity of the current iterate) ﬁt of the metamodel. The second term of Problem (13) accounts for
+the distance between the parameter, βk , and initial (or prior) values. This second term ensures that the least square matrix
+is of full rank. The initial values used correspond to an initial metamodel that is solely based on the analytical network
+model (i.e., βk, 0 = 1 and for  j ≥1  βk, j = 0 ).
+     If the analytical network model does not provide a good approximation of the simulation-based function (i.e., if f A does
+not approximate well the ﬁrst summation term of Eqs. (1) ), then the scalar βk ,0 will asymptotically tend to zero, and the
+metamodel predictions will be governed by the functional term of the metamodel  (i.e., the function φ). The functional
+term also serves to asymptotically guarantee that the metamodel can provide a good local approximation to an arbitrary
+simulation-based function. This paper focuses on the non-asymptotic (e.g., small-sample, tight computational budget) per-
+formance of the SO algorithm, which reﬂects the way transportation researchers and practitioners alike use these algorithms.
+A discussion of the asymptotic properties and performance of the underlying SO algorithm can be found in Osorio and Bier-
+laire (2013) .
+
+References
+
+
+Ankenman, B. , Nelson, B.L. , Staum, J. , 2010. Stochastic Kriging for simulation metamodeling. Oper. Res. 58 (2), 371–382 .
+Antoniou, C. , 2004. On-line Calibration for Dynamic Traﬃc Assignment Ph.D. thesis. Massachusetts Institute of Technology .
+Antoniou, C. , Lima Azevedo, C. , Lu, L. , Pereira, F. , Ben-Akiva, M. , 2015. W-SPSA In practice: approximation of weight matrices and calibration of traﬃc
+    simulation models. Transp. Res. Part C 59, 129–146 .
+Astarita, V. , Er-Raﬁa, K. , Florian, M. , Mahut, M. , Velan, S. , 2001. Comparison of three methods for dynamic network loading. Transp. Res. Rec. 1771, 179–190 .
+Balakrishna, R. , Ben-Akiva, M.E. , Koutsopoulos, H.N. , 2007. Oﬄine calibration of dynamic traﬃc assignment: simultaneous demand-and-supply estimation.
+    Transp. Res. Rec. 2003, 50–58 .
+Barton, R.R. , Meckesheimer, M. , 2006. Metamodel-based simulation optimization. In: Henderson, S.G., Nelson, B.L. (Eds.), Handbooks in Operations Research
+   and Management Science: Simulation, 13. Elsevier, Amsterdam, pp. 535–574 . chapter 18.
+Ben-Akiva, M. , Gao, S. , Wei, Z. , Wen, Y. , 2012. A dynamic traﬃc assignment model for highly congested urban networks. Transp. Res. Part C 24, 62–82 .
+Ben-Akiva, M. , Koutsopoulos, H.N. , Antoniou, C. , Balakrishna, R. , 2010. Traﬃc Simulation with DynaMIT. Springer New York, New York, NY, pp. 363–398 .
+Bierlaire, M. , Crittin, F. , 2004. An eﬃcient algorithm for real-time estimation and prediction of dynamic OD tables. Oper. Res. 52 (1), 116–127 .
+Cantelmo, G. , Cipriani, E. , Gemma, A. , Nigro, M. , 2014. An adaptive bi-level gradient procedure for the estimation of dynamic traﬃc demand. IEEE Trans.
+     Intell. Transp. Syst. 15 (3), 1348–1361 .
+Cascetta, E. , Papola, A. , Marzano, V. , Simonelli, F. , Vitiello, I. , 2013. Quasi-dynamic estimation of od ﬂows from traﬃc counts: formulation, statistical valida-
+    tion and performance analysis on real data. Transp. Res. Part C 55, 171–187 .
+Castillo, E. , Menendez, J.M. , Jimenez, P. , 2008. Trip matrix and path ﬂow reconstruction and estimation based on plate scanning and link observations.
+    Transp. Res. Part B 42, 455–481 .
+Castro, R. , Coates, M. , Liang, G. , Nowak, R. , Yu, B. , 2004. Network tomography: recent developments. Stat. Sci. 19 (3), 499–517 .
+Chong, L. , Osorio, C. , 2018. A simulation-based optimization algorithm for dynamic large-scale urban transportation problems. Transp. Sci. 52 (3), 637–656 .
+Cipriani, E. , Florian, M. , Mahut, M. , Nigro, M. , 2011. A gradient approximation approach for adjusting temporal origin-destination matrices. Transp. Res. Part
+   C 19 (2), 270–282 .
+Conn, A.R. , Scheinberg, K. , Vicente, L.N. , 2009. Global convergence of general derivative-free trust-region algorithms to ﬁrst- and second-order critical points.
+   SIAM J. Optim. 20 (1), 387–415 .
+Djukic, T. , van Lindt, J.W.C. , Hoogendoorn, S.P. , 2012. Application of principal component analysis to predict dynamic origindestination matrices. Transp. Res.
+    Rec. 2283, 81–89 .
+Flötteröd, G. , Bierlaire, M. , Nagel, K. , 2011. Bayesian demand calibration for dynamic traﬃc simulations. Transp. Sci. 45 (4), 541–561 .
+Frederix, R. , Viti, F. , Corthout, R. , Tampère, C.M. , 2011. New gradient approximation method for dynamic origin-destination matrix estimation on congested
+    networks. Transp. Res. Rec. 2263, 19–25 .
+Google Maps, 2017. Singapore expressway network.
+
+=== PAGE 26 ===
+                                                         C. Osorio / Transportation Research Part B 124 (2019) 18–43                                      43
+
+
+Hazelton, M.L. , 2008. Statistical inference for time varying origin-destination matrices. Transp. Res. Part B 42 (6), 542–552 .
+Huang, E. , 2010. Algorithmic and implementation aspects of on-line calibration of dynamic traﬃc assignment. Massachusetts Institute of Technology Mas-
+     ter’s thesis .
+Jha, M. , Gopalan, G. , Garms, A. , Mahanti, B.P. , Toledo, T. , Ben-Akiva, M.E. , 2004. Development and calibration of a large-scale microscopic traﬃc simulation
+    model. Transp. Res. Rec. 1876, 121–131 .
+Jones, D.R. , Schonlau, M. , Welch, W.J. , 1998. Eﬃcient global optimization of expensive black-box functions. J. Global Optim. 13 (4), 455–492 .
+Kattan, L. , Abdulhai, B. , 2006. Noniterative approach to dynamic traﬃc origin-destination estimation with parallel evolutionary algorithms. Transp. Res. Rec.
+    1964, 201–210 .
+Kim, H. , Baek, S. , Lim, Y. , 2001. Origin-destination matrices estimated with a genetic algorithm from link traﬃc counts. Transp. Res. Rec. 1771, 156–163 .
+Kleijnen, J.P.C. , van Beers, W. , van Nieuwenhuyse,  I. , 2010. Constrained optimization in expensive simulation: novel approach. Eur.  J. Oper. Res. 202 (1),
+   164–174 .
+Lawrence, E. , Michailidis, G. , Nair, V.N. , Xi, B. , 2006. Network tomography: a review and recent cevelopments. Front. Stat. 345–366 .
+Lee, J.B. , Ozbay, K. , 2009. New calibration methodology for microscopic traﬃc simulation using enhanced simultaneous perturbation stochastic approxima-
+    tion approach. Transp. Res. Rec. 2124, 233–240 .
+Lu, L. , Xu, Y. , Antoniou, C. , Ben-Akiva, M. , 2015. An enhanced SPSA algorithm for the calibration of dynamic traﬃc assignment models. Transp. Res. Part C
+     51, 149–166 .
+Marzano, V. , Papola, A. , Cascetta, E. , Simonelli, F. , 2015. Towards online quasi-dynamic o-d ﬂow estimation/updating. In: IEEE International Conference on
+    Intelligent Transportation Systems. IEEE, pp. 1471–1476 .
+Mathworks, Inc., 2016. Global Optimization Toolbox User’s Guide Matlab (R2016b), Natick, MA, USA.
+Nie, Y. , 2006. Variational inequality approach for inferring dynamic origin-destination travel demand Ph.D. thesis. University of California, Davis .
+Osorio, C. , 2010. Mitigating network congestion: analytical models, optimization methods and their applications. Ecole Polytechnique Fédérale de Lausanne
+    Ph.D. thesis .
+Osorio, C. , 2019. Dynamic OD (origin-destination) calibration for large-scale network simulators. Transp. Res. Part C 98, 186–206 .
+Osorio, C., Atastoy, B., 2019. Eﬃcient simulation-based toll optimization for large-scale networks. Technical Report. Massachusetts Institute of Technology .
+   Under review. Available at: http://web.mit.edu/osorioc/www/papers/osoAtaTollSO.pdf .
+Osorio, C. , Bierlaire, M. , 2013. A simulation-based optimization framework for urban transportation problems. Oper. Res. 61 (6), 1333–1345 .
+Osorio, C., Chen, X., Santos, B.F., 2019. Simulation-based travel time reliable signal control. Transp. Sci .    Forthcoming. Available at: http://web.mit.edu/
+    osorioc/www/papers/osoCheSanReliableSO.pdf .
+Osorio, C. , Chong, L. , 2015. A computationally eﬃcient simulation-based optimization algorithm for large-scale urban transportation. Transp. Sci. 49 (3),
+   623–636 .
+Osorio, C. , Nanduri, K. , 2015a. Energy-eﬃcient urban traﬃc management: a microscopic simulation-based approach. Transp. Sci. 49 (3), 637–651 .
+Osorio, C. , Nanduri, K. , 2015b. Urban transportation emissions mitigation: coupling high-resolution vehicular emissions and traﬃc models for traﬃc signal
+    optimization. Transp. Res. Part B 81, 520–538 .
+Osorio, C. , Selvam, K. , 2017. Simulation-based optimization: achieving computational eﬃciency through the use of multiple simulators. Transp. Sci. 51 (2),
+   395–411 .
+Prakash, A .A . , Seshadri, R. , Antoniou, C. , Pereira, F.C. , Ben-Akiva, M.E. , 2018. Improving scalability of generic online calibration for real-time dynamic traﬃc
+    assignment systems. Transp. Res. Rec 2672 (48), 79–92 .
+Søndergaard, J. , 2003. Optimization using surrogate models - by the Space Mapping technique. Technical University of Denmark Ph.D. thesis .
+Spall, J. , 1992. Multivariate stochastic approximation using a simultaneous perturbation gradient approximation. IEEE Trans. Autom. Control 37 (3), 332–341 .
+Spall, J.C. , 2003. Introduction to stochastic search and optimization: estimation, simulation, and control. Wiley-Interscience Series in Discrete Mathematics
+   and Optimization. John Wiley & Sons, New Jersey, USA .
+Stathopoulos, A. , Tsekeris, T. , 2004. Hybrid meta-heuristic algorithm for the simultaneous optimization of the O-D trip matrix estimation. Comput.-Aided
+     Civ. Infrastruct. Eng. 19 (6), 421–435 .
+Tavana, H. , 2001. Internally-consistent estimation of dynamic network origin-destination ﬂows from intelligent transportation systems data using bi-level
+    optimization. University of Texas at Austin Ph.D. thesis .
+Tympakianaki, A. , Koutsopoulos, H. , Jenelius, E. , 2015. C-SPSA: cluster-wise simultaneous perturbation stochastic approximation algorithm and its application
+    to dynamic origin-destination matrix estimation. Transp. Res. Part C 55, 231–245 .
+Vaze, V. , Antoniou, C. , Wen, Y. , Ben-Akiva, M. , 2009. Calibration of dynamic traﬃc assignment models with point-to-point traﬃc surveillance. Transp. Res.
+    Rec. 2090, 1–9 .
+Verbas, I.O. , Mahmassani, H.S. , Zhang, K. , 2011. Time-dependent origin-destination demand estimation: challenges and methods for large-scale networks
+    with multiple vehicle classes. Transp. Res. Rec. 2263, 45–56 .
+Wang, W. , Wan, H. , Chang, K.H. , 2016. Randomized block coordinate descendant STRONG for large-scale stochastic optimization. In: 2016 Winter Simulation
+    Conference (WSC), pp. 614–625 .
+Wild, S.M. , Regis, R.G. , Shoemaker, C.A. , 2008. ORBIT: Optimization by radial basis function interpolation in trust-regions. SIAM  J. Sci. Comput. 30 (6),
+   3197–3219 .
+Xi, B. , Yang, X. , Nair, V.N. , Michailidis, G. , 2015. Statistical issues in computer networks and traﬃc analysis. Technical Report 15-01. Purdue University .
+Yang, Y. , Fan, Y. , 2015. Data dependent input control for origindestination demand estimation using observability analysis. Transp. Res. Part B 78, 385–403 .
+Yang, Y. , Fan, Y. , Wets, R.J.B. , 2018. Stochastic travel demand estimation: improving network identiﬁability using multi-day observation sets. Transp. Res.
+    Part B 107, 192–211 .
+Zhang,  C., Osorio,  C., 2019. Eﬃcient oﬄine calibration of origin-destination (demand) for large-scale stochastic traﬃc models. Technical Report. Mas-
+    sachusetts Institute of Technology . Under review. Available at: http://web.mit.edu/osorioc/www/papers/zhaOsoODcalib.pdf .
+Zhang, C. , Osorio, C. , Flötteröd, G. , 2017. Eﬃcient calibration techniques for large-scale traﬃc simulators. Transp. Res. Part B 97, 214–239 .
+Zhang, H.M. , Nie, Y. , Qian, Z. , 2008. Estimating time-dependent freeway origin-destination demands with different data coverage sensitivity analysis. Transp.
+    Res. Rec. 2047, 91–99 .
+Zhou, X. , Mahmassani, H.S. , 2006. Dynamic origin-destination demand estimation using automatic vehicle identiﬁcation data. IEEE Trans. Intell. Transp. Syst.
+   7 (1), 105–114 .
+Zhou, X. , Qin, X. , Mahmassani, H.S. , 2003. Dynamic origin-destination demand estimation with multiday link traﬃc counts for planning applications. Transp.
+    Res. Rec. 1831, 30–38 .
