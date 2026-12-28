@@ -1,4 +1,6 @@
-# Research Roadmap: Lean Finite-Horizon Heteroscedastic Multi-Objective Knowledge Gradient (`FH-HetKG` v7.2 — 1D Chance-Crossing Two-Expert Aggregation & Report-Switching Adaptive Opportunity Pricing `Route R` vs Structural `Route S`) for *Operations Research*
+# Research Roadmap: Probabilistic Bi-Objective Simulation Optimization for *Operations Research* — Round-15 Strategic Fork (`FH-HetKG v3–v7.2` Standalone Flagship `direction_refuted`, Awaiting User Sign-Off)
+
+> **[ROUND-15 STOP-LOSS STATUS — 2026-12-28]**: Unanimous three-way confirmation (`Neon` + `ChatGPT Web 6.3 Astra Pro` + `510/510` certified Slurm mechanism panel) triggered the pre-registered Stop Rule: the standalone count-grid / Snell-stopping-recourse `FH-HetKG` (`v3–v7.2`) operational flagship is formally **`direction_refuted`** (`Path B` v7.3 patch rejected; `seeds 300..319` remain strictly sealed at `0` runs). Code Loop paused at `--strategic-fork` awaiting user sign-off on: **(Option A — Recommended)** new bounded parent-based research charter (*"The Value of Replacing a Risky Pareto Recommendation"*: frozen `SHetKG` operational backbone + 1D crossing two-expert aggregation + exact $O(m^2 \log m)$ all-deletions robust Pareto DP + threshold-correct analytic report switching + Stage A0 profiling/equivalence gate before 130-run A1 panel), **(Option B)** honest failure-boundary & mechanism study on frozen evidence, or **(Option C)** archive & stop.
 
 ## 1. Verbatim Provenance & Ground-Truth Anchors
 
@@ -6,7 +8,7 @@
   - Remote URL: `https://github.com/zhengliang311/Probabilistic-Bi-Objective-Simulation-Optimization`
   - Local Path: `e:\从Dell移动到X1\科研同行\谭真\OR投稿`
   - Active Branch: `codex/shetmoo-stage3-20261124` (synced to `main`)
-  - Frozen Precursor Snapshots: `c682a03` (`OR-v14` `SHetKG`, 6,560-run results on `200..219`), `cb47fc5` (full local archive snapshot), `aeff15a` (`FH-HetKG` v3.0 dev pilot archive), `5a19d11` (`FH-HetKG` v4 build `4b15295` + 1,215/1,215 dev pilot archive), `d6aa563` (`FH-HetKG` v5 build `9303d08` + 1,215/1,215 dev pilot archive), `5865618` (`FH-HetKG` v6 build `87b067a` + 1,215/1,215 dev pilot archive), `edd602c` (`FH-HetKG` v7 build `a93ea9c` + 360/360 Phase-1 identification archive), `c6cd8c3` (`FH-HetKG` v7.1 build `438066a` + 630/630 certified Phase-1 identification archive).
+  - Frozen Precursor Snapshots: `c682a03` (`OR-v14` `SHetKG`, 6,560-run results on `200..219`), `cb47fc5` (full local archive snapshot), `aeff15a` (`FH-HetKG` v3.0 dev pilot archive), `5a19d11` (`FH-HetKG` v4 build `4b15295` + 1,215/1,215 dev pilot archive), `d6aa563` (`FH-HetKG` v5 build `9303d08` + 1,215/1,215 dev pilot archive), `5865618` (`FH-HetKG` v6 build `87b067a` + 1,215/1,215 dev pilot archive), `edd602c` (`FH-HetKG` v7 build `a93ea9c` + 360/360 Phase-1 identification archive), `c6cd8c3` (`FH-HetKG` v7.1 build `438066a` + 630/630 certified Phase-1 identification archive), `8ff2332` (`FH-HetKG` v7.2 build `8251a68` + 510/510 certified 11-arm mechanism panel archive).
 - **Original Conception & Genesis Docs**:
   - [workflow/ORIGIN_GENESIS.md](ORIGIN_GENESIS.md)
   - [reviews/codex_history_archive_20261227/DEEP_AUDIT_AND_LEAN_REDESIGN_PROPOSAL_20261227.md](../reviews/codex_history_archive_20261227/DEEP_AUDIT_AND_LEAN_REDESIGN_PROPOSAL_20261227.md)
@@ -16,6 +18,8 @@
   - [workflow/03_diagnosis/batch_009_v6_dev_pilot_100_104/04_triage_decision.md](03_diagnosis/batch_009_v6_dev_pilot_100_104/04_triage_decision.md)
   - [workflow/03_diagnosis/batch_011_v7_ident_pilot_100_104/04_triage_decision.md](03_diagnosis/batch_011_v7_ident_pilot_100_104/04_triage_decision.md)
   - [workflow/03_diagnosis/batch_013_v71_ident_pilot_100_104/04_triage_decision.md](03_diagnosis/batch_013_v71_ident_pilot_100_104/04_triage_decision.md)
+  - [workflow/03_diagnosis/batch_015_v72_mech_pilot_100_104/04_triage_decision.md](03_diagnosis/batch_015_v72_mech_pilot_100_104/04_triage_decision.md)
+  - [workflow/03_diagnosis/batch_015_v72_mech_pilot_100_104/attachments/FH_HetKG_R15_Stop_Loss.md](03_diagnosis/batch_015_v72_mech_pilot_100_104/attachments/FH_HetKG_R15_Stop_Loss.md)
   - **Unpublished Precursor Exclusion Rule**: Tan's unpublished Word drafts (`Section1and2/3and4/5and6(20221021)-Tan.docx`) are strictly internal writing/style reference only; ZERO citations, comparators (`POSLS-KG`, `VEPM`, `Tan-GPR`), or experimental results from them may enter the final manuscript or Electronic Companion.
 - **Frozen Benchmarks, Operational Simulators & External Comparators (100% Untouched — ZERO Edits Permitted)**:
   - Synthetic 10-problem suite (`s_hetmoo_2026/benchmarks/synthetic_suite.py`): `Het-RZDT1` ($d=5$), `Het-RZDT2` ($d=5$, disconnected two-island feasible PF: 84 left / 2,104 right feasible $(u_0, u_2)$ pairs), `Het-RZDT5-Smooth` ($d=5$), `HD-Sparse-20`, `HD-Sparse-50`, `HD-Nonlin-20`, `HD-Spectral-30` (DCT-ordered), `HD-Spectral-30-Permuted` (anti-overfit permutation control), `HD-Skewed-20` (non-Gaussian right-skewed constraint), `Homo-Null-20` (homoscedastic null control).
@@ -28,7 +32,7 @@
     3. `SAASBO-cMOO` (Eriksson & Jankowiak 2021, *UAI* `arXiv:2103.00349`).
     4. `hetGP-cParEGO` (Binois, Gramacy & Ludkovski 2018, *JCGS* `arXiv:1611.05902`).
     5. `SK-MOO-MOCBA` (Ankenman, Nelson & Staum 2010, *Operations Research* `doi:10.1287/opre.1090.0754`; Lee et al. 2010, *IIE Trans.*).
-  - **Protected Directories (18 total — ZERO modifications permitted)**: `benchmarks/`, `engineering_cases/`, `baselines/`, `phase0_tan_errata/`, `data/`, `s_hetmoo_v2/` (frozen parent `SHetKG`), `s_hetmoo_v3/`, `s_hetmoo_v4/`, `s_hetmoo_v5/`, `s_hetmoo_v6/`, `s_hetmoo_v7/`, `s_hetmoo_v7_1/`, `cluster/fh_hetkg_dev_20261227/`, `cluster/fh_hetkg_v4_dev_20261227/`, `cluster/fh_hetkg_v5_dev_20261227/`, `cluster/fh_hetkg_v6_dev_20261227/`, `cluster/fh_hetkg_v7_dev_20261227/`, `cluster/fh_hetkg_v7_1_dev_20261227/`.
+  - **Protected Directories (20 total — ZERO modifications permitted)**: `benchmarks/`, `engineering_cases/`, `baselines/`, `phase0_tan_errata/`, `data/`, `s_hetmoo_v2/` (frozen parent `SHetKG`), `s_hetmoo_v3/`, `s_hetmoo_v4/`, `s_hetmoo_v5/`, `s_hetmoo_v6/`, `s_hetmoo_v7/`, `s_hetmoo_v7_1/`, `s_hetmoo_v7_2/`, `cluster/fh_hetkg_dev_20261227/`, `cluster/fh_hetkg_v4_dev_20261227/`, `cluster/fh_hetkg_v5_dev_20261227/`, `cluster/fh_hetkg_v6_dev_20261227/`, `cluster/fh_hetkg_v7_dev_20261227/`, `cluster/fh_hetkg_v7_1_dev_20261227/`, `cluster/fh_hetkg_v7_2_dev_20261227/`.
 - **Compute Infrastructure (Slurm-Lease Only!)**:
   - `scheduleurm` Slurm-lease CPU nodes: `slurm_node001` through `slurm_node006` (shared `/home/zhengliang01/scheduleurm_work/.slurm_leases` broker, task venv `/home/zhengliang01/shetmoo_venv/bin/python`).
   - **Hard Rule**: Dispatch ALL HPC compute tasks strictly to `slurm_node001..slurm_node006` via `scheduleurm` Slurm leases; NEVER use direct non-slurm `node001..007`; aggregate remotely and pull compact summaries only.
@@ -110,6 +114,11 @@ Build ONE lean, mathematically exact finite-horizon probabilistic bi-objective s
 27. Unmodified posterior-mean geometric paid proxy $(\bar{A}_b - \bar{A}_0)r(\pi_0)$ (`v7.1`, awards `+0.0351` illusionary value when optimal report cannot switch) AND naive replacement by constant latent area $\mathbb{E}[A(\Theta)]$ (`LatentPilot`, crushed Microgrid utility on 5/5 seeds).
 28. Operational recourse claim under v7.1's deployed geometric+integer stopping policy (rejected by matched `Commit` on both `B=800` operational cells).
 29. Simple first-draw objective-2 sign logistic correction of next constraint bin (negative LOO log-score on all 3 problems: `-0.00216` ED, `-0.00328` MG, `-0.00184` RZ).
+30. Standalone count-grid / Snell-stopping-recourse `FH-HetKG` (`v3–v7.2`) operational flagship (`Round 15`, `direction_refuted`: all 11 v7.2 arms lost to frozen parent `SHetKG` on `ED-300`, `ED-800`, and `MG-800`; all 4 operational recourse screens failed; `Route R` `0W/5L` vs `SHetKG` on `ED-800` HV; operational adaptive within-site stopping retired as headline manuscript claim).
+31. `Route S` (`FH-HetKG-S`, single obj-2 first-draw sign + geometric portfolio) on multi-island and microgrid benchmarks (`Round 15`, `0/5` islands on `Het-RZDT2 B=300` `HV 0.5758`, `2/5` at `B=800` `HV 0.7465`, `0W/5L` vs `SHetKG`; collapsed on `Microgrid` `0.0016 / 0.0082`).
+32. Finite-scenario (`L=32`) report-switching KG when current report `C` is empty or likelihood ratios are bounded (`Round 15`, proved structurally zero even as `L -> inf` whenever `prior_odds * M^h <= 3`, e.g., `p=0.1, M=1.5, h=8 -> 2.848 < 3`; caused `dHV = -0.180, dCVR = +0.415` on `ED-300` and `31/194` to `93/224` uniform tie draws; `L=32` vs `64` root agreement `0.32–0.76`).
+33. Unverified end-to-end 5–8× runtime speedup promises from isolated rank-1 Woodbury caching without full-pipeline profiling (`Round 15`, Amdahl math: `714 s -> <100 s` requires `>86%` removable time or `>98.3%` share for an 8× local speedup).
+34. Legacy `SHetKG` mean-Pareto terminal selector `select_bayes_optimal_frontier` & unadjusted Jensen assumption under hard eligibility (`Round 15`, verified counterexample: `A=(0.1,0.1), p=0.76` dominates `B=(0.2,0.2), p=1.0`, yet `U(A)=0.0324` vs `U(B)=0.6400`; hard admission cutoff creates a `0.075` upward jump and `-0.0375` limiting loss as `rho -> 0+` that any analytic KG must explicitly model).
 
 ---
 
