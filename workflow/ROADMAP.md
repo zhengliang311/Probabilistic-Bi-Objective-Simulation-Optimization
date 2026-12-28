@@ -1,8 +1,6 @@
-# Research Roadmap: *The Value of Replacing a Risky Pareto Recommendation* (`RPR-HetKG` / `s_hetmoo_v8` — Option A Bounded Research Charter) for *Operations Research*
+# Research Roadmap: *The Value of Replacing a Risky Pareto Recommendation: Redundancy Arbitrage, Discontinuous Information Value, and Exact Optimization* (`Option 1` Structural & Constructive *Operations Research* Charter)
 
-> **[ROUND 16 STAGE-A0 STOP-LOSS — 2026-12-28]**: Unanimous Neon + ChatGPT Web `6.3 Astra Pro` (`FREEZE_V8_ENFORCE_A0_VETO_PIVOT_TO_STRUCTURAL_OR`) Stage-A0 freeze on `RPR-HetKG` (`s_hetmoo_v8`, commit `921a373`, Codex `read-only` audit `PASS P0=0`, `111/111 pytest -W error`, `0/20` protected dirs modified, `0/130` Stage A1 runs, `0` blind `300..319` runs). Pre-registered `A0.3b` triggered a formal MG veto (`10.198%`, 95% Fieller LCB `10.142% > 10.0%`, `stable=True`; later-4-state regret `28.57% ED / 50.44% MG / 68.48% RZ`), `A0.4 < 100 s` remained unpassed (`105.46 s` Pass-5 idle), and offline 16-scramble causal attribution proved `117.19%` (95% LCB `116.89%`) of the MG `frac=0.25` gap comes from `U_excl = U_cov + 3 B_{>=2}` redundancy arbitrage (Propositions 1–4 verified). Paused at `direction_refuted --strategic-fork` awaiting user sign-off on [RPR_HetKG_R16_Decision_Brief.md](03_diagnosis/batch_016_rpr_hetkg_stageA0_profile_and_build/RPR_HetKG_R16_Decision_Brief.md).
->
-> **[CHARTER RATIFICATION — 2026-12-28]**: Following the unanimous Round-15 `direction_refuted` verdict on the standalone count-grid / Snell-stopping-recourse `FH-HetKG` (`v3–v7.2`) flagship, the user formally authorized **Option A** (new bounded parent-based research charter). Operational within-site adaptive stopping (`v3–v7.2`) is permanently retired as a headline claim. Blind confirmation `seeds 300..319` remain strictly sealed (`0` runs executed). All **20 protected directories** remain untouched (`0` edits).
+> **[OPTION 1 CHARTER RATIFICATION — 2026-12-28]**: Following the unanimous Round-16 Stage-A0 freeze of `RPR-HetKG` (`s_hetmoo_v8`, commit `9595314`, Codex `read-only` audit `PASS P0=0`, `111/111 pytest -W error`, `0/130` Stage A1 runs, `0` blind `300..319` runs), the user formally ratified **Option 1**: pivot from legacy-utility closed-loop tuning to a foundational **Structural & Constructive *Operations Research* Paper** centered on **Propositions 1–4**, exact all-deletions duality ($O(m^2\log m)$ & $O(m^3)$), Lean 4 kernel-checked proofs, full-resolution offline causal attribution, and dual-utility (`U_excl` vs `U_cov`) evaluation of all frozen 17-cell & 20-seed benchmark archives. **Zero edits** are permitted to all **22 physical protected directories** (21 historical directories + newly frozen `s_hetmoo_v8/`). Blind confirmation **`seeds 300..319`** remain strictly sealed (`0` runs).
 
 ## 1. Verbatim Provenance & Ground-Truth Anchors
 
@@ -10,103 +8,82 @@
   - Remote URL: `https://github.com/zhengliang311/Probabilistic-Bi-Objective-Simulation-Optimization`
   - Local Path: `e:\从Dell移动到X1\科研同行\谭真\OR投稿`
   - Active Branch: `codex/shetmoo-stage3-20261124` (synced to `main`)
-  - Frozen Precursor Snapshots: `c682a03` (`OR-v14` `SHetKG`, 6,560-run results on `200..219`), `cb47fc5` (full local archive snapshot), `aeff15a` (`FH-HetKG` v3.0), `5a19d11` (`v4`), `d6aa563` (`v5`), `5865618` (`v6`), `edd602c` (`v7`), `c6cd8c3` (`v7.1`), `8ff2332` (`v7.2` 510/510 certified mechanism panel), `6323cae` (Round-15 unanimous `direction_refuted` + Option A sign-off brief).
+  - Frozen Milestones: `c682a03` (`OR-v14` `SHetKG`, 6,560-run `seeds 200..219`), `8ff2332` (`v7.2` 510/510 mechanism panel), `6323cae` (Round-15 unanimous `direction_refuted`), `921a373` (audited `P0=0` `s_hetmoo_v8` + 79-shard `A0.3b`), `9595314` (Round-16 unanimous Stage-A0 freeze + `117.19%` offline causal attribution + Option 1 brief).
 - **Original Conception & Genesis Docs**:
   - [workflow/ORIGIN_GENESIS.md](ORIGIN_GENESIS.md)
   - [reviews/codex_history_archive_20261227/DEEP_AUDIT_AND_LEAN_REDESIGN_PROPOSAL_20261227.md](../reviews/codex_history_archive_20261227/DEEP_AUDIT_AND_LEAN_REDESIGN_PROPOSAL_20261227.md)
-  - [workflow/03_diagnosis/batch_015_v72_mech_pilot_100_104/04_triage_decision.md](03_diagnosis/batch_015_v72_mech_pilot_100_104/04_triage_decision.md)
   - [workflow/03_diagnosis/batch_015_v72_mech_pilot_100_104/attachments/FH_HetKG_R15_Verdict.md](03_diagnosis/batch_015_v72_mech_pilot_100_104/attachments/FH_HetKG_R15_Verdict.md)
-  - [workflow/03_diagnosis/batch_015_v72_mech_pilot_100_104/attachments/FH_HetKG_R15_Stop_Loss.md](03_diagnosis/batch_015_v72_mech_pilot_100_104/attachments/FH_HetKG_R15_Stop_Loss.md)
+  - [workflow/03_diagnosis/batch_016_rpr_hetkg_stageA0_profile_and_build/attachments/RPR_HetKG_R16_Verdict.md](03_diagnosis/batch_016_rpr_hetkg_stageA0_profile_and_build/attachments/RPR_HetKG_R16_Verdict.md)
+  - [workflow/03_diagnosis/batch_016_rpr_hetkg_stageA0_profile_and_build/RPR_HetKG_R16_Decision_Brief.md](03_diagnosis/batch_016_rpr_hetkg_stageA0_profile_and_build/RPR_HetKG_R16_Decision_Brief.md)
   - **Unpublished Precursor Exclusion Rule**: Tan's unpublished Word drafts (`Section1and2/3and4/5and6(20221021)-Tan.docx`) are strictly internal writing/style reference only; ZERO citations, comparators (`POSLS-KG`, `VEPM`, `Tan-GPR`), or experimental results from them may enter the final manuscript or Electronic Companion.
-- **Frozen Benchmarks, Operational Simulators & External Comparators (100% Untouched — ZERO Edits Permitted)**:
-  - Synthetic 10-problem suite (`s_hetmoo_2026/benchmarks/synthetic_suite.py`): `Het-RZDT1` ($d=5$), `Het-RZDT2` ($d=5$, disconnected two-island feasible PF), `Het-RZDT5-Smooth` ($d=5$), `HD-Sparse-20`, `HD-Sparse-50`, `HD-Nonlin-20`, `HD-Spectral-30`, `HD-Spectral-30-Permuted`, `HD-Skewed-20`, `Homo-Null-20`.
-  - Real 24D operational simulators:
-    - `ED-Staff-24` (`s_hetmoo_2026/engineering_cases/ed_staffing_24.py`): 24-hour Emergency Department staffing queueing simulator ($\tau=\log(0.80)$, $\alpha=0.05$; objective 0 piecewise-affine staffing+ramp cost).
-    - `Microgrid-BESS-24` (`s_hetmoo_2026/engineering_cases/microgrid_bess_24.py`): 24-hour commercial microgrid battery dispatch simulator ($\tau=3.65$ MW feeder peak, $\alpha=0.05$).
-  - Five faithful published external comparators (`s_hetmoo_2026/baselines/sota_baselines.py` — NEVER simplify or modify!):
+- **Frozen Benchmarks, Simulators, External Comparators & Archived Results (ZERO Edits Permitted)**:
+  - Synthetic 10-problem suite (`s_hetmoo_2026/benchmarks/synthetic_suite.py`) & 24D operational simulators (`ED-Staff-24`, `Microgrid-BESS-24` in `s_hetmoo_2026/engineering_cases/`).
+  - Five faithful published external comparators (`s_hetmoo_2026/baselines/sota_baselines.py`):
     1. `BoTorch-qLogNEHVI` (Daulton et al. 2021, *NeurIPS* `arXiv:2105.08195`; Ament et al. 2023, *NeurIPS* `arXiv:2310.20708`).
     2. `MORBO-c` (Daulton et al. 2022, *NeurIPS* `arXiv:2106.12639`).
     3. `SAASBO-cMOO` (Eriksson & Jankowiak 2021, *UAI* `arXiv:2103.00349`).
     4. `hetGP-cParEGO` (Binois, Gramacy & Ludkovski 2018, *JCGS* `arXiv:1611.05902`).
     5. `SK-MOO-MOCBA` (Ankenman, Nelson & Staum 2010, *Operations Research* `doi:10.1287/opre.1090.0754`; Lee et al. 2010, *IIE Trans.*).
-  - **Protected Directories (20 total — ZERO modifications permitted)**: `benchmarks/`, `engineering_cases/`, `baselines/`, `phase0_tan_errata/`, `data/`, `s_hetmoo_v2/` (frozen parent `SHetKG`), `s_hetmoo_v3/`, `s_hetmoo_v4/`, `s_hetmoo_v5/`, `s_hetmoo_v6/`, `s_hetmoo_v7/`, `s_hetmoo_v7_1/`, `s_hetmoo_v7_2/`, `cluster/fh_hetkg_dev_20261227/`, `cluster/fh_hetkg_v4_dev_20261227/`, `cluster/fh_hetkg_v5_dev_20261227/`, `cluster/fh_hetkg_v6_dev_20261227/`, `cluster/fh_hetkg_v7_dev_20261227/`, `cluster/fh_hetkg_v7_1_dev_20261227/`, `cluster/fh_hetkg_v7_2_dev_20261227/`.
+  - **Prior-Art Anchors for Option 1 Novelty Differentiation**:
+    - Classical 2D Hypervolume Subset Selection (HSSP): Bader (2009); Bringmann, Friedrich & Klitzke (2014, *GECCO*, pp. 589–596, `doi:10.1145/2576768.2598276`); Kuhn, Fonseca, Paquete, Ruzika & Figueira (2016, *Evolutionary Computation* 24(3):411–425, `doi:10.1162/EVCO_a_00157`) — unweighted union area with cardinality cap $|S| \le k$ on an already-nondominated chain (no per-site reliability weights $q_i$, no dominated-but-safer alternatives, no max-over-covers density, no simultaneous all-deletions inside-outside DP).
+    - Multi-Objective Simulation Optimization, Stochastically Constrained R&S, & Lookahead BO: Hunter & Pasupathy (2013, *IJOC* 25(3):527–542, `doi:10.1287/ijoc.1120.0519`); Hunter et al. (2019, *ACM TOMACS*); Cooper, Hunter & Nagaraj (2020, *IJOC*); Applegate, Feldman, Hunter & Pasupathy (2020, *J. Sim.*); Herzel, Ruzika & Thielen (2021, *IJOC*, `doi:10.1287/ijoc.2020.1028`); Baucells & Zorc (2024, *OR*, `doi:10.1287/opre.2023.0150`); Daulton, Balandat & Bakshy (`qNEHVI` 2021 *NeurIPS*, `HVKG` 2023 *ICML* PMLR 202:7167–7204); Salemi, Song, Nelson & Staum (2019, *Operations Research*).
+    - Reference Corpus: 41 OR/IJOC papers cataloged in `E:\从Dell移动到X1\OR-JOC文献` (primary style anchors: Ankenman, Nelson & Staum 2010 *OR* and Salemi, Song, Nelson & Staum 2019 *OR*).
+  - **Protected Directories (22 physical directories total — ZERO modifications permitted)**: `benchmarks/`, `engineering_cases/`, `baselines/`, `phase0_tan_errata/`, `data/`, `s_hetmoo_v2/`..`s_hetmoo_v8/`, `cluster/fh_hetkg_dev_20261227/`..`cluster/fh_hetkg_v7_2_dev_20261227/` (including `v7_1` and `v7_2`), `cluster/rpr_hetkg_v8_dev_20261228/`.
+  - **Archived HPC Read-Only Result Repositories**:
+    - `/home/zhengliang01/fh_hetkg_dev_20261227_results/dev_panel` (93 shards: 17 cells × 6 comparators `SHetKG + 5 baselines` × 5 dev seeds `100..104`, full `recommended_x`, `oos_f12`, `oos_viol_probs`).
+    - `/home/zhengliang01/shetkg_prod_20261226_results` (635 shards: 20 seeds `200..219`, full operational `recommended_x`, `oos_f12`, `oos_viol_probs`).
+    - `/home/zhengliang01/fh_hetkg_v7_2_dev_20261227_results` (25 shards: 330 mechanism runs).
+    - `/home/zhengliang01/scheduleurm_work/rpr_hetkg_v8_stageA0_p6_20261228/{snapshots,shards}` (15 frozen `B=800` `s=100` snapshots + 79/79 high-res `A0.3b` shards).
 - **Compute Infrastructure (Slurm-Lease Only!)**:
-  - `scheduleurm` Slurm-lease CPU nodes: `slurm_node001` through `slurm_node006` (task venv `/home/zhengliang01/shetmoo_venv/bin/python`).
-  - **Hard Rule**: Dispatch ALL HPC compute tasks strictly to `slurm_node001..slurm_node006` via `scheduleurm` Slurm leases; NEVER use direct non-slurm `node001..007`; aggregate remotely and pull compact summaries only.
+  - `scheduleurm` Slurm-lease CPU nodes `slurm_node001..slurm_node006` ONLY (`/home/zhengliang01/shetmoo_venv/bin/python`); aggregate remotely and pull compact summaries only.
 
 ---
 
-## 2. Option A Scientific Charter: *The Value of Replacing a Risky Pareto Recommendation* (`s_hetmoo_v8/` / `RPR-HetKG`)
+## 2. Option 1 Scientific Charter: Five Original Pillars (`s_hetmoo_2026/s_hetmoo_cov/`)
 
-### Core *Operations Research* Thesis
-Keep our frozen parent `SHetKG` (`s_hetmoo_v2`, which already beats all 5 external baselines in 13/17 dev cells on HV) as the controlled operational search & Woodbury–REML conditioning backbone (imported cleanly via an isolated sibling adapter in `s_hetmoo_v8/` with zero edits to `s_hetmoo_v2/`), and replace the decision mathematics strictly where proven inadequate with **four theorem-backed pillars**:
-
-1. **Controlled Backbone (Fixed Across New Arms — Zero Ad-Hoc Tuning)**:
-   - Fixed single physical reference normalized to $(1,1)$ via one fixed positive affine scaling per objective (multiply back by fixed scale product to report physical $U_\beta$; zero dynamic reference or padded improvements).
-   - Paid initialization + 6 pure-error anchor pairs, 1,600 proposals (`_generate_candidates` geometry), 3 polish origins, parent 15/25 refit cadence & basis competition, passive trace (no trace-triggered refits), separate search/simulation RNG streams, charged $O(\sqrt{B})$ full-support audits + shrinking empirical safeguard.
-   - Exact fixed-hyperparameter rank-1 Woodbury repeat/append updates & cached-kernel monotone upper-bound pruning verified against the unmodified parent (`<= 1e-9` on well-conditioned fixtures; legacy-jitter discrepancy explicitly separated and documented).
-
-2. **Theorem 1 (1D Chance-Crossing Compression & Prequential Two-Expert Aggregation)**:
-   - Crossing parameterization $g = z_\alpha + e^{\kappa/2}(z - z_\alpha + b)$ ($\Phi(g) \le \alpha \iff z + b \le z_\alpha$) with exact normalized site likelihood ratio (no data double-counting!) and 1D conditional Gaussian admission integral over $h$.
-   - Prequential two-expert $G/T$ exceedance aggregation $w_{m,t+1} \propto w_{m,t} p_{m,t}(I_t)$ satisfying exact predictable log-loss regret $L_{\rm agg} \le \min(L_G, L_T) + \log 2$.
-   - Exact first/second moments $\bar Q = \mathbb{E}[Q]$, $\mathbb{E}[Q^2]$ via Owen's $T$ ($\Phi(a) - 2 T_{\rm Owen}(a, 1/\sqrt{1+2v})$) mixed across experts before taking $\lambda = \operatorname{Var}(Q)/(\bar Q(1-\bar Q))$ and working signal correlation $\rho_b^2 = b\lambda/(1+(b-1)\lambda)$ for $b \in \{1, 2, 4, 8\}$.
-
-3. **Theorem 2 (Exact All-Deletions Robust Pareto Optimization in $O(m^2 \log m)$)**:
-   - Replaces `SHetKG`'s suboptimal mean-Pareto selector (counterexample: $A=(0.1,0.1), p_A=0.76$ dominates $B=(0.2,0.2), p_B=1$, yet $U(A)=0.0324 < 0.6400=U(B)$).
-   - Uncapped eligible antichain DP over ALL paid in-box sites with $p_i \ge c = 1-\beta = 0.75$ (retaining safer dominated alternatives!), with conservative two-cover strip charge $L(i,j,k) = (x_k - x_j)[(y_i - y_j)(p_j - c)/\beta + (1 - y_i)\max(p_i, p_j)]$ and upper bound $H_2$.
-   - Simultaneous all-deletions identity via forward $D(j,k)$ and backward $H(i,j)$ sweeps:
-     $$d_r = \max_{i < r < j,\, (i,j)\text{ valid}}\{D(i,j) + H(i,j)\},$$
-     implemented via convex-hull queries + interval maximum updates in $O(m^2 \log m)$ time and $O(m^2)$ space (verified against cubic recurrence and exhaustive enumeration).
-
-4. **Theorem 3 (Threshold-Correct Analytic Report-Switching Valuation $I_{jb}$ & Certified Pruning Bound)**:
-   - Replaces `L=32` scenario sampling and Snell within-site stopping with an **exact analytic report-replacement index** under the frozen single-site Gaussian working experiment $P' = \Phi((q + \rho_b Z)/\sqrt{1-\rho_b^2})$ and independent updated objectives $(X,Y)$.
-   - Partitioning on breakpoints of $C\setminus\{j\}$, exact truncated-normal moments yield convex piecewise-affine $B_R(p')$ with explicit **upward eligibility jump** $J_R = [B_R(c) - d_j]_+$ (capturing the verified `0.075` jump / `-0.0375` limiting forced-deletion loss as $\rho \downarrow 0^+$!).
-   - Exact closed-form Owen-$T$ / `bvnorm` expectations $T(t) = \Phi(z_t)$ and $K(t) = \Phi_2(q, z_t; \rho) - t\Phi(z_t)$ (fixing `s_hetmoo_v2`'s `3.84e-5` near-singular quadrature bug) yield:
-     $$I_{jb} = \frac{d_j - V + \sum_R w_R\left[J_R T(c) + s_R K(c) + \sum_\ell \Delta s_{R\ell} K(t_{R\ell})\right]}{b}, \quad b \in \{1, 2, 4, 8\}.$$
-   - Empty-front analytic reduction $I_{jb} = \mathbb{E}[(1-X)_+(1-Y)_+] K(c)/(\beta b)$ with log-domain tail + continuous probit-margin EI lexicographic tie-breaker on true numerical zero ties.
-   - Certified pruning upper bound $I_{jb} \le [d_j - V + T(c)\mathbb{E}[(1-X)_+(1-Y)_+]]/b$ (zero false pruning, including all 3 polish origins).
-   - **Receding single-draw execution**: Execute ONE simulation call on the maximizer of $I_{jb}$ (NO Snell-stopping headline claim!), recondition, and replan; compare against matched `A11-Commit` (which commits the selected $b$ calls) purely as a replanning-vs-commitment control.
-
-5. **Theorem 4 (Almost-Sure Finite-Lattice Recovery & Finite-Budget Loss Decomposition)**:
-   - Charged $O(\sqrt{B})$ full-support audits + shrinking empirical safeguard enforcing $\pi_i \to 1$ on truly feasible sites -> almost-sure optimal feasible HV recovery on the finite lattice under the training law + telescoping search/admission/selection/OOS-shift loss decomposition.
+1. **Theorem 1 — Exact Pathwise Decomposition of Exclusive-Area Risk Utility & Unified Discontinuity (`Proposition 1 + Corollary`)**:
+   - Exact pathwise identity for any report $S$ and feasibility realization $F$:
+     $$U_{\mathrm{excl}}(S) = \frac{H_+(S) - c H(S)}{\beta} + \lambda B_{\ge 2}(S), \qquad c = 1-\beta,\ \lambda = \frac{c}{\beta}.$$
+   - Proves that exclusive-area failure penalties reimburse multiply-covered failures ($\lambda B_{\ge 2}$). The single term $\lambda B_{\ge 2}$ simultaneously causes:
+     1. **Comonotonic Twin-Pair Redundancy Arbitrage**: Two strict-antichain near-clones with overlap $I$ and identical failure indicator earn $+ \lambda (1-p) I$ even as geometric separation $\to 0$.
+     2. **Discontinuous Negative Weak-Signal Information Value**: At eligibility threshold $p = c$, adding/dropping an overlap partner jumps payoff by $J = \lambda I (1 - p_2)$ (`0.075`), yielding limiting forced-deletion value $\lim_{\rho \downarrow 0^+} I_{j1} = -J/2$ (`-0.0375`).
+2. **Theorem 2 — Single-Site Coupled-Learning Acquisition Impossibility (`Proposition 2 + Vanishing-Correlation Corollary`)**:
+   - Even with exact analytic integration, deterministic objectives, zero pruning error, and full-DP local reoptimization, freezing other paid sites causes relative coupled-posterior regret $\to 100\%$ (`98.74%` verified at $r = 10^{-6}$).
+   - **Stronger Corollary**: Even as cross-site correlation $r_{ij} = r \to 0$ (paid loading $r^2 = 10^{-8}$), relative regret still $\to 100\%$ (`87.40%` verified) as paid sites approach the eligibility surface — proving no fixed correlation cutoff is uniformly safe.
+   - Complemented by two mechanisms that persist even under $U_{\mathrm{cov}}$: common-mode objective cancellation ($\delta + (\ell_j - \ell_i) Z$) and pure-measurement spatial sensing (`RZ site 648`, own gain $0$, coupled gain $2.71\times 10^{-4}$).
+3. **Theorem 3 — Axiomatic Uniqueness of Coverage Utility $U_{\mathrm{cov}}$ & Restored Information Continuity (`Proposition 3`)**:
+   - Area-additive local payoffs, zero uncovered payoff, unit covered success, and multiplicity-invariant failed-coverage charge $-\lambda$ uniquely define $U_{\mathrm{cov}}(S) = (H_+(S) - cH(S))/\beta$.
+   - Sharp marginal-only worst-case expectation $W(S) = \int_{\cup R_i} \max_{i\in S: t\in R_i} q_i\, dt$ ($q_i = (p_i - c)/\beta$), attained simultaneously by comonotonic $U \sim \mathrm{Unif}(0,1)$.
+   - Restores **redundancy invariance** (zero clone premium), **convexity in $p$**, **Lipschitz continuity** $|W(p) - W(\tilde p)| \le \beta^{-1} \sum_i |R_i| |p_i - \tilde p_i|$, and **nonnegative expected information value** $\mathbb{E}[W(p')] \ge W(p)$ for any martingale update on fixed geometry.
+4. **Theorem 4 — Exact All-Deletions Dynamic Programming Duality (`Proposition 4` + Legacy Theorem 2)**:
+   - **Two-Cover $L_2$ (`pareto_dp_v8.py`)**: Exact $O(m^2 \log m)$ time / $O(m^2)$ space forward-backward Monotone-CHT + range-maximum all-deletions oracle (`0.0` error at `m = 600`).
+   - **Sharp All-Cover $W$ (`s_hetmoo_cov/coverage_dp.py`)**: Exact $O(m^3)$ time / $O(m^2)$ space Inside-Outside Interval DP computing $W^*$ and all $m$ single-site deletion values $d_1^W, \dots, d_m^W$ simultaneously (`0` errors across `2,187` archives, `73,629` reports, `13,122` deletions), plus exact pair-forbidding $V_{\neg(i\land j)} = \max(d_i, d_j)$ and cross-group forbidding $V_{\neg(i\land G)} = \max(d_i, V(\mathcal{A}\setminus G))$.
+5. **Theorem 5 (Controlled Calibration Input) — 1D Crossing Compression & Prequential Two-Expert Aggregation (`s_hetmoo_v8/surrogate_v8.py`)**:
+   - Exact $L_{\rm agg} \le \min(L_G, L_T) + \log 2$ regret bound; `T` beats `G` on `3/3` `B=800` streams (`MG -42.15`, `RZ -4.38`, `ED -2.17` nats, `0/2,301` nonconverged tail fits).
 
 ---
 
-## 3. Staged Verification & Hard Stop-Loss Protocol (Zero Scope Creep!)
+## 3. Option 1 Verification & Empirical Execution Plan (Zero New Optimization Simulations!)
 
-### Stage A0 — Mandatory Verification, Regret & Profiling Gate (BEFORE Stage A1's 130 Runs!)
-1. **A0.1 (Unmodified Parent Profiling & Exact Cache Equivalence)**:
-   - Profile unmodified `SHetKG` (`s_hetmoo_v2`) passively with exclusive scopes (`kernel_opt`, `var_fit`, `tail_fit`, `recondition`, `candidate_gen`, `candidate_pred`, `acquisition`, `polish`, `simulation`, `terminal`) on real Slurm hardware (`ED-800`, `MG-800`, `RZ-800`).
-   - Verify cache-only equivalent produces identical discrete decisions outside certified ties (`<= 1e-9` error on matched equations) and separate any dense-prediction legacy jitter correction cleanly.
-2. **A0.2 (Exact Mathematics & Regression Suite)**:
-   - Exhaustively verify $O(m^2 \log m)$ all-deletions DP vs cubic DP and brute-force enumeration (`2,187` archives, `13,122` queries, `75,087` paths, plus `0.0324` vs `0.6400` counterexample).
-   - Verify analytic $I_{jb}$ vs high-accuracy adaptive integration (`< 1e-9`), including the `0.075` jump / `-0.0375` limiting loss, `p=0,1`, `rho=0,1`, `rho=0.99999`, zero noise/variance, rare-event log-domain ordering, and zero false pruning.
-3. **A0.3 (Frozen-State Same-State Action Regret & End-to-End Runtime Feasibility)**:
-   - Measure same-state action regret of Theorem 3 vs high-resolution coupled-posterior full-DP reference at post-init fractions `{0, 0.25, 0.50, 0.75, 0.95}` (veto if LCB on relative regret `> 10%` of positive reference gain in any operational cell) + frozen-state generator coverage (`640` vs `1,600`).
-   - Profile complete end-to-end `A11` at `B=800` on Slurm hardware; **if measured unavoidable work already violates `< 100 s` pooled `B=800` mean, STOP at Stage A0** (do NOT cheat by shrinking proposal geometry or skipping refits!).
-
-### Stage A1 — Minimum Informative Panel (130 Slurm Runs ONLY After Stage A0 PASS + Codex `read-only` Audit)
-- **4-Arm 2×2 Factorial** × 6 cells (`ED/MG/RZ × {300, 800}`) × 5 dev seeds (`100..104`) = 120 runs, PLUS `A11-Commit` on `ED-800` & `MG-800` = 10 runs (**130 runs total**):
-  - `A00` (`Parent SECTP` + `Scalar exclusive-area control`)
-  - `A10` (`Crossing G/T` + `Scalar exclusive-area control`)
-  - `A01` (`Parent SECTP` + `Threshold-correct analytic report switch`)
-  - **`A11`** (`Crossing G/T` + `Threshold-correct analytic report switch` — **SOLE PRESPECIFIED FLAGSHIP**)
-  - `A11-Commit` (`A11` winner & duration $b$, committed before replanning — execution control ONLY)
-- **Hard Unrounded Survival Thresholds for `A11`** (NO retrospective promotion of `A01`/`A10`; if `A11` fails, **FREEZE AND STOP**!):
-  - `ED-300`: `HV >= 0.52786474`, `U > 0.20890349`, `CVR < 0.37777778`
-  - `ED-800`: `HV > 0.61760256`, `U > 0.25832843`, `CVR < 0.15079365`
-  - `MG-300`: `HV >= 0.00567853`, `U > 0.00211190`, `CVR < 0.44`
-  - `MG-800`: `HV > 0.01714441`, `U > 0.011412998`, `CVR < 0.04`
-  - `RZ-300`: `HV >= 0.98`, `U > 0.50052422`, `CVR = 0`, 5/5 both islands (mean loss `<= 0.01` on parent-success seeds)
-  - `RZ-800`: `HV >= 0.99`, `U > 0.49804382`, `CVR = 0`, 5/5 both islands (mean loss `<= 0.01` on parent-success seeds)
-  - Zero operational terminal fallbacks; positive LOO paired `U` vs both `SHetKG` and `A11-Commit` at both `B=800` operational cells; `A11 > A10` on `RZ` utility and non-negative on `B=800` ops; pooled `B=800 < 100 s`; zero support/admission/receipt errors.
-
-### Stage A2 — Only After Stage A1 Survival
-- Run remaining 3 synthetic sentinels (`B=500`) -> full 17-cell Stage-2E matrix under exact preserved **G1 (22/22), G2, G3 (0/73, 8/8, 6/6, null `<= 1/100`, spectral RMSE), G4 (`< 100 s`), G5** + Codex `read-only` + ChatGPT Web `6.3 Astra Pro` sign-off -> ONLY THEN open blind confirmation **`seeds 300..319`** -> hand off to `paper-writing-relay`.
+### Round 17 — Build `s_hetmoo_cov/`, Lean 4 Kernel Proofs, & Offline Empirical Studies 1–3
+1. **Lean 4 Kernel-Checked Proofs (`s_hetmoo_cov/lean/StructuralOR.lean`)**: Zero `sorry`, verified by `lean.exe` (Lean 4.37.1, axioms `propext`, `Quot.sound` only), formally certifying: (i) `proposition1_pathwise_identity` (exact pathwise partition and identity for arbitrary admissible integer scales), (ii) `corollary1_redundancy_premium_and_jump` (exact redundancy premium, jump, and half-jump arithmetic), (iii) `proposition3_lipschitz_and_martingale_voi` (two-sided Lipschitz bound and finite weighted Jensen martingale nonnegative VoI for positive-part max-density coverage at $\beta = 1/4$), and (iv) `proposition4_pair_forbidding_and_pivot_decomp` (exact pair-forbidding identity with abstention/optional maxima and exact pivot inequality/equality under `Highest`). The continuous-domain Gaussian weak-signal limit is established analytically and supported numerically (`structural_theorems.py`); the full outer inside-outside DP induction over strict antichains is proved analytically in the manuscript/EC and verified exhaustively across 2,187 archives, 73,629 reports, and 13,122 deletions.
+2. **Study 1 — Full-Resolution Offline Causal Attribution & Full-Menu Counterfactual (`0` simulator calls)**:
+   - Re-run `16` fresh independent scrambles × `1,024` Sobol draws (`16,384` QMC draws) on `Microgrid-BESS-24_s100_frac1.npz` for Legacy $L_2$ vs. Neutral $L_2$ vs. Sharp All-Cover $W$, saving ALL raw per-scramble validation vectors verbatim (fixing P2 provenance gap).
+   - Run full-menu counterfactual on ALL `5,337` actions of `MG frac=0.25` AND all `15` frozen `ED/MG/RZ` snapshots under Sharp All-Cover $W$ (`U_cov`) using a strictly-offline verified C/NumPy accelerator, comparing full-menu regret under $L_2$ vs. $W$!
+3. **Study 2 — Dual-Utility (`U_excl` vs. `U_cov`) & Empirical Redundancy Arbitrage $\lambda B_{\ge 2}(S)$ Across ALL Frozen Benchmark Portfolios (`0` simulator calls)**:
+   - Read-only remote aggregation on HPC across:
+     - `fh_dev_100_104` (17 cells × 6 comparators `SHetKG + 5 baselines` × 5 dev seeds = `510` runs),
+     - `shetkg_prod_200_219` (2 operational problems × 3 budgets × 6 comparators × 20 seeds = `720` runs + ablations),
+     - `v72_mech_100_104` (`330` mechanism runs).
+   - Verify exact `abs(U_excl - stored_u_beta) <= 1e-9` (empirically `0.0` on HPC and `<= 6.67e-15` on Windows across all `1,459/1,459` stored runs); report exact empirical prevalence & magnitude of $\lambda B_{\ge 2}(S)$ and dual-utility rankings (`U_excl` vs `U_cov`, paired Wilcoxon-Holm).
+4. **Study 3 — Identical-Archive Terminal Selector Comparison & Exact Solver Scaling (`0` optimization calls)**:
+   - Compare `mean-Pareto` vs. `L_2` ($O(m^2\log m)$) vs. `W` ($O(m^3)$) on identical frozen paid archives (`ED-800`, `MG-800`, `RZ-800`) + exact wall-time scaling across $m \in \{50, 100, 200, 400, 600\}$.
+5. **Pre-Paper Audit Gate**:
+   - Independent `read-only` Codex `gpt-6.3-astra @ ultra` audit (`P0 = 0`, `pytest -W error`, `lean` exit `0`, `0/22` protected dirs touched, verified raw-ledger arithmetic) -> Tier-W Dossier commit & push -> ChatGPT Web `6.3 Astra Pro` (`or-hetmoo-code-gpt`) final `code_stage_complete` sign-off -> hand off cleanly to **`paper-writing-relay`**!
 
 ---
 
-## 4. Negative-Result Memory (Falsified in Rounds 2–15 — Never Repeat)
+## 4. Negative-Result Memory (Falsified in Rounds 2–16 — Never Repeat)
 1. Prefix-cutoff certification demand (`v3`).
 2. Global greedy $P_{\mathrm{feas}} \ge 1-\beta$ Pareto admission (`v3`).
 3. Isotropic log-normal variance screen penalty (`v3`).
@@ -136,11 +113,11 @@ Keep our frozen parent `SHetKG` (`s_hetmoo_v2`, which already beats all 5 extern
 27. Unmodified posterior-mean geometric paid proxy & naive constant-latent-area replacement (`v7.1`).
 28. Operational recourse claim under v7.1 geometric+integer stopping (`v7.1`).
 29. Simple first-draw objective-2 sign logistic correction of next constraint bin (`v7.1`).
-30. Standalone count-grid / Snell-stopping-recourse `FH-HetKG` (`v3–v7.2`) operational flagship (`Round 15`, `direction_refuted`; operational within-site stopping retired as headline claim).
-31. `Route S` (`FH-HetKG-S`) on multi-island and microgrid benchmarks (`Round 15`, `0/5` & `2/5` islands on `Het-RZDT2`, Microgrid collapse).
-32. Finite-scenario (`L=32`) report-switching KG when current report `C` is empty or likelihood ratios are bounded (`Round 15`, structurally zero even as `L -> inf`; caused `31/194–93/224` uniform tie draws on ED).
-33. Unverified end-to-end 5–8× runtime speedup promises from isolated rank-1 caching without full-pipeline profiling (`Round 15`).
+30. Standalone count-grid / Snell-stopping-recourse `FH-HetKG` (`v3–v7.2`) operational flagship (`Round 15`, `direction_refuted`).
+31. `Route S` (`FH-HetKG-S`) on multi-island and microgrid benchmarks (`Round 15`).
+32. Finite-scenario (`L=32`) report-switching KG when current report `C` is empty or likelihood ratios are bounded (`Round 15`).
+33. Unverified end-to-end 5–8× runtime speedup promises from isolated rank-1 caching (`Round 15`).
 34. Legacy `SHetKG` mean-Pareto terminal selector `select_bayes_optimal_frontier` (`0.0324` vs `0.6400` counterexample) & unadjusted Jensen assumption under hard eligibility (`-0.0375` limiting jump loss).
 35. Single-site frozen-archive analytic report-switching acquisition (`s_hetmoo_v8` Theorem 3) as a standalone flagship under legacy $U_{\mathrm{excl}}$ (`Round 16`: formal Stage-A0 MG veto `10.142%` LCB `> 10%`, later-4-state coupled regret `28.57% ED / 50.44% MG / 68.48% RZ`, and Proposition 2 proves relative coupled regret $\to 100\%$ even as cross-site correlation $r \to 0$).
 36. Unmodified exclusive-area penalty utility $U_{\mathrm{excl}} = \frac{H_+ - cH}{\beta} + \lambda B_{\ge 2}$ treated as redundancy-invariant (`Round 16` Proposition 1 & offline 16-scramble causal proof: $\lambda B_{\ge 2}$ reimburses multiply-covered failures, explains both the `-0.0375` discontinuity and `117.19%` [95% LCB `116.89%`] of the MG `frac=0.25` gap via `{226, 211}` twin-pair arbitrage).
-37. Fixed correlation-cutoff heuristics to repair single-site coupled regret (`Round 16` Proposition 2 corollary: `87.40%` relative regret persists even at paid loading $10^{-8}$ when paid sites approach the eligibility surface; screening requires distance to the eligibility threshold as well as correlation).
+37. Fixed correlation-cutoff heuristics to repair single-site coupled regret (`Round 16` Proposition 2 corollary: `87.40%` relative regret persists even at paid loading $10^{-8}$ when paid sites approach the eligibility surface).
