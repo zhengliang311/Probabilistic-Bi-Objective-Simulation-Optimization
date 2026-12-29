@@ -1,0 +1,106 @@
+--- a/s_hetmoo_2026/s_hetmoo_scap/variance_event.py
++++ b/s_hetmoo_2026/s_hetmoo_scap/variance_event.py
+@@ -322,17 +322,19 @@
+ 
+ 
+ class Event:
+-    """Calibrate exceedances using predictive margins frozen before each block."""
++    """One-sided odds stress, scored only on sites paid before the block."""
+     def __init__(self, prob):
+         self.alpha, self.tau = prob.alpha, prob.tau_e
+-        self.resid, self.loss, self.mix_loss = np.empty(0), np.zeros(2), 0.
+-        self.q = self.z = ndtri(1-self.alpha)
+-
+-    def observe(self, row, forecast, exceed, single=None):
+-        if single is not None and row[1] > 0:
+-            self.resid = np.sort(np.append(self.resid, (single-row[0])/row[1]))
+-            i = int(np.ceil((1-self.alpha)*len(self.resid)))-1
+-            self.q = max(self.z, min(6., self.resid[i]))
++        self.loss, self.mix_loss = np.zeros(2), 0.
++        self.z = self.q = -ndtri(self.alpha)
++        self.events = self.expected = self.odds = 1.
++
++    def observe(self, forecast, exceed, paid):
++        if paid and forecast[0] <= self.alpha:
++            self.events += int(exceed)
++            self.expected += forecast[0]
++            self.odds = max(1., self.events/self.expected)
++            self.q = -ndtri(self.alpha/(1+(self.odds-1)*(1-self.alpha)))
+         likelihood = forecast if exceed else 1 - forecast
+         self.mix_loss -= np.log(softmax(-self.loss) @ likelihood)
+         self.loss -= np.log(likelihood)
+@@ -353,9 +355,8 @@
+         quad = var.quadrature(U, ids)
+         tg, pg = gaussian(self.tau, self.alpha, mu, sd, *quad)
+         d = np.sqrt(var.predict(U, ids)[:, 2]+sd**2)
+-        m = len(self.resid)
+-        count = m-np.searchsorted(self.resid, (self.tau-mu)/d.clip(1e-6), side="right")
+-        tt = np.where(d>0, (tg+count)/(1+m), tg)
+-        pt = pg if self.q == self.z else gaussian(self.tau, self.alpha, mu, sd, *quad, critical=self.q)[1]
++        tg = tg.clip(1e-12, 1-1e-12)
++        tt = np.where((ids >= 0) & (tg <= self.alpha), self.odds*tg/(1+(self.odds-1)*tg), tg)
++        pt = pg if self.odds == 1 else gaussian(self.tau, self.alpha, mu, sd, *quad, critical=self.q)[1]
+         p = pg + softmax(-self.loss)[1]*(np.minimum(pg, pt)-pg)
+         return p, np.column_stack([mu, d.clip(1e-6)]), np.column_stack([tg, tt]).clip(1e-12, 1-1e-12)
+--- a/s_hetmoo_2026/s_hetmoo_scap/acquisition_report.py
++++ b/s_hetmoo_2026/s_hetmoo_scap/acquisition_report.py
+@@ -122,8 +122,6 @@
+                 gains[opened], pairs[:] = -np.inf, -np.inf
+             elif repeats_only:
+                 gains[~opened], pairs[~opened] = -np.inf, -np.inf
+-            if not plan:
+-                initial = np.concatenate((gains, pairs))
+             i, j = int(gains.argmax()), int(pairs.argmax())
+             if left >= 2 and pairs[j] > gains[i]:
+                 i = j
+@@ -143,8 +141,6 @@
+         lower = (np.sort(g[:m][~self.paid])[:H].sum() if openings_only else
+                  H * min(0., g[:m][eligible].min(), g[m:][eligible].min()/2))
+         gap = g[plan].sum() - lower
+-        first = max(plan, key=initial.__getitem__)
+-        plan.insert(0, plan.pop(plan.index(first)))
+         return plan, float(gap)
+ 
+     def kg(self, actions, normals, incumbent):
+@@ -157,14 +153,16 @@
+ 
+     def compare(self, plan, rng, incumbent):
+         m, first = self.m, plan[0]
+-        other = np.flatnonzero(self.paid != self.paid[first % m]) + (first//m)*m
++        other = np.flatnonzero(self.paid != self.paid[first % m])
+         if not len(other):
+             return plan, [], False
+-        alt = int(min(other, key=lambda i: self.value([i])))
++        alt = [int(min(other, key=lambda i: self.value([i])))]
++        if first >= m:
++            alt.append(min(range(m), key=lambda j: self.value(alt+[j])))
+         normals = rng.standard_normal((32, m))
+-        gains = [float(self.kg([i], normals, incumbent).mean()) for i in (first, alt)]
++        gains = [float(self.kg(a, normals, incumbent).mean()) for a in ([first], alt)]
+         flip = gains[1] > gains[0] + 1e-12
+-        return ([alt]+plan[1:] if flip else plan), gains, flip
++        return (alt+plan[1:] if flip else plan), gains, flip
+ 
+ def objective_kg(mu, C, noise):
+     """Integrate the upper envelope of correlated improvements over a standard normal."""
+@@ -211,7 +209,8 @@
+             pp, *_ = e.predict(U[short], np.full(len(short), -1), mu[:, 2], sd[:, 2], var, a)
+             order = np.lexsort((-pp, -pp*gain(mu, sd)))
+             new = list(dict.fromkeys([*new, *short[order]]))[:16]
+-        old = list(dict.fromkeys([*front, *np.argsort(abs(p-.75))]))[:min(47, max(16, len(front)+4))]
++        candidates = np.lexsort((abs(p-.75), -p*added_hv(f, f[front])))
++        old = list(dict.fromkeys([*front, *candidates]))[:min(47, max(16, len(front)+4))]
+         X = np.vstack([pool[new], a.x_int[old]])
+         ids = np.r_[np.full(len(new), -1), old]
+         U, paid, m = prob.normalize(X), ids >= 0, len(X)
+--- a/s_hetmoo_2026/s_hetmoo_scap/runner.py
++++ b/s_hetmoo_2026/s_hetmoo_scap/runner.py
+@@ -104,7 +104,7 @@
+                 raise
+             bill["simulation"] += perf_counter()-clock
+             Y.append(y)
+-            event.observe(rows[0], forecasts[0], y[2] > prob.tau_e, y[2] if r == 1 else None)
++            event.observe(forecasts[0], y[2] > prob.tau_e, idx[0] >= 0)
+             if j+1 == r:
+                 clock = perf_counter()
+                 i = a.add(x, Y, t, mandatory, pair)

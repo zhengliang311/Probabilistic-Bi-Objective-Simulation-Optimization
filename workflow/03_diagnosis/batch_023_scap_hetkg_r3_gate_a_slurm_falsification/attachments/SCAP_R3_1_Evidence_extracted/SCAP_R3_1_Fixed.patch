@@ -1,0 +1,119 @@
+--- a/s_hetmoo_2026/s_hetmoo_scap/variance_event.py
++++ b/s_hetmoo_2026/s_hetmoo_scap/variance_event.py
+@@ -322,17 +322,13 @@
+ 
+ 
+ class Event:
+-    """Calibrate exceedances using predictive margins frozen before each block."""
++    """One-sided odds stress, scored only on sites paid before the block."""
+     def __init__(self, prob):
+         self.alpha, self.tau = prob.alpha, prob.tau_e
+-        self.resid, self.loss, self.mix_loss = np.empty(0), np.zeros(2), 0.
+-        self.q = self.z = ndtri(1-self.alpha)
++        self.loss, self.mix_loss = np.zeros(2), 0.
++        self.z, self.q = -ndtri(self.alpha), -ndtri(self.alpha/(2-self.alpha))
+ 
+-    def observe(self, row, forecast, exceed, single=None):
+-        if single is not None and row[1] > 0:
+-            self.resid = np.sort(np.append(self.resid, (single-row[0])/row[1]))
+-            i = int(np.ceil((1-self.alpha)*len(self.resid)))-1
+-            self.q = max(self.z, min(6., self.resid[i]))
++    def observe(self, forecast, exceed):
+         likelihood = forecast if exceed else 1 - forecast
+         self.mix_loss -= np.log(softmax(-self.loss) @ likelihood)
+         self.loss -= np.log(likelihood)
+@@ -353,9 +349,8 @@
+         quad = var.quadrature(U, ids)
+         tg, pg = gaussian(self.tau, self.alpha, mu, sd, *quad)
+         d = np.sqrt(var.predict(U, ids)[:, 2]+sd**2)
+-        m = len(self.resid)
+-        count = m-np.searchsorted(self.resid, (self.tau-mu)/d.clip(1e-6), side="right")
+-        tt = np.where(d>0, (tg+count)/(1+m), tg)
+-        pt = pg if self.q == self.z else gaussian(self.tau, self.alpha, mu, sd, *quad, critical=self.q)[1]
++        # Both experts agree on openings. A paid success gains at most log 2.
++        tt = np.where(ids >= 0, 2*tg/(1+tg), tg)
++        pt = gaussian(self.tau, self.alpha, mu, sd, *quad, critical=self.q)[1]
+         p = pg + softmax(-self.loss)[1]*(np.minimum(pg, pt)-pg)
+         return p, np.column_stack([mu, d.clip(1e-6)]), np.column_stack([tg, tt]).clip(1e-12, 1-1e-12)
+--- a/s_hetmoo_2026/s_hetmoo_scap/acquisition_report.py
++++ b/s_hetmoo_2026/s_hetmoo_scap/acquisition_report.py
+@@ -67,6 +67,8 @@
+     return np.linalg.solve(np.eye(len(K)) + K*info, K)
+ 
+ 
++LOG_PAIR_VAR = np.pi**2/2  # Var(log chi-square with one degree of freedom)
++
+ class Plan:
+     """Site-space Gaussian statistics. Actions i and m+i are singletons and pairs."""
+     def __init__(self, f, paid, g, noise, M, L, tangent, rng, local_only=False):
+@@ -85,7 +87,7 @@
+     def state(self, actions):
+         n, b = np.bincount(actions, minlength=2*self.m).reshape(2, -1)
+         M = condition(self.M, (n+2*b)/self.noise)
+-        L = condition(self.L, b/2)
++        L = condition(self.L, b/LOG_PAIR_VAR)
+         return M, L, (n+b > 0) | self.paid
+ 
+     def value(self, actions):
+@@ -99,7 +101,7 @@
+         w = .5*self.w/np.where(sd > 0, sd, 1.)
+         mean = w @ (M*M) / self.noise
+         disc = (self.mass * (self.cover @ opened == 0)) @ self.cover
+-        return -np.r_[mean+disc, 2*mean + .5*(w*self.t**2) @ (L*L)+disc]
++        return -np.r_[mean+disc, 2*mean + (w*self.t**2) @ (L*L)/LOG_PAIR_VAR+disc]
+ 
+     def greedy(self, H, openings_only=False, repeats_only=False):
+         M, L, m = self.M.copy(), self.L.copy(), self.m
+@@ -114,7 +116,7 @@
+             v = M.diagonal()+t2*L.diagonal()
+             sq = M*M
+             single = v[:, None] - sq/(M.diagonal()+self.noise)
+-            pair = v[:, None] - sq/(M.diagonal()+self.noise/2) - t2[:, None]*L*L/(2+L.diagonal())
++            pair = v[:, None] - sq/(M.diagonal()+self.noise/2) - t2[:, None]*L*L/(LOG_PAIR_VAR+L.diagonal())
+             base = self.w @ np.sqrt(v.clip(0))
+             gains = base - self.w @ np.sqrt(single.clip(0)) + disc
+             pairs = (base - self.w @ np.sqrt(pair.clip(0)) + disc)/2
+@@ -122,12 +124,10 @@
+                 gains[opened], pairs[:] = -np.inf, -np.inf
+             elif repeats_only:
+                 gains[~opened], pairs[~opened] = -np.inf, -np.inf
+-            if not plan:
+-                initial = np.concatenate((gains, pairs))
+             i, j = int(gains.argmax()), int(pairs.argmax())
+             if left >= 2 and pairs[j] > gains[i]:
+                 i = j
+-                L -= np.outer(L[i], L[i])/(2+L[i, i])
++                L -= np.outer(L[i], L[i])/(LOG_PAIR_VAR+L[i, i])
+                 plan.append(m+i)
+             else:
+                 plan.append(i)
+@@ -143,8 +143,6 @@
+         lower = (np.sort(g[:m][~self.paid])[:H].sum() if openings_only else
+                  H * min(0., g[:m][eligible].min(), g[m:][eligible].min()/2))
+         gap = g[plan].sum() - lower
+-        first = max(plan, key=initial.__getitem__)
+-        plan.insert(0, plan.pop(plan.index(first)))
+         return plan, float(gap)
+ 
+     def kg(self, actions, normals, incumbent):
+@@ -211,7 +209,8 @@
+             pp, *_ = e.predict(U[short], np.full(len(short), -1), mu[:, 2], sd[:, 2], var, a)
+             order = np.lexsort((-pp, -pp*gain(mu, sd)))
+             new = list(dict.fromkeys([*new, *short[order]]))[:16]
+-        old = list(dict.fromkeys([*front, *np.argsort(abs(p-.75))]))[:min(47, max(16, len(front)+4))]
++        candidates = np.lexsort((abs(p-.75), -p*added_hv(f, f[front])))
++        old = list(dict.fromkeys([*front, *candidates]))[:min(47, max(16, len(front)+4))]
+         X = np.vstack([pool[new], a.x_int[old]])
+         ids = np.r_[np.full(len(new), -1), old]
+         U, paid, m = prob.normalize(X), ids >= 0, len(X)
+--- a/s_hetmoo_2026/s_hetmoo_scap/runner.py
++++ b/s_hetmoo_2026/s_hetmoo_scap/runner.py
+@@ -104,7 +104,7 @@
+                 raise
+             bill["simulation"] += perf_counter()-clock
+             Y.append(y)
+-            event.observe(rows[0], forecasts[0], y[2] > prob.tau_e, y[2] if r == 1 else None)
++            event.observe(forecasts[0], y[2] > prob.tau_e)
+             if j+1 == r:
+                 clock = perf_counter()
+                 i = a.add(x, Y, t, mandatory, pair)

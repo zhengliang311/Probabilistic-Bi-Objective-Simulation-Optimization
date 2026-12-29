@@ -1,0 +1,223 @@
+--- a/s_hetmoo_2026/s_hetmoo_scap/test_scap_hetkg.py
++++ b/s_hetmoo_2026/s_hetmoo_scap/test_scap_hetkg.py
+@@ -330,10 +330,10 @@
+     arc = replicated(p)
+     var = Variance(p).fit(arc, None, False)
+     event = Event(p)
+-    assert not len(event.resid) and event.q == event.z == ndtri(1-p.alpha)
++    assert event.odds == 1 and event.q == event.z == -ndtri(p.alpha)
+     loss = np.zeros(2)
+     mixture = 0.
+-    innovations = []
++    obs, expected = 1., 1.
+     for b, outcomes in enumerate([(0, 1), (1, 1), (1,), (0, 0), (0,), (1, 0)]):
+         mean = np.array([float(b - 2)])
+         args = (arc.u[:1], np.array([0]), mean, np.ones(1), var, arc)
+@@ -344,11 +344,12 @@
+         assert_array_equal(row, [mean[0], d])
+         nodes = var.quadrature(*args[:2])
+         tg, pg = gaussian(p.tau_e, p.alpha, mean, args[3], *nodes)
+-        count = sum(r > (p.tau_e-mean[0])/d for r in innovations)
+-        tt = (tg[0]+count)/(1+len(innovations))
++        g = float(np.clip(tg[0], 1e-12, 1-1e-12))
++        odds = max(1., obs/expected)
++        tt = odds*g/(1+(odds-1)*g) if g <= p.alpha else g
+         assert_allclose(forecast, np.clip([tg[0], tt], 1e-12, 1-1e-12), atol=1e-12, rtol=0)
+         _, pt = gaussian(p.tau_e, p.alpha, mean, args[3], *nodes, critical=event.q)
+-        assert prob_f[0] == pytest.approx(np.average([pg[0], min(pg[0], pt[0])], weights=np.exp(-loss)), abs=1e-12)
++        assert_allclose(prob_f[0], np.average([pg[0], min(pg[0], pt[0])], weights=np.exp(-loss)), atol=1e-12, rtol=0)
+         assert prob_f[0] <= pg[0]
+         # Re-scoring the same unseen block must consume no evidence.
+         assert_array_equal(event.predict(*args)[2][0], forecast)
+@@ -358,14 +359,11 @@
+             weights = np.exp(-loss)
+             mixture -= np.log(weights @ prob / weights.sum())
+             loss -= np.log(prob)
+-            single = None
+-            if len(outcomes) == 1:
+-                single = p.tau_e + (4. if hit else -2.)
+-                innovations.append((single-mean[0])/d)
+-            event.observe(rows[0], forecasts[0], bool(hit), single=single)
+-            assert_array_equal(event.resid, sorted(innovations))
+-            q = np.quantile(innovations, 1-p.alpha, method="inverted_cdf") if innovations else event.z
+-            assert event.q == max(event.z, min(6., q))
++            if g <= p.alpha:
++                obs, expected = obs+hit, expected+g
++            event.observe(forecasts[0], bool(hit), True)
++            assert_allclose(event.odds, max(1., obs/expected), rtol=1e-14)
++            assert_allclose(ndtr(-event.q), p.alpha/(p.alpha+(1-p.alpha)*event.odds), rtol=1e-13)
+             assert_array_equal(rows[0], row)
+             assert_array_equal(forecasts[0], forecast)
+             assert_allclose(event.loss, loss, atol=1e-12)
+@@ -375,24 +373,30 @@
+             assert mixture <= min(loss) + np.log(2) + 1e-12
+ 
+ 
+-def test_empirical_stress_order_statistic_ties_cap_and_gaussian_envelope():
++def test_paid_odds_boundary_and_gaussian_envelope():
+     p = SimpleNamespace(alpha=.2, tau_e=0.)
+-    event = Event(p)
+-    row, forecast = np.array([0., 1.]), np.array([.5, .5])
+-    event.observe([1., 0.], forecast, False, single=0.)
+-    assert not len(event.resid)
+-    for r, expected in [(-3., event.z), (8., 6.), (1., 6.), (2., 6.), (1., 2.)]:
+-        event.observe(row, forecast, r > 0, single=r)
+-        assert event.q == expected >= event.z
++    e = Event(p)
++    fc = np.array([.2,.2])
++    e.observe(fc, True, False)
++    e.observe(np.nextafter(fc, 1.), True, True)
++    assert e.odds == 1
++    e.observe(fc, True, True)
++    assert e.odds == 2/1.2
+     var = SimpleNamespace(predict=lambda U, ids: np.full((3, 3), .75),
+                           quadrature=lambda U, ids: (np.full((3, 1), .75), np.ones(1)))
+     mu, sd = np.array([-1., -2., 0.]), np.full(3, .5)
+-    score, rows, fc = event._scores(np.zeros((3, 1)), np.full(3, -1), mu, sd, var)
+-    assert_array_equal(rows[:, 1], 1.)
+-    assert_allclose(fc[:, 1], (ndtr(mu) + [2, 1, 4])/6, atol=1e-12, rtol=0)
+-    pg, pt = [ndtr((-mu-a*np.sqrt(.75))/.5) for a in (event.z, event.q)]
++    score, rows, f = e._scores(np.zeros((3,1)), np.array([-1,1,2]), mu, sd, var)
++    assert_array_equal(rows[:,1],1.)
++    assert f[0,0] == f[0,1] and f[2,0] == f[2,1]
++    assert_allclose(f[1,1]/(1-f[1,1]), e.odds*f[1,0]/(1-f[1,0]))
++    pg,pt = [ndtr((-mu-a*np.sqrt(.75))/.5) for a in (e.z,e.q)]
+     assert (score < pg).all()
+     assert_allclose(score, (pg+pt)/2, atol=1e-12, rtol=0)
++    # Unchanged eligibility threshold can lead to stress abstention.
++    q = .5*(e.z+e.q)
++    z,_,_ = e._scores(np.zeros((3,1)), np.arange(3), np.full(3,-q*np.sqrt(.75)), np.zeros(3), var)
++    assert_array_equal(z, .5)
++    assert solve_coverage_all_deletions(np.array([[.2,.2]]), z[:1]).value == 0
+ 
+ 
+ @pytest.mark.parametrize("v", [0., 1e-12])
+@@ -414,39 +418,43 @@
+             assert_array_equal(prob[:3], [1., 1., 0.])
+             assert_array_equal(forecasts[:3, 1], forecasts[:3, 0])
+         for i in range(3):
+-            event.observe(rows[i], forecasts[i], i == 2, single=means[i])
++            event.observe(forecasts[i], i == 2, False)
+ 
+ 
+-def test_microgrid_clamped_plateau_initialization_and_stress_abstention(monkeypatch):
++def test_microgrid_clamped_plateau_initialization_and_stress_envelope(monkeypatch):
+     report, scales = runner.report, []
+     def capture(a, model, var, event):
+         if a.n.sum() <= 18 and a.n.sum() % 3 == 0:
+             v = var.shared.predict(a.u, np.arange(len(a.n)))[:, 2]
+             expected = max(a.ybar[:, 2].std(), np.sqrt(np.maximum(v, 1e-12).mean() + 1e-10))
+-            assert model.scale[2] == pytest.approx(expected, rel=1e-12, abs=1e-15)
++            assert_allclose(model.scale[2], expected, rtol=1e-12, atol=1e-15)
+             scales.append(model.scale[2])
+         f, p, sol = report(a, model, var, event)
+         if a.n.sum() == 500:
+-            # On the very same paid archive, the Gaussian expert admits sites
+-            # but the one-sided stress leaves no eligible recommendation.
+             ids = np.arange(len(a.n))
+             mu, sd = model.predict(a.u, ids)
+             _, pg = gaussian(event.tau, event.alpha, mu[:, 2], sd[:, 2], *var.quadrature(a.u, ids))
+-            ref = solve_coverage_all_deletions(f, guard(pg, a.n, a.E, ids+1, event.alpha))
+-            assert len(ref.indices) >= 1 and ref.value > 0
+-            assert event.q > event.z and event.loss[1] < event.loss[0]
+-            assert p[(f < 1).all(1)].max() < .75
++            guarded = guard(pg, a.n, a.E, ids+1, event.alpha)
++            ref = solve_coverage_all_deletions(f, guarded)
++            assert event.q >= event.z and np.all(p <= guarded+1e-12)
++            assert sol.value <= ref.value + 1e-12
+         return f, p, sol
+     monkeypatch.setattr(runner, "report", capture)
+     out = runner.run_single_experiment("Microgrid-BESS-24", 500, "SCAP-A", 100, n_oos=100)
+     actions = out["actions"]
+     assert_allclose(np.array(actions[0]["y"])[:, 2], [3.10]*3, atol=1e-14, rtol=0)
+-    assert actions[1]["step"] == 3 and actions[1]["feature"][0] == pytest.approx(3.10)
++    assert actions[1]["step"] == 3
++    assert_allclose(actions[1]["feature"][0], 3.10, rtol=1e-8, atol=1e-12)
+     assert all(np.isfinite(a["feature"]).all() and a["feature"][1] >= 1e-6 for a in actions[1:])
+     assert len(scales) == 6 and scales[0] < 2e-5 and min(scales[1:]) > .01
+     assert out["total_evals"] == sum(b["cost"] for b in actions) == 500
+-    assert out["recommended_x"] == []
+-    assert (out["hv"], out["u_cov"], out["cvr"]) == (0., 0., 1.)
++    if not out["recommended_x"]:
++        assert (out["hv"], out["u_cov"], out["cvr"]) == (0., 0., 1.)
++    else:
++        assert out["hv"] >= 0 and 0 <= out["cvr"] <= 1
++    for action in actions:
++        if action["kind"] == "open":
++            assert action["forecast"][0] == action["forecast"][1]
+ 
+ 
+ def test_site_guard_inclusive_bounds_and_arrival_mass():
+@@ -678,9 +686,11 @@
+         calls = lambda v: sum(1 + int(i >= opt.m) for i in v)
+         assert saved == plan and calls(result) == calls(plan)
+         assert len(seen) == 2 and seen[0][0] == plan[:1]
+-        legal = [[i] for i in range(2*opt.m) if calls([i]) == calls(plan[:1])
+-                 and opt.paid[i % opt.m] != opt.paid[plan[0] % opt.m]]
+-        assert seen[1][0] == min(legal, key=opt.value)
++        legal = [[i] for i in range(opt.m) if opt.paid[i] != opt.paid[plan[0] % opt.m]]
++        challenger = min(legal, key=opt.value)
++        if plan[0] >= opt.m:
++            challenger = min([challenger+[i] for i in range(opt.m)], key=opt.value)
++        assert seen[1][0] == challenger
+         assert seen[0][1] is seen[1][1]
+         assert seen[0][1].shape == (32, 3)
+         assert result == (seen[1][0] + saved[1:] if flip else saved)
+@@ -712,7 +722,7 @@
+         a.add(x, y + np.arange(-1, 2)[:, None]*[.05, .1, .12], 3*j)
+     var = Variance(p, route).fit(a, None, False)
+     model = MeanModel(p).fit(a, var.predict(a.u, np.arange(len(a.n))), det=var.zero)
+-    event.observe(np.array([.1, .9]), np.array([.5, .6]), True, single=2.8)
++    event.observe(np.array([.04, .04]), True, True)
+     snap = acquisition.report(a, model, var, event)
+     assert model.event is event and event.q > event.z
+     predict, greedy = event.predict, Plan.greedy
+@@ -749,7 +759,7 @@
+         w = np.exp(-event.loss)
+         z = event.z + w[1]/w.sum()*(event.q-event.z)
+         assert_allclose(opt.t, .5*z*np.sqrt(v), atol=1e-12, rtol=0)
+-        assert cost == 1 + first//opt.m <= H
++        assert cost == (1 if diag["kg_flip"] else 1 + first//opt.m) <= H
+         assert diag["funded_repeat"] is bool(opt.paid[first % opt.m])
+         assert len(diag["kg"]) == 2 and np.isfinite(diag["kg"]).all()
+         assert (tuple(x) in a.index) == (diag["funded_repeat"] != diag["kg_flip"])
+@@ -1015,8 +1025,8 @@
+             return e.predict(a.u[:1], ids[:1], np.array([-10.]), np.array([.2]), var, a)
+         _, row, fc = forecast()
+         for _ in range(2):
+-            e.observe(row[0], fc[0], False)
+-            assert not len(e.resid)
++            e.observe(fc[0], False, True)
++            assert e.odds == 1
+         pair = [[0., 0., -10-spread], [0., 0., -10+spread]]
+         a.add(x, pair, 18, is_discretionary_pair=True)
+         var.fit(a, None, False, clean)
+@@ -1026,16 +1036,15 @@
+         shared = var.shared.predict(a.u, ids)[0, 2]
+         d = max(np.sqrt(shared + .2**2), 1e-6)
+         assert_array_equal(row[0], [-10., d])
+-        e.observe(row[0], fc[0], False, single=-7.)
+-        assert_array_equal(e.resid, [3/d])
+-        assert e.q > e.z
++        e.observe(fc[0], False, True)
++        assert e.expected > 1 and e.q == e.z
+         for arc in (a, clean):
+             arc.add(x, [[0., 0., -7.]], 20)
+         var.fit(a, None, False, clean)
+         p_other, *_ = e.predict(a.u[1:], ids[1:], -np.linspace(1., 3., 5), np.full(5, .2), var, a)
+         assert abs(e.mix_loss - (np.log(2) - np.logaddexp(*-e.loss))) <= 1e-12
+         assert e.mix_loss <= e.loss.min() + np.log(2) + 1e-12
+-        return v[0, 2], v[1:], p_other, row, fc, e.resid, e.q, e.loss, e.mix_loss
++        return v[0, 2], v[1:], p_other, row, fc, e.expected, e.q, e.loss, e.mix_loss
+     low, high = replay(.5), replay(9.)
+     assert low[0] != high[0]
+     for x, y in zip(low[1:], high[1:]):
+@@ -1135,7 +1144,7 @@
+         opt = plans[-1]
+         i, j = [np.flatnonzero(opt.paid & (opt.f == row).all(1)).item() for row in f[:2]]
+         assert opt.noise[i] == 1.
+-        assert opt.t[i] == .5*ndtri(1-p.alpha)*np.sqrt(var.predict(a.u, ids)[0, 2])
++        assert_allclose(opt.t[i], .5*ndtri(1-p.alpha)*np.sqrt(var.predict(a.u, ids)[0, 2]), rtol=1e-14)
+         M, _, _ = opt.state([opt.m+i])
+         assert M[j, j] < opt.M[j, j]
+         return opt.t[i], M[j, j].tobytes()
