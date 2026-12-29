@@ -23,6 +23,8 @@ if str(ROOT) not in sys.path:
 
 from s_hetmoo_scap.runner import DEV_SEED_ALLOWLIST, check, run_single_experiment
 from cluster.scap_hetkg_dev_20261229.build_stage2_pilot import scap_source_sha256
+from benchmarks.synthetic_suite import build_synthetic_suite
+from phase0_tan_errata.problems import compute_hv_2d
 
 
 def _compact_record(item: dict, out: dict, src_sha: str, shard_tag: str) -> dict:
@@ -33,6 +35,14 @@ def _compact_record(item: dict, out: dict, src_sha: str, shard_tag: str) -> dict
         visits[tuple(b["x"])] += int(b["cost"])
         counts[b["kind"]] += 1
         calls[b["kind"]] += int(b["cost"])
+    archive_hv = archive_ratio = None
+    if out["hv_ratio"] is not None:
+        prob = build_synthetic_suite()[item["problem"]]
+        X = np.asarray(sorted(visits), dtype=int).reshape(-1, prob.dim)
+        feasible = prob.is_truly_feasible(X)
+        # compute_hv_2d filters dominated points and clips to the reference box.
+        archive_hv = compute_hv_2d(prob.true_means(X)[feasible, :2], prob.hv_ref)
+        archive_ratio = float(archive_hv / prob.reference_front()[2])
     lg, lt = out["expert_losses"]
     mixture = math.log(2.0) - float(np.logaddexp(-lg, -lt))
     compact_trace = []
@@ -64,6 +74,9 @@ def _compact_record(item: dict, out: dict, src_sha: str, shard_tag: str) -> dict
         total_evals=int(out["total_evals"]),
         n_unique=int(out["n_unique"]),
         n_reported=len(out["recommended_x"]),
+        max_slate_size=max((int(b.get("slate_size", 0)) for b in actions), default=0),
+        archive_oracle_hv=archive_hv,
+        archive_oracle_hv_ratio=archive_ratio,
         hv=float(out["hv"]),
         hv_ratio=None if out["hv_ratio"] is None else float(out["hv_ratio"]),
         gd_feas=None if out["gd_feas"] is None else float(out["gd_feas"]),

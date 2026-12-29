@@ -1,6 +1,7 @@
 """Site compression, reference-orthogonal Gaussian means and lattice moves."""
 import numpy as np
 from scipy.fft import dct
+from scipy.special import log_ndtr
 from scipy.linalg import cholesky, solve_triangular
 from scipy.linalg.lapack import dpotri
 from scipy.spatial.distance import cdist
@@ -208,6 +209,10 @@ class MeanModel:
         mean[old] = (n*A.ybar[i] + 16*gp)/(n+16)
         mean[np.ix_(old, self.det)] = A.ybar[np.ix_(i, self.det)]
         var[old] = self.d[i]*(1-self.d[i]*self.P[:, i, i].T)
+        w = 16/(n[:, 0]+16)
+        if not self.det[2]:
+            var[old, 2] = (w*var[old, 2] + (1-w)*self.d[i, 2]
+                           + w*(1-w)*(gp[:, 2]-A.ybar[i, 2])**2)
         X = U[~old]
         if len(X):
             B = self.basis(X)
@@ -247,26 +252,28 @@ def structural(prob, rng):
     return prob.denormalize_to_int(u)
 
 
-def proposals(archive, model, axes, p, rng):
+def proposals(archive, model, axes, p, rng, var=None, z=0., front=()):
     prob, d = archive.prob, archive.prob.dim
     directions = np.vstack((np.eye(d), model.modes.T*np.sqrt(d/2)))
-    # Parallel coordinate sweep of randomized objective lower confidence bounds.
+    # Rank single-coordinate alternatives by feasible improvement over the reference.
     k = len(directions)
     m = max(4, 192//k)
     base = rng.random((m, 1, 1, d))
     trials = np.clip(base + directions[:, None, :]*np.arange(-1, 2)[:, None], 0, 1)
-    f, sd = model.screen(trials.reshape(-1, d))
+    T = prob.normalize(prob.denormalize_to_int(trials.reshape(-1, d)))
+    f, sd = model.screen(T)
     w = rng.dirichlet([1, 1], m) / prob.hv_ref
-    score = np.einsum("mkro,mo->mkr", (f-sd)[:, :2].reshape(m, k, 3, 2), w)
-    best = trials[np.arange(m)[:, None], np.arange(k), score.argmin(2)]
+    slack = np.einsum("mkro,mo->mkr", (prob.hv_ref-f[:, :2]+sd[:, :2]).reshape(m, k, 3, 2), w)
+    sigma = np.sqrt(var.predict(T)[:, 2]) if var is not None else 0.
+    safe = log_ndtr((prob.tau_e-f[:, 2]-z*sigma)/sd[:, 2].clip(1e-10))
+    score = np.log(slack.clip(1e-12)) + safe.reshape(m, k, 3)
+    best = trials[np.arange(m)[:, None], np.arange(k), score.argmax(2)]
     sweep = base[:, 0] + np.cumsum(best-base[:, 0], axis=1)
     faces = np.repeat(np.arange(2.), 128*d).reshape(256, d)
     faces[np.arange(256), np.arange(256) % d] = rng.random(256)
     box = (rng.permuted(np.broadcast_to(np.arange(768)[:, None], (768, d)), axis=0) + rng.random((768, d)))/768
     global_u = np.vstack((np.zeros(d), np.ones(d), faces, sweep.reshape(-1, d), rng.integers(2, size=(64, d)), box))
-    F, _ = model.predict(archive.u, np.arange(len(p)))
-    order = np.lexsort((F[:, 1], F[:, 0]))
-    front = order[np.diff(np.minimum.accumulate(F[order, 1]), prepend=np.inf) < 0]
+    front = front if len(front) else np.argsort(-p)[:16]
     boundary = np.argsort(abs(p-.75))[:16]
     centers = np.column_stack((rng.choice(front, 1024), rng.choice(boundary, 1024))).ravel()
     local = archive.u[centers]

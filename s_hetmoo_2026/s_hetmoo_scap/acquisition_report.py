@@ -101,7 +101,7 @@ class Plan:
         disc = (self.mass * (self.cover @ opened == 0)) @ self.cover
         return -np.r_[mean+disc, 2*mean + .5*(w*self.t**2) @ (L*L)+disc]
 
-    def greedy(self, H, retained=(), openings_only=False, repeats_only=False):
+    def greedy(self, H, openings_only=False, repeats_only=False):
         M, L, m = self.M.copy(), self.L.copy(), self.m
         if repeats_only and not self.paid.any():
             openings_only, repeats_only = True, False
@@ -138,17 +138,6 @@ class Plan:
                 opened[i] = True
                 mass *= 1-self.cover[:, i]
                 disc = mass @ self.cover
-        if retained:
-            slots = H - sum(1 + int(a >= m) for a in retained)
-            candidate = list(retained)
-            for a in plan:
-                if slots >= 1 + (a >= m):
-                    candidate.append(a)
-                    slots -= 1 + (a >= m)
-            if slots:
-                candidate.append(int(initial[:m].argmax()))
-            if self.value(candidate) < self.value(plan):
-                plan = candidate
         g = self.gradient(plan)
         eligible = self.paid if repeats_only else slice(None)
         lower = (np.sort(g[:m][~self.paid])[:H].sum() if openings_only else
@@ -192,29 +181,37 @@ def objective_kg(mu, C, noise):
     return mu.min()-np.where(active, value, 0.).sum(axis=0)
 
 
+def added_hv(f, front):
+    x, y = front[front[:, 0].argsort()].T
+    widths = (np.r_[x, 1.] - np.maximum(f[:, :1], np.r_[-np.inf, x])).clip(0)
+    return (widths*(np.r_[1., y]-f[:, 1:]).clip(0)).sum(1)
+
+
 class Policy:
     def __init__(self, rng, kg_compare_interval=4, zero_rep=False, fixed_stage=False, obj_only_kg=False):
         self.rng, self.interval, self.step = rng, kg_compare_interval, 0
         self.zero, self.fixed, self.obj = zero_rep, fixed_stage, obj_only_kg
-        self.retained = []
 
     def choose(self, a, model, var, snapshot, H, final_stage):
         f, p, sol = snapshot
         prob, rng = a.prob, self.rng
         front = sol.indices[np.argsort(sol.deletion_values[sol.indices])]
-        pool = proposals(a, model, var.axes, p, rng)
+        e = model.event
+        z = e.z + softmax(-e.loss)[1]*(e.q-e.z)
+        pool = proposals(a, model, var.axes, p, rng, var, z, front)
         U = prob.normalize(pool)
         mu, sd = model.screen(U)
-        z = ndtri(1-prob.alpha) + softmax(-model.event.loss)[1]*model.event.beta[0]
-        direction = rng.dirichlet([1, 1])/prob.hv_ref
-        lcb = (mu[:, :2]-sd[:, :2]) @ direction
-        sigma = np.sqrt(var.predict(U)[:, 2])
-        boundary = abs((mu[:, 2]+z*sigma-prob.tau_e) / sd[:, 2].clip(1e-10) + ndtri(.75))
-        by_cost = lcb.argsort()
-        new = list(dict.fromkeys([*rng.choice(min(768, len(pool)), min(4, len(pool)), replace=False),
-                                  *boundary.argsort()[:6], *by_cost]))[:16]
-        edge = np.argsort(abs(p-.75))
-        old = list(dict.fromkeys([*np.column_stack((front, edge[:len(front)])).ravel(), *edge]))[:16]
+        margin = (prob.tau_e-mu[:, 2]-z*np.sqrt(var.predict(U)[:, 2]))/sd[:, 2].clip(1e-10)
+        def gain(mu, sd):
+            return added_hv((mu[:, :2]-sd[:, :2])/prob.hv_ref, f[front])
+        short = np.lexsort((-margin, -ndtr(margin)*gain(mu, sd)))[:64]
+        new = list(rng.choice(min(768, len(pool)), min(4, len(pool)), replace=False))
+        if len(short):
+            mu, sd = model.predict(U[short])
+            pp, *_ = e.predict(U[short], np.full(len(short), -1), mu[:, 2], sd[:, 2], var, a)
+            order = np.lexsort((-pp, -pp*gain(mu, sd)))
+            new = list(dict.fromkeys([*new, *short[order]]))[:16]
+        old = list(dict.fromkeys([*front, *np.argsort(abs(p-.75))]))[:min(47, max(16, len(front)+4))]
         X = np.vstack([pool[new], a.x_int[old]])
         ids = np.r_[np.full(len(new), -1), old]
         U, paid, m = prob.normalize(X), ids >= 0, len(X)
@@ -231,16 +228,15 @@ class Policy:
         prob_f, *_ = model.event.predict(U, ids, mu[:, 2], sd[:, 2], var, a)
         prob_f[paid] = p[old]
         R, L = root(model.cov(U, 2)), var.log_cov(U, ids)
-        M = R @ R.T + 1e-24*np.eye(m)
+        M = R @ R.T
+        M += np.diag((sd[:, 2]**2-M.diagonal()).clip(0) + 1e-24)
         g = -ndtri(prob_f.clip(1e-12, 1-1e-12))*np.sqrt(M.diagonal()+tangent**2*L.diagonal().clip(0))
         opt = Plan(geom, paid, g, shared_noise[:, 2].clip(1e-12), M, L, tangent, rng, var.local_only)
         if self.zero or self.fixed:
             repeats = self.fixed and final_stage
             plan, gap = opt.greedy(H, repeats_only=True) if repeats else opt.greedy(H, openings_only=True)
             return X[plan[0] % m], int(1+plan[0]//m), dict(conv_gap=gap, slate_size=m)
-        lookup = {tuple(x): i for i, x in enumerate(X)}
-        prior = [lookup[x]+r*m for x, r in self.retained if x in lookup]
-        plan, gap = opt.greedy(H, prior)
+        plan, gap = opt.greedy(H)
         diag = dict(conv_gap=gap, slate_size=m)
         if self.step % self.interval == 0:
             current = solve(geom[paid], p[old]).value
@@ -248,5 +244,4 @@ class Policy:
             plan, gains, flip = opt.compare(plan, rng, current)
             diag.update(kg=gains, kg_flip=bool(flip))
         self.step += 1
-        self.retained = [(tuple(X[i % m]), i//m) for i in plan[1:]]
         return X[plan[0] % m], int(1+plan[0]//m), diag

@@ -1,4 +1,4 @@
-"""Aggregate and certify SCAP-HetKG Stage-2A/2B results remotely on HPC against frozen fh_dev.json."""
+"""Aggregate SCAP-HetKG Gate A and Stage-2A/2B results against frozen fh_dev.json."""
 from __future__ import annotations
 
 import argparse
@@ -7,6 +7,7 @@ import json
 from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
+from statistics import mean
 import sys
 import numpy as np
 
@@ -94,6 +95,9 @@ def load_and_verify(manifest_path: Path, results_dir: Path) -> tuple[dict, list[
             errors.append(f"Missing JSONL {rc['jsonl_file']}")
             continue
         raw = jp.read_bytes()
+        if rc.get("jsonl_bytes") != len(raw):
+            errors.append(f"Byte count mismatch for {rc['jsonl_file']}")
+            continue
         if hashlib.sha256(raw).hexdigest() != rc["jsonl_sha256"]:
             errors.append(f"SHA mismatch for {rc['jsonl_file']}")
             continue
@@ -113,7 +117,8 @@ def load_and_verify(manifest_path: Path, results_dir: Path) -> tuple[dict, list[
                 errors.append(f"Duplicate item_key {k}")
                 shard_ok = False
                 continue
-            if (r.get("scap_source_sha256") != expected_sha
+            if (r.get("shard_tag") != tag
+                or r.get("scap_source_sha256") != expected_sha
                 or int(r.get("idx", -1)) != int(exp["idx"])
                 or r.get("problem") != exp["problem"]
                 or int(r.get("budget", -1)) != int(exp["budget"])
@@ -224,6 +229,8 @@ def _mechanism_summary(rows: list[dict]) -> dict:
         funded_repeat_mean=aggregate("n_funded_repeat"),
         kg_compares_mean=aggregate("n_kg_compares"),
         max_mix_loss_identity_err=aggregate("mix_loss_identity_err", reduce=max),
+        archive_oracle_hv_ratio=aggregate("archive_oracle_hv_ratio", synth, mean),
+        max_slate_size_max=aggregate("max_slate_size", reduce=max),
         failed_only_coverage_area=aggregate("failed_only_coverage_area"),
         empty_report_seeds=sum(r["n_reported"] == 0 for r in ops) if ops else None,
         nonempty_infeasible_seeds=sum(r["n_reported"] > 0 and r["hv"] == 0 for r in ops) if ops else None,
@@ -245,8 +252,9 @@ def _mechanism_lines(telemetry: dict) -> list[str]:
         "A dash indicates unavailable or inapplicable measurements.",
         "",
         "| Cell | Method | Runs | Splits null / other | Repeat actions / calls | Funded repeats | "
-        "KG compares | Max mix error | b | Ops empty / zero / positive | Infeasible singletons | Dual-island runs |",
-        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "KG compares | Max mix error | b | Ops empty / zero / positive | Infeasible singletons | Dual-island runs | "
+        "Mean paid-archive HVr | Max slate size |",
+        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for cell, methods in [("All", telemetry["routes"]), *telemetry["cells"].items()]:
         for method, st in methods.items():
@@ -258,9 +266,80 @@ def _mechanism_lines(telemetry: dict) -> list[str]:
                 f"{v['funded_repeat_mean']} | {v['kg_compares_mean']} | {v['max_mix_loss_identity_err']} | "
                 f"{v['failed_only_coverage_area']} | {v['empty_report_seeds']} / "
                 f"{v['nonempty_infeasible_seeds']} / {v['positive_hv_seeds']} | "
-                f"{v['infeasible_singletons_per_run']} | {v['dual_island_seeds']} |"
+                f"{v['infeasible_singletons_per_run']} | {v['dual_island_seeds']} | "
+                f"{v['archive_oracle_hv_ratio']} | {v['max_slate_size_max']} |"
             )
     return lines
+
+
+def _gate_a(cells: dict, telemetry: dict) -> tuple[dict, list[str]]:
+    """Evaluate the six SCAP-C outcomes and paired utility contrasts in §6.1."""
+    nonlin, spectral = "HD-Nonlin-20|B500", "HD-Spectral-30|B500"
+    null, micro = "Homo-Null-20|B800", "Microgrid-BESS-24|B800"
+    ed, rzdt = "ED-Staff-24|B300", "Het-RZDT2|B300"
+    full, control = "SCAP-C", "SCAP-C-NoCrossSiteVar"
+    seeds = [str(s) for s in DEV_SEED_ALLOWLIST]
+    for cell in cells.values():
+        for method in cell["methods"].values():
+            if method["n"] != len(seeds) or set(method["per_seed"]) != set(seeds):
+                raise ValueError("Gate A requires five distinct development seeds per cell and method")
+
+    outcomes = {}
+    lines = [
+        "## 1. Gate A outcomes for SCAP-C",
+        "",
+        "| Cell | Required | Observed | Outcome |",
+        "| :--- | :--- | :--- | :--- |",
+    ]
+    for key in (nonlin, spectral, null, micro, ed, rzdt):
+        m = cells[key]["methods"][full]
+        t = telemetry["cells"][key][full]
+        u, cvr, positive = m["u_cov"], m["cvr"], t["positive_hv_seeds"]
+        if key in (nonlin, spectral):
+            floor = .980 if key == nonlin else .955
+            archive = m["archive_oracle_hv_ratio"]
+            required = f"Archive HVr ≥ {floor:.3f}, CVR ≤ 0.10"
+            observed = f"Archive HVr {archive}, CVR {cvr}"
+            passed = archive is not None and archive >= floor and cvr <= .10
+        elif key == null:
+            required, observed, passed = "CVR ≤ 0.10", f"CVR {cvr}", cvr <= .10
+        elif key == micro:
+            required = "U > 0, CVR ≤ 0.25, positive HV ≥ 4/5"
+            observed = f"U {u}, CVR {cvr}, positive HV {positive}/5"
+            passed = u > 0 and cvr <= .25 and positive >= 4
+        elif key == ed:
+            required = "U ≥ 0.15, positive HV 5/5"
+            observed = f"U {u}, positive HV {positive}/5"
+            passed = u >= .15 and positive == 5
+        else:
+            hv, dual = m["hv_ratio"], t["dual_island_seeds"]
+            required = "Report HVr ≥ 0.96, dual-island ≥ 4/5"
+            observed = f"Report HVr {hv}, dual-island {dual}/5"
+            passed = hv >= .96 and dual is not None and dual >= 4
+        outcomes[key] = dict(required=required, observed=observed, passed=passed)
+        lines.append(f"| {key.replace('|B', ' B=')} | {required} | {observed} | {'PASS' if passed else 'FAIL'} |")
+
+    paired = {}
+    for key in (nonlin, spectral, micro, null):
+        methods = cells[key]["methods"]
+        paired[key] = [methods[full]["per_seed"][s]["u_cov"] - methods[control]["per_seed"][s]["u_cov"]
+                       for s in seeds]
+    hetero = mean(d for k, ds in paired.items() if k != null for d in ds)
+    controlled = mean(d for ds in paired.values() for d in ds)
+    lines.extend([
+        "",
+        "Mean paired U (SCAP-C minus SCAP-C-NoCrossSiteVar)",
+        "",
+        f"- Three heterogeneous cells (15 pairs) {hetero:+.12g}, required > 0 ({'PASS' if hetero > 0 else 'FAIL'})",
+        f"- All four controlled cells (20 pairs) {controlled:+.12g}",
+        "",
+        "The constraint-channel split criterion requires separate evidence by output.",
+        "",
+    ])
+    return dict(cells=outcomes, full_minus_nocross_u_cov=dict(
+        heterogeneous=hetero, all_controlled=controlled, heterogeneous_positive=hetero > 0,
+        by_cell={k: mean(ds) for k, ds in paired.items()},
+    )), lines
 
 
 def summarize(manifest: dict, rows: list[dict], cert: dict, baselines: dict, hv_units: str) -> tuple[dict, str]:
@@ -284,7 +363,8 @@ def summarize(manifest: dict, rows: list[dict], cert: dict, baselines: dict, hv_
             rs = groups.get((prob, bud, m), [])
             if not rs:
                 continue
-            telemetry["cells"][ckey][m] = _mechanism_summary(rs)
+            stats = _mechanism_summary(rs)
+            telemetry["cells"][ckey][m] = stats
             is_synth = rs[0]["hv_ratio"] is not None
             hv_disp_vals = [r["hv_ratio"] if is_synth else r["hv"] for r in rs]
             entry[m] = dict(
@@ -295,6 +375,8 @@ def summarize(manifest: dict, rows: list[dict], cert: dict, baselines: dict, hv_
                 hv_disp_unit="hv_ratio" if is_synth else "physical_hv",
                 hv_raw=float(np.mean([r["hv"] for r in rs])),
                 hv_ratio=float(np.mean([r["hv_ratio"] for r in rs])) if is_synth else None,
+                archive_oracle_hv_ratio=stats["archive_oracle_hv_ratio"],
+                max_slate_size_max=stats["max_slate_size_max"],
                 cvr=float(np.mean([r["cvr"] for r in rs])),
                 gd_feas=float(np.mean([r["gd_feas"] for r in rs])) if rs[0]["gd_feas"] is not None else None,
                 igd_feas=float(np.mean([r["igd_feas"] for r in rs])) if rs[0]["igd_feas"] is not None else None,
@@ -377,6 +459,9 @@ def summarize(manifest: dict, rows: list[dict], cert: dict, baselines: dict, hv_
         f"- **HV Display Units**: {hv_units}",
         "",
     ]
+    if manifest["phase"] in ("gate_a_r3_imm", "gate_a_r3_hor"):
+        summary["gate_a"], gate_lines = _gate_a(cell_table, telemetry)
+        lines.extend(gate_lines)
     if route_summary:
         lines.extend([
             "## 1. Competing-Route Summary (Dev Seeds 100..104)",

@@ -104,7 +104,7 @@ def optimize(prob, budget, method="SCAP-A", seed=100, allowed_seeds=DEV_SEED_ALL
                 raise
             bill["simulation"] += perf_counter()-clock
             Y.append(y)
-            event.observe(rows[0], forecasts[0], y[2] > prob.tau_e)
+            event.observe(rows[0], forecasts[0], y[2] > prob.tau_e, y[2] if r == 1 else None)
             if j+1 == r:
                 clock = perf_counter()
                 i = a.add(x, Y, t, mandatory, pair)

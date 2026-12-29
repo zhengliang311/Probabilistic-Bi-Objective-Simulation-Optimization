@@ -5,9 +5,10 @@ from functools import lru_cache
 import numpy as np
 from scipy.fft import dct
 from scipy.linalg import qr
-from scipy.special import gammaincc, gammainccinv, log_ndtr, ndtr, ndtri, polygamma, softmax
+from scipy.special import gammaincc, gammainccinv, logsumexp, ndtr, ndtri, polygamma, softmax
 from .mean_proposals import _matern
 
+SCALES = 4.**np.arange(-3, 4)
 CUTS = (.25, .5, .75)
 GH, GW = np.polynomial.hermite.hermgauss(64)
 GH, GW = GH * np.sqrt(2), GW / GW.sum()
@@ -101,7 +102,7 @@ def ig_nodes(a, b, order=32):
 
 
 class _Channel:
-    def __init__(self, U, k, t, tree, axes, route, root, old):
+    def __init__(self, U, k, t, tree, axes, route, root, old, dim=None):
         self.tree, self.axes = tree.copy(), axes
         leaf = _leaf(U, tree)
         self.labels = np.unique(leaf) if len(leaf) else np.array([1])
@@ -115,6 +116,8 @@ class _Channel:
             self.nodes, self.w = ig_nodes(self.a, self.b)
             self.theta, self.cov = initial, np.diag(polygamma(1, self.a))
             return
+        d = U.shape[1] if dim is None else dim
+        self.units = np.sqrt(12.*np.where(axes < d, 1, d)) if route == "C" else None
         psi = self.smooth(U)
         self.center, self.keep = np.zeros((cells, psi.shape[1])), slice(None)
         if route == "C" and psi.size:
@@ -136,6 +139,8 @@ class _Channel:
 
     def smooth(self, U):
         x = U[:, self.axes]
+        if self.units is not None:
+            return (x-.5)*self.units
         if not x.size:
             return np.empty((len(U), 0))
         return np.hstack([x, _matern(x, ANCHORS[:, :x.shape[1]], .5*np.sqrt(x.shape[1]))])
@@ -145,6 +150,15 @@ class _Channel:
         if len(self.theta) == X.shape[1]:
             return X
         return np.hstack([X, (self.smooth(U) - X @ self.center)[:, self.keep]])
+
+
+def split_gain(k, t, v):
+    K, T = k.sum(), t.sum()
+    if T <= 0:
+        return -np.inf
+    base = K*(1 + np.log(T/K)) - k @ np.log(v)
+    lr = base - K*np.log(SCALES) - (t @ (1/v))/SCALES
+    return 2*(logsumexp(.5*lr) - np.log(len(lr)))
 
 
 class Variance:
@@ -164,21 +178,19 @@ class Variance:
 
     def _screen(self, o, U, ids, k, t, root, refresh):
         tree, test = self.trees[o], self.pending[o]
-        if test is not None and k[test[0]:].sum() >= 16:
+        if test is not None and len(k)>test[0]:
             start, node, ax, cut, child = test
             idx = start + np.flatnonzero(_leaf(U[start:], tree) == node)
-            if k[idx].sum() < 16:
-                return
             idx = idx[:1 + np.searchsorted(k[idx].cumsum(), 16)]
             side = (U[idx, ax] > cut).astype(int)
-            v, null = child[side], t[idx].sum()/k[idx].sum()
-            gain = k[idx] @ np.log(null/v) + t[idx] @ (1/null - 1/v) if null > 0 else -np.inf
-            self.tests[o] += 1
-            j = int(self.tests[o])
+            j = int(self.tests[o])+1
+            gain = split_gain(k[idx], t[idx], child[side])
             if len(np.unique(side)) == 2 and gain > 2*np.log(3*j*(j+1)/.05):
                 tree[node] = ax, cut
                 self.n_splits_accepted += 1
-            self.pending[o] = None
+            elif k[idx].sum() < 16:
+                return
+            self.tests[o], self.pending[o] = j, None
         if refresh and self.pending[o] is None:
             axes = list(dict.fromkeys([*self.axes[o], *self.nominated[o]]))
             self.pending[o] = _propose(U, ids, k, t, tree, axes, root)
@@ -239,7 +251,7 @@ class Variance:
             if self.route != "B" and not self.hom and not self.zero[o]:
                 self._screen(o, U, ids, k, t[:, o], root[o], refresh)
             self.channels[o] = _Channel(U, k, t[:, o], self.trees[o], self.axes[o],
-                                        self.route, root[o], self.channels[o])
+                                        self.route, root[o], self.channels[o], archive.u.shape[1])
         return self
 
     def predict(self, U, ids=None):
@@ -272,13 +284,13 @@ class Variance:
         loc = (X @ c.theta)[:, None] + np.log(scale)
         return offset + np.exp(loc + sd*GH), GW, (loc, sd, offset)
 
-def gaussian(tau, alpha, mu, sd, V, w, lognormal=None, ig=None):
+def gaussian(tau, alpha, mu, sd, V, w, lognormal=None, ig=None, critical=None):
     def cdf(g, scale):
         return np.where(scale == 0, g >= 0, ndtr(g / np.where(scale == 0, 1., scale)))
     delta, s = (tau - mu)[:, None], sd.reshape(len(mu), -1)
     total = np.sqrt(V + s*s)
     theta = np.where(total > 0, cdf(-delta, total), delta < 0)
-    z = ndtri(1-alpha)
+    z = ndtri(1-alpha) if critical is None else critical
     feasible = cdf(delta - z*np.sqrt(V), s) @ w
     if z == 0:
         return theta @ w, feasible
@@ -313,12 +325,14 @@ class Event:
     """Calibrate exceedances using predictive margins frozen before each block."""
     def __init__(self, prob):
         self.alpha, self.tau = prob.alpha, prob.tau_e
-        self.rows, self.y, self.loss, self.mix_loss = [], [], np.zeros(2), 0.
-        self.beta, self.cov, self.fitted = np.zeros(1), np.eye(1), 0
+        self.resid, self.loss, self.mix_loss = np.empty(0), np.zeros(2), 0.
+        self.q = self.z = ndtri(1-self.alpha)
 
-    def observe(self, row, forecast, exceed):
-        self.rows.append(row.copy())
-        self.y.append(exceed)
+    def observe(self, row, forecast, exceed, single=None):
+        if single is not None and row[1] > 0:
+            self.resid = np.sort(np.append(self.resid, (single-row[0])/row[1]))
+            i = int(np.ceil((1-self.alpha)*len(self.resid)))-1
+            self.q = max(self.z, min(6., self.resid[i]))
         likelihood = forecast if exceed else 1 - forecast
         self.mix_loss -= np.log(softmax(-self.loss) @ likelihood)
         self.loss -= np.log(likelihood)
@@ -328,16 +342,6 @@ class Event:
         return int(np.count_nonzero(status == .5))
 
     def predict(self, U, ids, mu, sd, var, archive):
-        if self.fitted != len(self.rows):
-            h, r = np.array(self.rows).T * (2*np.array(self.y, float)-1)
-            def probit(b):
-                q = h + r*b[0]
-                l = log_ndtr(q)
-                mills = np.exp(-.5*q*q - .5*np.log(2*np.pi) - l)
-                return (.5*b @ b - l.sum(), b - r @ mills,
-                        np.eye(1) + (r*r) @ (mills*(mills+q)))
-            self.beta, self.cov = _newton(probit, self.beta)
-            self.fitted = len(self.rows)
         p, rows, forecasts = self._scores(U, ids, mu, sd, var)
         if var.clean is not None:
             _, rows, forecasts = self._scores(U, ids, mu, sd, var.shared)
@@ -348,15 +352,10 @@ class Event:
     def _scores(self, U, ids, mu, sd, var):
         quad = var.quadrature(U, ids)
         tg, pg = gaussian(self.tau, self.alpha, mu, sd, *quad)
-        V, w = quad[:2]
-        v = var.predict(U, ids)[:, 2]
-        d, b, C = np.sqrt(v+sd**2).clip(1e-6), self.beta[0], self.cov[0, 0]
-        h, r = ((mu-self.tau)/d).clip(-6., 6.), np.sqrt(v)/d
-        rows = np.column_stack([h, r])
-        tt = np.where(v>0, ndtr((h+r*b)/np.sqrt(1+r*r*C)), tg)
-        margin = (self.tau-mu)[:, None] - (ndtri(1-self.alpha)+b)*np.sqrt(V)
-        scale = np.sqrt(sd[:, None]**2 + V*C)
-        pt = np.where(scale>0, ndtr(margin/np.where(scale>0, scale, 1.)), margin>=0) @ w
-        p = np.column_stack([pg, pt]) @ softmax(-self.loss)
-        # Common positive Bernoulli forecasts for both prequential log scores.
-        return p, rows, np.column_stack([tg, tt]).clip(1e-12, 1 - 1e-12)
+        d = np.sqrt(var.predict(U, ids)[:, 2]+sd**2)
+        m = len(self.resid)
+        count = m-np.searchsorted(self.resid, (self.tau-mu)/d.clip(1e-6), side="right")
+        tt = np.where(d>0, (tg+count)/(1+m), tg)
+        pt = pg if self.q == self.z else gaussian(self.tau, self.alpha, mu, sd, *quad, critical=self.q)[1]
+        p = pg + softmax(-self.loss)[1]*(np.minimum(pg, pt)-pg)
+        return p, np.column_stack([mu, d.clip(1e-6)]), np.column_stack([tg, tt]).clip(1e-12, 1-1e-12)
