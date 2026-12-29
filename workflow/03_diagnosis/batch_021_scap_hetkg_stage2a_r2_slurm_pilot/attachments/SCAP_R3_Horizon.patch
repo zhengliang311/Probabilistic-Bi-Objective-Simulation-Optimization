@@ -1,0 +1,375 @@
+--- a/s_hetmoo_2026/s_hetmoo_scap/variance_event.py
++++ b/s_hetmoo_2026/s_hetmoo_scap/variance_event.py
+@@ -5,9 +5,10 @@
+ import numpy as np
+ from scipy.fft import dct
+ from scipy.linalg import qr
+-from scipy.special import gammaincc, gammainccinv, log_ndtr, ndtr, ndtri, polygamma, softmax
++from scipy.special import gammaincc, gammainccinv, logsumexp, ndtr, ndtri, polygamma, softmax
+ from .mean_proposals import _matern
+ 
++SCALES = 4.**np.arange(-3, 4)
+ CUTS = (.25, .5, .75)
+ GH, GW = np.polynomial.hermite.hermgauss(64)
+ GH, GW = GH * np.sqrt(2), GW / GW.sum()
+@@ -101,7 +102,7 @@
+ 
+ 
+ class _Channel:
+-    def __init__(self, U, k, t, tree, axes, route, root, old):
++    def __init__(self, U, k, t, tree, axes, route, root, old, dim=None):
+         self.tree, self.axes = tree.copy(), axes
+         leaf = _leaf(U, tree)
+         self.labels = np.unique(leaf) if len(leaf) else np.array([1])
+@@ -115,6 +116,8 @@
+             self.nodes, self.w = ig_nodes(self.a, self.b)
+             self.theta, self.cov = initial, np.diag(polygamma(1, self.a))
+             return
++        d = U.shape[1] if dim is None else dim
++        self.units = np.sqrt(12.*np.where(axes < d, 1, d)) if route == "C" else None
+         psi = self.smooth(U)
+         self.center, self.keep = np.zeros((cells, psi.shape[1])), slice(None)
+         if route == "C" and psi.size:
+@@ -136,6 +139,8 @@
+ 
+     def smooth(self, U):
+         x = U[:, self.axes]
++        if self.units is not None:
++            return (x-.5)*self.units
+         if not x.size:
+             return np.empty((len(U), 0))
+         return np.hstack([x, _matern(x, ANCHORS[:, :x.shape[1]], .5*np.sqrt(x.shape[1]))])
+@@ -147,6 +152,15 @@
+         return np.hstack([X, (self.smooth(U) - X @ self.center)[:, self.keep]])
+ 
+ 
++def split_gain(k, t, v):
++    K, T = k.sum(), t.sum()
++    if T <= 0:
++        return -np.inf
++    base = K*(1 + np.log(T/K)) - k @ np.log(v)
++    lr = base - K*np.log(SCALES) - (t @ (1/v))/SCALES
++    return 2*(logsumexp(.5*lr) - np.log(len(lr)))
++
++
+ class Variance:
+     def __init__(self, prob, route="A", homoscedastic=False, no_cross_site_var_update=False):
+         self.profile = prob.domain_type == "profile"
+@@ -164,21 +178,19 @@
+ 
+     def _screen(self, o, U, ids, k, t, root, refresh):
+         tree, test = self.trees[o], self.pending[o]
+-        if test is not None and k[test[0]:].sum() >= 16:
++        if test is not None and len(k)>test[0]:
+             start, node, ax, cut, child = test
+             idx = start + np.flatnonzero(_leaf(U[start:], tree) == node)
+-            if k[idx].sum() < 16:
+-                return
+             idx = idx[:1 + np.searchsorted(k[idx].cumsum(), 16)]
+             side = (U[idx, ax] > cut).astype(int)
+-            v, null = child[side], t[idx].sum()/k[idx].sum()
+-            gain = k[idx] @ np.log(null/v) + t[idx] @ (1/null - 1/v) if null > 0 else -np.inf
+-            self.tests[o] += 1
+-            j = int(self.tests[o])
++            j = int(self.tests[o])+1
++            gain = split_gain(k[idx], t[idx], child[side])
+             if len(np.unique(side)) == 2 and gain > 2*np.log(3*j*(j+1)/.05):
+                 tree[node] = ax, cut
+                 self.n_splits_accepted += 1
+-            self.pending[o] = None
++            elif k[idx].sum() < 16:
++                return
++            self.tests[o], self.pending[o] = j, None
+         if refresh and self.pending[o] is None:
+             axes = list(dict.fromkeys([*self.axes[o], *self.nominated[o]]))
+             self.pending[o] = _propose(U, ids, k, t, tree, axes, root)
+@@ -239,7 +251,7 @@
+             if self.route != "B" and not self.hom and not self.zero[o]:
+                 self._screen(o, U, ids, k, t[:, o], root[o], refresh)
+             self.channels[o] = _Channel(U, k, t[:, o], self.trees[o], self.axes[o],
+-                                        self.route, root[o], self.channels[o])
++                                        self.route, root[o], self.channels[o], archive.u.shape[1])
+         return self
+ 
+     def predict(self, U, ids=None):
+@@ -272,13 +284,13 @@
+         loc = (X @ c.theta)[:, None] + np.log(scale)
+         return offset + np.exp(loc + sd*GH), GW, (loc, sd, offset)
+ 
+-def gaussian(tau, alpha, mu, sd, V, w, lognormal=None, ig=None):
++def gaussian(tau, alpha, mu, sd, V, w, lognormal=None, ig=None, critical=None):
+     def cdf(g, scale):
+         return np.where(scale == 0, g >= 0, ndtr(g / np.where(scale == 0, 1., scale)))
+     delta, s = (tau - mu)[:, None], sd.reshape(len(mu), -1)
+     total = np.sqrt(V + s*s)
+     theta = np.where(total > 0, cdf(-delta, total), delta < 0)
+-    z = ndtri(1-alpha)
++    z = ndtri(1-alpha) if critical is None else critical
+     feasible = cdf(delta - z*np.sqrt(V), s) @ w
+     if z == 0:
+         return theta @ w, feasible
+@@ -313,12 +325,14 @@
+     """Calibrate exceedances using predictive margins frozen before each block."""
+     def __init__(self, prob):
+         self.alpha, self.tau = prob.alpha, prob.tau_e
+-        self.rows, self.y, self.loss, self.mix_loss = [], [], np.zeros(2), 0.
+-        self.beta, self.cov, self.fitted = np.zeros(1), np.eye(1), 0
++        self.resid, self.loss, self.mix_loss = np.empty(0), np.zeros(2), 0.
++        self.q = self.z = ndtri(1-self.alpha)
+ 
+-    def observe(self, row, forecast, exceed):
+-        self.rows.append(row.copy())
+-        self.y.append(exceed)
++    def observe(self, row, forecast, exceed, single=None):
++        if single is not None and row[1] > 0:
++            self.resid = np.sort(np.append(self.resid, (single-row[0])/row[1]))
++            i = int(np.ceil((1-self.alpha)*len(self.resid)))-1
++            self.q = max(self.z, min(6., self.resid[i]))
+         likelihood = forecast if exceed else 1 - forecast
+         self.mix_loss -= np.log(softmax(-self.loss) @ likelihood)
+         self.loss -= np.log(likelihood)
+@@ -328,16 +342,6 @@
+         return int(np.count_nonzero(status == .5))
+ 
+     def predict(self, U, ids, mu, sd, var, archive):
+-        if self.fitted != len(self.rows):
+-            h, r = np.array(self.rows).T * (2*np.array(self.y, float)-1)
+-            def probit(b):
+-                q = h + r*b[0]
+-                l = log_ndtr(q)
+-                mills = np.exp(-.5*q*q - .5*np.log(2*np.pi) - l)
+-                return (.5*b @ b - l.sum(), b - r @ mills,
+-                        np.eye(1) + (r*r) @ (mills*(mills+q)))
+-            self.beta, self.cov = _newton(probit, self.beta)
+-            self.fitted = len(self.rows)
+         p, rows, forecasts = self._scores(U, ids, mu, sd, var)
+         if var.clean is not None:
+             _, rows, forecasts = self._scores(U, ids, mu, sd, var.shared)
+@@ -348,15 +352,10 @@
+     def _scores(self, U, ids, mu, sd, var):
+         quad = var.quadrature(U, ids)
+         tg, pg = gaussian(self.tau, self.alpha, mu, sd, *quad)
+-        V, w = quad[:2]
+-        v = var.predict(U, ids)[:, 2]
+-        d, b, C = np.sqrt(v+sd**2).clip(1e-6), self.beta[0], self.cov[0, 0]
+-        h, r = ((mu-self.tau)/d).clip(-6., 6.), np.sqrt(v)/d
+-        rows = np.column_stack([h, r])
+-        tt = np.where(v>0, ndtr((h+r*b)/np.sqrt(1+r*r*C)), tg)
+-        margin = (self.tau-mu)[:, None] - (ndtri(1-self.alpha)+b)*np.sqrt(V)
+-        scale = np.sqrt(sd[:, None]**2 + V*C)
+-        pt = np.where(scale>0, ndtr(margin/np.where(scale>0, scale, 1.)), margin>=0) @ w
+-        p = np.column_stack([pg, pt]) @ softmax(-self.loss)
+-        # Common positive Bernoulli forecasts for both prequential log scores.
+-        return p, rows, np.column_stack([tg, tt]).clip(1e-12, 1 - 1e-12)
++        d = np.sqrt(var.predict(U, ids)[:, 2]+sd**2)
++        m = len(self.resid)
++        count = m-np.searchsorted(self.resid, (self.tau-mu)/d.clip(1e-6), side="right")
++        tt = np.where(d>0, (tg+count)/(1+m), tg)
++        pt = pg if self.q == self.z else gaussian(self.tau, self.alpha, mu, sd, *quad, critical=self.q)[1]
++        p = pg + softmax(-self.loss)[1]*(np.minimum(pg, pt)-pg)
++        return p, np.column_stack([mu, d.clip(1e-6)]), np.column_stack([tg, tt]).clip(1e-12, 1-1e-12)
+--- a/s_hetmoo_2026/s_hetmoo_scap/mean_proposals.py
++++ b/s_hetmoo_2026/s_hetmoo_scap/mean_proposals.py
+@@ -1,6 +1,7 @@
+ """Site compression, reference-orthogonal Gaussian means and lattice moves."""
+ import numpy as np
+ from scipy.fft import dct
++from scipy.special import log_ndtr
+ from scipy.linalg import cholesky, solve_triangular
+ from scipy.linalg.lapack import dpotri
+ from scipy.spatial.distance import cdist
+@@ -208,6 +209,10 @@
+         mean[old] = (n*A.ybar[i] + 16*gp)/(n+16)
+         mean[np.ix_(old, self.det)] = A.ybar[np.ix_(i, self.det)]
+         var[old] = self.d[i]*(1-self.d[i]*self.P[:, i, i].T)
++        w = 16/(n[:, 0]+16)
++        if not self.det[2]:
++            var[old, 2] = (w*var[old, 2] + (1-w)*self.d[i, 2]
++                           + w*(1-w)*(gp[:, 2]-A.ybar[i, 2])**2)
+         X = U[~old]
+         if len(X):
+             B = self.basis(X)
+@@ -247,26 +252,28 @@
+     return prob.denormalize_to_int(u)
+ 
+ 
+-def proposals(archive, model, axes, p, rng):
++def proposals(archive, model, axes, p, rng, var=None, z=0., front=()):
+     prob, d = archive.prob, archive.prob.dim
+     directions = np.vstack((np.eye(d), model.modes.T*np.sqrt(d/2)))
+-    # Parallel coordinate sweep of randomized objective lower confidence bounds.
++    # Rank single-coordinate alternatives by feasible improvement over the reference.
+     k = len(directions)
+     m = max(4, 192//k)
+     base = rng.random((m, 1, 1, d))
+     trials = np.clip(base + directions[:, None, :]*np.arange(-1, 2)[:, None], 0, 1)
+-    f, sd = model.screen(trials.reshape(-1, d))
++    T = prob.normalize(prob.denormalize_to_int(trials.reshape(-1, d)))
++    f, sd = model.screen(T)
+     w = rng.dirichlet([1, 1], m) / prob.hv_ref
+-    score = np.einsum("mkro,mo->mkr", (f-sd)[:, :2].reshape(m, k, 3, 2), w)
+-    best = trials[np.arange(m)[:, None], np.arange(k), score.argmin(2)]
++    slack = np.einsum("mkro,mo->mkr", (prob.hv_ref-f[:, :2]+sd[:, :2]).reshape(m, k, 3, 2), w)
++    sigma = np.sqrt(var.predict(T)[:, 2]) if var is not None else 0.
++    safe = log_ndtr((prob.tau_e-f[:, 2]-z*sigma)/sd[:, 2].clip(1e-10))
++    score = np.log(slack.clip(1e-12)) + safe.reshape(m, k, 3)
++    best = trials[np.arange(m)[:, None], np.arange(k), score.argmax(2)]
+     sweep = base[:, 0] + np.cumsum(best-base[:, 0], axis=1)
+     faces = np.repeat(np.arange(2.), 128*d).reshape(256, d)
+     faces[np.arange(256), np.arange(256) % d] = rng.random(256)
+     box = (rng.permuted(np.broadcast_to(np.arange(768)[:, None], (768, d)), axis=0) + rng.random((768, d)))/768
+     global_u = np.vstack((np.zeros(d), np.ones(d), faces, sweep.reshape(-1, d), rng.integers(2, size=(64, d)), box))
+-    F, _ = model.predict(archive.u, np.arange(len(p)))
+-    order = np.lexsort((F[:, 1], F[:, 0]))
+-    front = order[np.diff(np.minimum.accumulate(F[order, 1]), prepend=np.inf) < 0]
++    front = front if len(front) else np.argsort(-p)[:16]
+     boundary = np.argsort(abs(p-.75))[:16]
+     centers = np.column_stack((rng.choice(front, 1024), rng.choice(boundary, 1024))).ravel()
+     local = archive.u[centers]
+--- a/s_hetmoo_2026/s_hetmoo_scap/acquisition_report.py
++++ b/s_hetmoo_2026/s_hetmoo_scap/acquisition_report.py
+@@ -101,7 +101,7 @@
+         disc = (self.mass * (self.cover @ opened == 0)) @ self.cover
+         return -np.r_[mean+disc, 2*mean + .5*(w*self.t**2) @ (L*L)+disc]
+ 
+-    def greedy(self, H, retained=(), openings_only=False, repeats_only=False):
++    def greedy(self, H, openings_only=False, repeats_only=False):
+         M, L, m = self.M.copy(), self.L.copy(), self.m
+         if repeats_only and not self.paid.any():
+             openings_only, repeats_only = True, False
+@@ -122,8 +122,6 @@
+                 gains[opened], pairs[:] = -np.inf, -np.inf
+             elif repeats_only:
+                 gains[~opened], pairs[~opened] = -np.inf, -np.inf
+-            if not plan:
+-                initial = np.concatenate((gains, pairs))
+             i, j = int(gains.argmax()), int(pairs.argmax())
+             if left >= 2 and pairs[j] > gains[i]:
+                 i = j
+@@ -138,23 +136,15 @@
+                 opened[i] = True
+                 mass *= 1-self.cover[:, i]
+                 disc = mass @ self.cover
+-        if retained:
+-            slots = H - sum(1 + int(a >= m) for a in retained)
+-            candidate = list(retained)
+-            for a in plan:
+-                if slots >= 1 + (a >= m):
+-                    candidate.append(a)
+-                    slots -= 1 + (a >= m)
+-            if slots:
+-                candidate.append(int(initial[:m].argmax()))
+-            if self.value(candidate) < self.value(plan):
+-                plan = candidate
+         g = self.gradient(plan)
+         eligible = self.paid if repeats_only else slice(None)
+         lower = (np.sort(g[:m][~self.paid])[:H].sum() if openings_only else
+                  H * min(0., g[:m][eligible].min(), g[m:][eligible].min()/2))
+         gap = g[plan].sum() - lower
+-        first = max(plan, key=initial.__getitem__)
++        full = self.value(plan)
++        def priority(j):
++            return (self.value(plan[:j]+plan[j+1:])-full)/(1+plan[j]//m)
++        first = plan[max(map(plan.index, dict.fromkeys(plan)), key=priority)]
+         plan.insert(0, plan.pop(plan.index(first)))
+         return plan, float(gap)
+ 
+@@ -171,9 +161,9 @@
+         other = np.flatnonzero(self.paid != self.paid[first % m]) + (first//m)*m
+         if not len(other):
+             return plan, [], False
+-        alt = int(min(other, key=lambda i: self.value([i])))
++        alt = int(min(other, key=lambda i: self.value([i]+plan[1:])))
+         normals = rng.standard_normal((32, m))
+-        gains = [float(self.kg([i], normals, incumbent).mean()) for i in (first, alt)]
++        gains = [float(self.kg([i]+plan[1:], normals, incumbent).mean()) for i in (first, alt)]
+         flip = gains[1] > gains[0] + 1e-12
+         return ([alt]+plan[1:] if flip else plan), gains, flip
+ 
+@@ -192,29 +182,37 @@
+     return mu.min()-np.where(active, value, 0.).sum(axis=0)
+ 
+ 
++def added_hv(f, front):
++    x, y = front[front[:, 0].argsort()].T
++    widths = (np.r_[x, 1.] - np.maximum(f[:, :1], np.r_[-np.inf, x])).clip(0)
++    return (widths*(np.r_[1., y]-f[:, 1:]).clip(0)).sum(1)
++
++
+ class Policy:
+     def __init__(self, rng, kg_compare_interval=4, zero_rep=False, fixed_stage=False, obj_only_kg=False):
+         self.rng, self.interval, self.step = rng, kg_compare_interval, 0
+         self.zero, self.fixed, self.obj = zero_rep, fixed_stage, obj_only_kg
+-        self.retained = []
+ 
+     def choose(self, a, model, var, snapshot, H, final_stage):
+         f, p, sol = snapshot
+         prob, rng = a.prob, self.rng
+         front = sol.indices[np.argsort(sol.deletion_values[sol.indices])]
+-        pool = proposals(a, model, var.axes, p, rng)
++        e = model.event
++        z = e.z + softmax(-e.loss)[1]*(e.q-e.z)
++        pool = proposals(a, model, var.axes, p, rng, var, z, front)
+         U = prob.normalize(pool)
+         mu, sd = model.screen(U)
+-        z = ndtri(1-prob.alpha) + softmax(-model.event.loss)[1]*model.event.beta[0]
+-        direction = rng.dirichlet([1, 1])/prob.hv_ref
+-        lcb = (mu[:, :2]-sd[:, :2]) @ direction
+-        sigma = np.sqrt(var.predict(U)[:, 2])
+-        boundary = abs((mu[:, 2]+z*sigma-prob.tau_e) / sd[:, 2].clip(1e-10) + ndtri(.75))
+-        by_cost = lcb.argsort()
+-        new = list(dict.fromkeys([*rng.choice(min(768, len(pool)), min(4, len(pool)), replace=False),
+-                                  *boundary.argsort()[:6], *by_cost]))[:16]
+-        edge = np.argsort(abs(p-.75))
+-        old = list(dict.fromkeys([*np.column_stack((front, edge[:len(front)])).ravel(), *edge]))[:16]
++        margin = (prob.tau_e-mu[:, 2]-z*np.sqrt(var.predict(U)[:, 2]))/sd[:, 2].clip(1e-10)
++        def gain(mu, sd):
++            return added_hv((mu[:, :2]-sd[:, :2])/prob.hv_ref, f[front])
++        short = np.lexsort((-margin, -ndtr(margin)*gain(mu, sd)))[:64]
++        new = list(rng.choice(min(768, len(pool)), min(4, len(pool)), replace=False))
++        if len(short):
++            mu, sd = model.predict(U[short])
++            pp, *_ = e.predict(U[short], np.full(len(short), -1), mu[:, 2], sd[:, 2], var, a)
++            order = np.lexsort((-pp, -pp*gain(mu, sd)))
++            new = list(dict.fromkeys([*new, *short[order]]))[:16]
++        old = list(dict.fromkeys([*front, *np.argsort(abs(p-.75))]))[:min(47, max(16, len(front)+4))]
+         X = np.vstack([pool[new], a.x_int[old]])
+         ids = np.r_[np.full(len(new), -1), old]
+         U, paid, m = prob.normalize(X), ids >= 0, len(X)
+@@ -231,16 +229,15 @@
+         prob_f, *_ = model.event.predict(U, ids, mu[:, 2], sd[:, 2], var, a)
+         prob_f[paid] = p[old]
+         R, L = root(model.cov(U, 2)), var.log_cov(U, ids)
+-        M = R @ R.T + 1e-24*np.eye(m)
++        M = R @ R.T
++        M += np.diag((sd[:, 2]**2-M.diagonal()).clip(0) + 1e-24)
+         g = -ndtri(prob_f.clip(1e-12, 1-1e-12))*np.sqrt(M.diagonal()+tangent**2*L.diagonal().clip(0))
+         opt = Plan(geom, paid, g, shared_noise[:, 2].clip(1e-12), M, L, tangent, rng, var.local_only)
+         if self.zero or self.fixed:
+             repeats = self.fixed and final_stage
+             plan, gap = opt.greedy(H, repeats_only=True) if repeats else opt.greedy(H, openings_only=True)
+             return X[plan[0] % m], int(1+plan[0]//m), dict(conv_gap=gap, slate_size=m)
+-        lookup = {tuple(x): i for i, x in enumerate(X)}
+-        prior = [lookup[x]+r*m for x, r in self.retained if x in lookup]
+-        plan, gap = opt.greedy(H, prior)
++        plan, gap = opt.greedy(H)
+         diag = dict(conv_gap=gap, slate_size=m)
+         if self.step % self.interval == 0:
+             current = solve(geom[paid], p[old]).value
+@@ -248,5 +245,4 @@
+             plan, gains, flip = opt.compare(plan, rng, current)
+             diag.update(kg=gains, kg_flip=bool(flip))
+         self.step += 1
+-        self.retained = [(tuple(X[i % m]), i//m) for i in plan[1:]]
+         return X[plan[0] % m], int(1+plan[0]//m), diag
+--- a/s_hetmoo_2026/s_hetmoo_scap/runner.py
++++ b/s_hetmoo_2026/s_hetmoo_scap/runner.py
+@@ -104,7 +104,7 @@
+                 raise
+             bill["simulation"] += perf_counter()-clock
+             Y.append(y)
+-            event.observe(rows[0], forecasts[0], y[2] > prob.tau_e)
++            event.observe(rows[0], forecasts[0], y[2] > prob.tau_e, y[2] if r == 1 else None)
+             if j+1 == r:
+                 clock = perf_counter()
+                 i = a.add(x, Y, t, mandatory, pair)
