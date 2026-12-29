@@ -17,7 +17,7 @@ REMOTE_BASE = "/home/zhengliang01/scheduleurm_work/scap_hetkg_dev_20261229"
 REMOTE_WORK = f"{REMOTE_BASE}/source"
 REMOTE_RESULTS_ROOT = "/home/zhengliang01/scap_hetkg_dev_20261229_results"
 # Target high-RAM, high-idle Slurm-lease nodes (avoiding low-RAM node003)
-SLURM_NODES = ["slurm_node001", "slurm_node002", "slurm_node004", "slurm_node006"]
+SLURM_NODES = ["slurm_node001", "slurm_node002", "slurm_node004", "slurm_node005", "slurm_node006"]
 DEV_SEEDS = [100, 101, 102, 103, 104]
 
 OPS_PROBLEMS = ("ED-Staff-24", "Microgrid-BESS-24")
@@ -166,7 +166,7 @@ def _tasks_for_panel(panel: dict, manifest_rel: str, phase: str, num_shards: int
             reroute_on_node_down=False,
             env_spec="none",
             allow_no_ckpt=True,
-            allowed_nodes=["slurm_node001"] if canary else SLURM_NODES,
+            allowed_nodes=SLURM_NODES,
         ))
     return tasks
 

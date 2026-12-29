@@ -234,7 +234,7 @@ class Policy:
         sigma = np.sqrt(var.predict(U)[:, 2])
         boundary = abs(mu[:, 2]+z*sigma-prob.tau_e) / sd[:, 2].clip(1e-10)
         by_cost = lcb.argsort()
-        new = list(dict.fromkeys([*rng.choice(min(768, len(pool)), 4, replace=False),
+        new = list(dict.fromkeys([*rng.choice(min(768, len(pool)), min(4, len(pool)), replace=False),
                                   *boundary.argsort()[:6], *by_cost]))[:16]
         old = list(dict.fromkeys([*front, *np.argsort(abs(p-.5))]))[:16]
         X = np.vstack([pool[new], a.x_int[old]])

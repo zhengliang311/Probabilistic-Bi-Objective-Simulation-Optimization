@@ -281,4 +281,4 @@ def proposals(archive, model, axes, p, rng):
     X = np.vstack((archive.x_int, prob.denormalize_to_int(np.vstack((global_u, local)))))
     idx = _distinct(X)[len(p):]
     split = np.searchsorted(idx, len(p)+len(global_u))
-    return X[np.r_[idx[:768], idx[split:split+768]]]
+    return X[np.r_[idx[:min(split, 768)], idx[split:split+768]].astype(int)]

@@ -1311,6 +1311,32 @@ def test_repeat_fallback_when_slate_has_no_paid_sites():
     assert opt.greedy(2, repeats_only=True) == opt.greedy(2, openings_only=True)
 
 
+def test_proposals_no_duplicates_and_finite_lattice_exhaustion(monkeypatch):
+    # Tiny 2x2 lattice (4 total designs) forces split < 768 and eventual pool exhaustion.
+    base = problem()
+    tiny = SimpleNamespace(
+        dim=2, x_lower=np.zeros(2, int), x_upper=np.ones(2, int), tau_e=0., alpha=.05,
+        hv_ref=np.array([1.2, 1.5]), domain_type="box", deterministic_channels=(False,)*3,
+        normalize=lambda X: np.asarray(X, float),
+        denormalize_to_int=lambda U: np.clip(np.rint(U), 0, 1).astype(int),
+        simulate=lambda x, rng: np.array([.4, .5, -.5]),
+    )
+    a = Archive(tiny)
+    a.add(np.array([0, 0]), np.tile([.4, .5, -.5], (2, 1)), 0)
+    var = Variance(tiny).fit(a, None, False)
+    model = MeanModel(tiny).fit(a, var.predict(a.u, np.array([0])), True)
+    pool = proposals(a, model, var.axes, np.array([.9]), np.random.default_rng(0))
+    assert len(pool) == len({tuple(r) for r in pool}) <= 3
+    for pt in ([0, 1], [1, 0], [1, 1]):
+        a.add(np.array(pt), np.tile([.4, .5, -.5], (2, 1)), int(a.n.sum()))
+    var.fit(a, None, False)
+    model.fit(a, var.predict(a.u, np.arange(4)), True)
+    assert len(proposals(a, model, var.axes, np.full(4, .9), np.random.default_rng(0))) == 0
+    snap = acquisition.report(a, model, var, Event(tiny))
+    x, r, _ = acquisition.Policy(np.random.default_rng(0)).choose(a, model, var, snap, 4, False)
+    assert tuple(x) in a.index and r in (1, 2)
+
+
 @pytest.mark.parametrize("route", "ABC")
 def test_no_cross_site_var_kernel_ranking_invariance(route, monkeypatch):
     pair_steps = {30, 32, 34, 38, 40, 42}
