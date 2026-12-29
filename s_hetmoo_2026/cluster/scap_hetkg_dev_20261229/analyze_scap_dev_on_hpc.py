@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 import sys
 import numpy as np
@@ -13,7 +14,13 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from benchmarks.synthetic_suite import build_synthetic_suite
+from engineering_cases.ed_staffing_24 import EDStaffing24Problem
+from engineering_cases.microgrid_bess_24 import MicrogridBESS24Problem
+from phase0_tan_errata.problems import compute_hv_2d
 from s_hetmoo_scap.runner import DEV_SEED_ALLOWLIST
+
+OPS = {"ED-Staff-24": EDStaffing24Problem, "Microgrid-BESS-24": MicrogridBESS24Problem}
 
 PUBLISHED_BASELINES = (
     "BoTorch-qLogNEHVI", "SAASBO-cMOO", "MORBO-c", "hetGP-cParEGO", "SK-MOO-MOCBA", "SHetKG",
@@ -168,22 +175,116 @@ def load_frozen_baselines() -> tuple[dict[tuple[str, int, str], dict], str]:
     return out, hv_units
 
 
+@lru_cache
+def _problem(name):
+    return OPS[name]() if name in OPS else build_synthetic_suite().get(name)
+
+
+def _terminal_mechanisms(row: dict) -> dict:
+    """Evaluate closed reports only. Operational HV already includes the OOS feasibility test."""
+    name = row["problem"]
+    prob = _problem(name)
+    stats = dict(failed_only_coverage_area=None, infeasible_singletons=None, dual_island=None)
+    if prob is None:
+        return stats
+    h = row["hv"] / (prob.hv_ref[0] * prob.hv_ref[1])
+    stats["failed_only_coverage_area"] = (h - row["u_cov"]) / 3
+    if name in OPS or row.get("recommended_x") is None:
+        return stats
+    X = np.asarray(row["recommended_x"], dtype=int).reshape(-1, prob.dim)
+    feasible = prob.is_truly_feasible(X)
+    visits = row.get("recommended_visit_counts")
+    if visits is not None:
+        if len(visits) != len(X):
+            raise ValueError("Visit counts must align with the terminal report")
+        stats["infeasible_singletons"] = int(np.count_nonzero((np.asarray(visits) == 1) & ~feasible))
+    if name == "Het-RZDT2":
+        F = prob.true_means(X[feasible])[:, :2]
+        left = F[:, 0] < .5
+        hv = compute_hv_2d(F, prob.hv_ref)
+        stats["dual_island"] = all(compute_hv_2d(F[keep], prob.hv_ref) < hv for keep in (left, ~left))
+    return stats
+
+
+def _mechanism_summary(rows: list[dict]) -> dict:
+    """Pool only applicable runs. Missing legacy telemetry stays unavailable."""
+    def aggregate(key, sample=rows, reduce=np.mean):
+        values = [r.get(key) for r in sample]
+        return reduce(values) if values and None not in values else None
+
+    ops = [r for r in rows if r["problem"] in OPS]
+    synth = [r for r in rows if r["problem"] not in OPS]
+    rzdt = [r for r in synth if r["problem"] == "Het-RZDT2"]
+    return dict(
+        n=len(rows),
+        null_splits_total=sum(r["n_splits_accepted"] for r in rows if r["problem"] == "Homo-Null-20"),
+        non_null_splits_total=sum(r["n_splits_accepted"] for r in rows if r["problem"] != "Homo-Null-20"),
+        optional_repeat_actions_mean=aggregate("n_optional_repeat_actions"),
+        optional_repeat_calls_mean=aggregate("n_optional_repeat_calls"),
+        funded_repeat_mean=aggregate("n_funded_repeat"),
+        kg_compares_mean=aggregate("n_kg_compares"),
+        max_mix_loss_identity_err=aggregate("mix_loss_identity_err", reduce=max),
+        failed_only_coverage_area=aggregate("failed_only_coverage_area"),
+        empty_report_seeds=sum(r["n_reported"] == 0 for r in ops) if ops else None,
+        nonempty_infeasible_seeds=sum(r["n_reported"] > 0 and r["hv"] == 0 for r in ops) if ops else None,
+        positive_hv_seeds=sum(r["hv"] > 0 for r in ops) if ops else None,
+        infeasible_singletons_per_run=aggregate("infeasible_singletons", synth),
+        dual_island_seeds=aggregate("dual_island", rzdt, sum),
+    )
+
+
+def _mechanism_lines(telemetry: dict) -> list[str]:
+    lines = [
+        "## 3. Mechanism telemetry",
+        "",
+        "Split counts separate Homo-Null-20 from all other runs. Repeat actions and calls, funded "
+        "repeats, KG comparisons and synthetic infeasible singletons are means per applicable run.",
+        "Mean failed-only area b = (feasible HV / reference rectangle area − U_cov) / 3. "
+        "Operational counts separate empty reports, nonempty reports with zero HV, and positive HV. "
+        "Both islands must contribute strictly positive feasible HV on Het-RZDT2. "
+        "A dash indicates unavailable or inapplicable measurements.",
+        "",
+        "| Cell | Method | Runs | Splits null / other | Repeat actions / calls | Funded repeats | "
+        "KG compares | Max mix error | b | Ops empty / zero / positive | Infeasible singletons | Dual-island runs |",
+        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for cell, methods in [("All", telemetry["routes"]), *telemetry["cells"].items()]:
+        for method, st in methods.items():
+            v = {k: "—" if val is None else f"{val:.6g}" for k, val in st.items()}
+            lines.append(
+                f"| {cell.replace('|B', ' B=')} | {method} | {v['n']} | "
+                f"{v['null_splits_total']} / {v['non_null_splits_total']} | "
+                f"{v['optional_repeat_actions_mean']} / {v['optional_repeat_calls_mean']} | "
+                f"{v['funded_repeat_mean']} | {v['kg_compares_mean']} | {v['max_mix_loss_identity_err']} | "
+                f"{v['failed_only_coverage_area']} | {v['empty_report_seeds']} / "
+                f"{v['nonempty_infeasible_seeds']} / {v['positive_hv_seeds']} | "
+                f"{v['infeasible_singletons_per_run']} | {v['dual_island_seeds']} |"
+            )
+    return lines
+
+
 def summarize(manifest: dict, rows: list[dict], cert: dict, baselines: dict, hv_units: str) -> tuple[dict, str]:
     groups = defaultdict(list)
+    by_method = defaultdict(list)
     for r in rows:
-        groups[(r["problem"], int(r["budget"]), r["method"])].append(r)
+        enriched = dict(r, **_terminal_mechanisms(r))
+        groups[(r["problem"], int(r["budget"]), r["method"])].append(enriched)
+        by_method[r["method"]].append(enriched)
 
     cells = sorted({(r["problem"], int(r["budget"])) for r in rows})
     methods = sorted({r["method"] for r in rows})
 
+    telemetry = dict(routes={m: _mechanism_summary(by_method[m]) for m in methods}, cells={})
     cell_table = {}
     for prob, bud in cells:
         ckey = f"{prob}|B{bud}"
+        telemetry["cells"][ckey] = {}
         entry = {}
         for m in methods:
             rs = groups.get((prob, bud, m), [])
             if not rs:
                 continue
+            telemetry["cells"][ckey][m] = _mechanism_summary(rs)
             is_synth = rs[0]["hv_ratio"] is not None
             hv_disp_vals = [r["hv_ratio"] if is_synth else r["hv"] for r in rs]
             entry[m] = dict(
@@ -253,7 +354,7 @@ def summarize(manifest: dict, rows: list[dict], cert: dict, baselines: dict, hv_
             all_u = [cell_table[f"{p}|B{b}"]["methods"][r]["u_cov"] for p, b in cells]
             all_cvr = [cell_table[f"{p}|B{b}"]["methods"][r]["cvr"] for p, b in cells]
             all_t = [cell_table[f"{p}|B{b}"]["methods"][r]["wall_sec"] for p, b in cells]
-            ops_u = [cell_table[f"{p}|B{b}"]["methods"][r]["u_cov"] for p, b in cells if p in ("ED-Staff-24", "Microgrid-BESS-24")]
+            ops_u = [cell_table[f"{p}|B{b}"]["methods"][r]["u_cov"] for p, b in cells if p in OPS]
             route_summary[r] = dict(
                 mean_u_cov=float(np.mean(all_u)),
                 ops_mean_u_cov=float(np.mean(ops_u)) if ops_u else None,
@@ -265,7 +366,8 @@ def summarize(manifest: dict, rows: list[dict], cert: dict, baselines: dict, hv_
                 loso_u_cov={str(s): float(np.mean(loso_means[s][r])) for s in DEV_SEED_ALLOWLIST},
             )
 
-    summary = dict(certificate=cert, hv_disp_units=hv_units, route_summary=route_summary, cells=cell_table)
+    summary = dict(certificate=cert, hv_disp_units=hv_units, route_summary=route_summary, cells=cell_table,
+                   mechanism_telemetry=telemetry)
 
     lines = [
         f"# SCAP-HetKG {manifest['phase'].upper()} HPC Verified Summary",
@@ -318,6 +420,7 @@ def summarize(manifest: dict, rows: list[dict], cert: dict, baselines: dict, hv_
         else:
             best_str, sh_str = "*(no frozen baseline cell)*", "—"
         lines.append(f"| `{prob} B={bud}` | " + " | ".join(row_cells) + f" | {best_str} | {sh_str} |")
+    lines.extend(["", *_mechanism_lines(telemetry)])
     return summary, "\n".join(lines) + "\n"
 
 

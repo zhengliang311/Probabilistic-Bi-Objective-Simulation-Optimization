@@ -8,10 +8,14 @@ for _k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXP
 import argparse
 import hashlib
 import json
+import math
 import socket
 import sys
+from collections import Counter
 from pathlib import Path
 from time import perf_counter
+
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -23,6 +27,14 @@ from cluster.scap_hetkg_dev_20261229.build_stage2_pilot import scap_source_sha25
 
 def _compact_record(item: dict, out: dict, src_sha: str, shard_tag: str) -> dict:
     """Keep full terminal metrics, terminal recommended_x, and compact trajectory metrics."""
+    actions = out["actions"]
+    visits, counts, calls = Counter(), Counter(), Counter()
+    for b in actions:
+        visits[tuple(b["x"])] += int(b["cost"])
+        counts[b["kind"]] += 1
+        calls[b["kind"]] += int(b["cost"])
+    lg, lt = out["expert_losses"]
+    mixture = math.log(2.0) - float(np.logaddexp(-lg, -lt))
     compact_trace = []
     for row in out["trace"]:
         compact_trace.append(dict(
@@ -65,6 +77,14 @@ def _compact_record(item: dict, out: dict, src_sha: str, shard_tag: str) -> dict
         cross_site_var_updates=int(out["cross_site_var_updates"]),
         conv_gap_mean=out["conv_gap_mean"],
         kg_flips=int(out["kg_flips"]),
+        n_optional_actions=counts["open"] + counts["repeat"],
+        n_optional_repeat_actions=counts["repeat"],
+        n_optional_repeat_calls=calls["repeat"],
+        n_optional_open_actions=counts["open"],
+        n_optional_open_calls=calls["open"],
+        n_kg_compares=sum("kg" in b for b in actions),
+        n_funded_repeat=sum(b.get("funded_repeat") is True for b in actions),
+        mix_loss_identity_err=abs(float(out["mix_loss"]) - mixture),
         pending_splits=int(out["pending_splits"]),
         factor_rebuilds=int(out["factor_rebuilds"]),
         unresolved_admissions=int(out["unresolved_admissions"]),
@@ -78,6 +98,7 @@ def _compact_record(item: dict, out: dict, src_sha: str, shard_tag: str) -> dict
         eval_time_sec=float(out["eval_time_sec"]),
         total_time_sec=float(out["total_time_sec"]),
         recommended_x=out["recommended_x"],
+        recommended_visit_counts=[visits[tuple(x)] for x in out["recommended_x"]],
         trace=compact_trace,
     )
 

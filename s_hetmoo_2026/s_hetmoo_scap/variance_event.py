@@ -5,11 +5,10 @@ from functools import lru_cache
 import numpy as np
 from scipy.fft import dct
 from scipy.linalg import qr
-from scipy.special import expit, gammaincc, gammainccinv, logit, ndtr, ndtri, polygamma, softmax
+from scipy.special import gammaincc, gammainccinv, log_ndtr, ndtr, ndtri, polygamma, softmax
 from .mean_proposals import _matern
 
 CUTS = (.25, .5, .75)
-PRIOR_BETA = np.array([0., -1.7])
 GH, GW = np.polynomial.hermite.hermgauss(64)
 GH, GW = GH * np.sqrt(2), GW / GW.sum()
 ANCHORS = (np.arange(1, 13)[:, None] * [1, 3, 5, 7] % 13) / 13
@@ -63,25 +62,32 @@ def _leaf(U, tree):
         leaf[mask] = 2 * node + (U[mask, axis] > cut)
     return leaf
 
+def _center(T, K, root):
+    u = np.maximum(T / np.maximum(K, 1), 1e-12)
+    return np.where(K > 0, 2/(1/root + 1/u), root)
+
 def _propose(U, ids, k, t, tree, axes, root):
     leaf = _leaf(U, tree)
+    def fit(q):
+        T, K = t[q].sum(), k[q].sum()
+        return (T + 2*_center(T, K, root))/(K+2)
     gain, best = 0., None
     for node in np.unique(leaf[leaf < 4]):
         at = leaf == node
         if k[at].sum() < 12:
             continue
-        parent = (t[at].sum() + 2*root) / (k[at].sum() + 2)
+        parent = fit(at)
         for axis in axes:
             for cut in CUTS:
                 right = U[:, axis] > cut
                 sides = [at & ~right, at & right]
                 if any(k[q].sum() < 6 or len(np.unique(ids[q])) < 2 for q in sides):
                     continue
-                v = [(t[q].sum() + 2*root) / (k[q].sum() + 2) for q in sides]
+                v = [fit(q) for q in sides]
                 improvement = sum(k[q].sum()*np.log(parent/w) + t[q].sum()*(1/parent - 1/w)
                                   for q, w in zip(sides, v))
                 if improvement > gain:
-                    gain, best = improvement, (len(ids), node, axis, cut, parent, np.array(v))
+                    gain, best = improvement, (len(ids), node, axis, cut, np.array(v))
     return best
 
 @lru_cache
@@ -102,6 +108,7 @@ class _Channel:
         cells = len(self.labels)
         X = np.eye(cells)[self.index(U)]
         K, T = X.T @ k, X.T @ t
+        root = _center(T, K, root)
         initial = np.log((T + 2*root) / (K + 2))
         if route == "A" or not len(k):
             self.a, self.b = 1 + (K + 2)/2, (T + 2*root)/2
@@ -148,7 +155,7 @@ class Variance:
         self.axes = [np.empty(0, int) for _ in range(3)]
         self.nominated = self.axes.copy()
         self.trees, self.pending, self.channels = [{}, {}, {}], [None]*3, [None]*3
-        self.n_splits_accepted = 0
+        self.n_splits_accepted, self.tests = 0, np.zeros(3, int)
 
     def _map(self, U):
         if self.profile:
@@ -158,13 +165,17 @@ class Variance:
     def _screen(self, o, U, ids, k, t, root, refresh):
         tree, test = self.trees[o], self.pending[o]
         if test is not None and k[test[0]:].sum() >= 16:
-            start, node, ax, cut, parent, child = test
-            panel = slice(start, start + 1 + np.searchsorted(k[start:].cumsum(), 16))
-            at = _leaf(U[panel], tree) == node
-            side = (U[panel][at, ax] > cut).astype(int)
-            v = child[side]
-            gain = k[panel][at] @ np.log(parent/v) + t[panel][at] @ (1/parent - 1/v)
-            if len(np.unique(side)) == 2 and gain > 0:
+            start, node, ax, cut, child = test
+            idx = start + np.flatnonzero(_leaf(U[start:], tree) == node)
+            if k[idx].sum() < 16:
+                return
+            idx = idx[:1 + np.searchsorted(k[idx].cumsum(), 16)]
+            side = (U[idx, ax] > cut).astype(int)
+            v, null = child[side], t[idx].sum()/k[idx].sum()
+            gain = k[idx] @ np.log(null/v) + t[idx] @ (1/null - 1/v) if null > 0 else -np.inf
+            self.tests[o] += 1
+            j = int(self.tests[o])
+            if len(np.unique(side)) == 2 and gain > 2*np.log(3*j*(j+1)/.05):
                 tree[node] = ax, cut
                 self.n_splits_accepted += 1
             self.pending[o] = None
@@ -303,7 +314,7 @@ class Event:
     def __init__(self, prob):
         self.alpha, self.tau = prob.alpha, prob.tau_e
         self.rows, self.y, self.loss, self.mix_loss = [], [], np.zeros(2), 0.
-        self.beta, self.cov, self.fitted = PRIOR_BETA.copy(), np.eye(2), 0
+        self.beta, self.cov, self.fitted = np.zeros(1), np.eye(1), 0
 
     def observe(self, row, forecast, exceed):
         self.rows.append(row.copy())
@@ -318,13 +329,14 @@ class Event:
 
     def predict(self, U, ids, mu, sd, var, archive):
         if self.fitted != len(self.rows):
-            X, y = np.array(self.rows), np.array(self.y, float)
-            def logistic(b):
-                z, diff = X @ b, b - PRIOR_BETA
-                p = expit(z)
-                return (np.logaddexp(0, z).sum() - y @ z + .5*diff @ diff,
-                        X.T @ (p-y) + diff, (X.T * (p*(1-p))) @ X + np.eye(2))
-            self.beta, self.cov = _newton(logistic, self.beta)
+            h, r = np.array(self.rows).T * (2*np.array(self.y, float)-1)
+            def probit(b):
+                q = h + r*b[0]
+                l = log_ndtr(q)
+                mills = np.exp(-.5*q*q - .5*np.log(2*np.pi) - l)
+                return (.5*b @ b - l.sum(), b - r @ mills,
+                        np.eye(1) + (r*r) @ (mills*(mills+q)))
+            self.beta, self.cov = _newton(probit, self.beta)
             self.fitted = len(self.rows)
         p, rows, forecasts = self._scores(U, ids, mu, sd, var)
         if var.clean is not None:
@@ -334,13 +346,17 @@ class Event:
         return p.clip(0., 1.), rows, forecasts
 
     def _scores(self, U, ids, mu, sd, var):
-        tg, pg = gaussian(self.tau, self.alpha, mu, sd, *var.quadrature(U, ids))
-        v = np.maximum(1e-12, var.predict(U, ids)[:, 2])
-        z = np.clip((self.tau - mu) / np.maximum(np.sqrt(v + sd**2), 1e-6), -6., 6.)
-        rows = np.column_stack([np.ones(len(U)), z])
-        m, s = rows @ self.beta, np.sqrt((rows @ self.cov * rows).sum(1))
-        pt = ndtr((logit(self.alpha) - m)/s)
-        tt = expit(m[:, None] + GH*s[:, None]) @ GW
+        quad = var.quadrature(U, ids)
+        tg, pg = gaussian(self.tau, self.alpha, mu, sd, *quad)
+        V, w = quad[:2]
+        v = var.predict(U, ids)[:, 2]
+        d, b, C = np.sqrt(v+sd**2).clip(1e-6), self.beta[0], self.cov[0, 0]
+        h, r = ((mu-self.tau)/d).clip(-6., 6.), np.sqrt(v)/d
+        rows = np.column_stack([h, r])
+        tt = np.where(v>0, ndtr((h+r*b)/np.sqrt(1+r*r*C)), tg)
+        margin = (self.tau-mu)[:, None] - (ndtri(1-self.alpha)+b)*np.sqrt(V)
+        scale = np.sqrt(sd[:, None]**2 + V*C)
+        pt = np.where(scale>0, ndtr(margin/np.where(scale>0, scale, 1.)), margin>=0) @ w
         p = np.column_stack([pg, pt]) @ softmax(-self.loss)
         # Common positive Bernoulli forecasts for both prequential log scores.
         return p, rows, np.column_stack([tg, tt]).clip(1e-12, 1 - 1e-12)

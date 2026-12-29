@@ -1,4 +1,4 @@
-"""Stage 1 statistical fixtures, policy checks and single-threaded timing."""
+"""SCAP statistical fixtures, policy checks and single-threaded timing."""
 from itertools import combinations, product
 from types import SimpleNamespace
 
@@ -179,6 +179,19 @@ def test_low_support_backs_off_to_root():
     assert np.linalg.matrix_rank(var.log_cov(query)) == 1
 
 
+def test_harmonic_center_kl_optimum_and_relative_shrinkage():
+    K = np.arange(1, 801)
+    for root, u in product((1e-12, 1e-4, .05, 1e12), repeat=2):
+        T = K*u
+        m = variance._center(T, K, root)
+        # The derivative of the strictly convex sum of the two Gaussian KLs vanishes.
+        assert_allclose(.5*(m/u + m/root), 1., rtol=1e-14)
+        fitted = (T + 2*m)/(K + 2)
+        assert np.all(abs(fitted/u - 1.) <= 2/(K+2) + 1e-14)
+        assert variance._center(0., 0., root) == root
+        assert variance._center(0., 6., root) == variance._center(6e-12, 6., root)
+
+
 @pytest.mark.parametrize("panel,accept", [("matching", True), ("reversed", False),
                                            ("one_side", False)])
 def test_forward_split_screen(panel, accept):
@@ -195,9 +208,41 @@ def test_forward_split_screen(panel, accept):
         if j == 14:
             var.fit(arc, None, False)
             assert not any(var.trees)
+            assert_array_equal(var.tests, 0)
     model.fit(arc, np.ones_like(arc.ybar), True)
     var.fit(arc, model, True)
     assert bool(var.trees[2]) == accept
+    assert var.tests[2] == 1
+
+
+def test_node_local_panels_and_spending_threshold():
+    var = Variance(problem())
+    var.trees[2][1] = (0, .5)
+    # Every other block is outside node 2. Inside, 15 pairs and a final
+    # triplicate reach 17 df, including the whole final block.
+    U = np.tile([[1., 0.], [0., 0.], [1., 1.], [0., 1.]], (32, 1))
+    k = np.ones(len(U))
+    k[31::32] = 2
+    T = np.full(len(U), 1e4)
+    for j, (lo, hi) in enumerate([(1., 1.), (0., 0.), (1., 18.), (1., 21.)], 1):
+        start = 32*(j-1)
+        child = np.array([1., max(hi, 2.)])
+        var.pending[2] = (start, 2, 1, .5, child)
+        at = np.arange(start+1, start+32, 2)
+        T[at] = k[at]*np.tile([lo, hi], 8)
+        # The third panel has positive gain just below its threshold.
+        # The fourth clears its own threshold with both children observed.
+        if j >= 3:
+            gain = 17*np.log((8 + 9*hi)/17) - 9*np.log(hi)
+            assert gain > 2*np.log(3*(j-1)*j/.05)
+            assert (gain > 2*np.log(3*j*(j+1)/.05)) == (j == 4)
+        for n in (start+31, start+32, start+32):
+            var._screen(2, U[:n], np.arange(n), k[:n], T[:n], 1., False)
+            complete = n == start+32
+            assert_array_equal(var.tests, [0, 0, j-1+complete])
+            assert (var.pending[2] is None) == complete
+            assert (2 in var.trees[2]) == (complete and j == 4)
+    assert var.n_splits_accepted == 1
 
 
 def test_predictive_and_design_probabilities():
@@ -252,21 +297,36 @@ def test_prequential_expert_weights_and_frozen_rows():
     arc = replicated(p)
     var = Variance(p).fit(arc, None, False)
     event = Event(p)
-    assert_array_equal(event.beta, [0., -1.7])
+    assert_array_equal(event.beta, [0.])
+    assert_array_equal(event.cov, [[1.]])
     loss = np.zeros(2)
     mixture = 0.
     for b, outcomes in enumerate([(0, 1), (1, 1), (1,), (0, 0), (0,), (1, 0)]):
         mean = np.array([float(b - 2)])
         args = (arc.u[:1], np.array([0]), mean, np.ones(1), var, arc)
-        _, rows, forecasts = event.predict(*args)
+        prob_f, rows, forecasts = event.predict(*args)
         row, forecast = rows[0].copy(), forecasts[0].copy()
-        v = max(1e-12, var.predict(*args[:2])[0, 2])
-        z = np.clip((p.tau_e - mean[0]) / max(np.sqrt(v + args[3][0]**2), 1e-6), -6., 6.)
-        assert_array_equal(row, [1., z])
+        v = var.predict(*args[:2])[0, 2]
+        d = max(np.sqrt(v + args[3][0]**2), 1e-6)
+        h, r = np.clip((mean[0] - p.tau_e)/d, -6., 6.), np.sqrt(v)/d
+        assert_array_equal(row, [h, r])
+        assert event.beta.shape == (1,) and event.cov.shape == (1, 1)
+        shift, C = event.beta.item(), event.cov.item()
+        assert 0 < C <= 1.
         if event.rows:
-            X = np.array(event.rows)
-            grad = X.T @ (variance.expit(X @ event.beta) - event.y) + event.beta - [0., -1.7]
-            assert_allclose(grad, 0., atol=2e-6)
+            H, R = np.array(event.rows).T
+            y = 2*np.array(event.y, float) - 1
+            q = y*(H + R*shift)
+            mills = norm.pdf(q)/ndtr(q)
+            assert_allclose(shift, (y*R) @ mills, atol=2e-6, rtol=0)
+            assert_allclose(1/C, 1 + (R*R) @ (mills*(mills + q)), atol=1e-12, rtol=0)
+        assert forecast[1] == pytest.approx(ndtr((h+r*shift)/np.sqrt(1+r*r*C)), abs=1e-12)
+        nodes = var.quadrature(*args[:2])
+        V, w = nodes[:2]
+        _, pg = gaussian(p.tau_e, p.alpha, mean, args[3], *nodes)
+        pt = ndtr((p.tau_e-mean[0]-(ndtri(1-p.alpha)+shift)*np.sqrt(V[0])) /
+                  np.sqrt(args[3][0]**2 + V[0]*C)) @ w
+        assert prob_f[0] == pytest.approx(np.average([pg[0], pt], weights=np.exp(-loss)), abs=1e-12)
         # Re-scoring the same unseen block must consume no evidence.
         assert_array_equal(event.predict(*args)[2][0], forecast)
         assert_allclose(event.loss, loss, atol=1e-12)
@@ -280,8 +340,34 @@ def test_prequential_expert_weights_and_frozen_rows():
             assert_array_equal(forecasts[0], forecast)
             assert_allclose(event.loss, loss, atol=1e-12)
             assert abs(event.mix_loss - mixture) < 1e-12
+            assert abs(event.mix_loss - (np.log(2) - np.logaddexp(*-event.loss))) < 1e-12
             assert abs(mixture - (np.log(2) - np.logaddexp(*-loss))) < 1e-12
             assert mixture <= min(loss) + np.log(2) + 1e-12
+
+
+@pytest.mark.parametrize("v", [0., 1e-12])
+def test_probit_extreme_margins_uncertain_opening_and_deterministic_threshold(v):
+    p = problem()
+    event, a = Event(p), Archive(p)
+    var = SimpleNamespace(clean=None, predict=lambda U, ids: np.full((len(U), 3), v),
+                          quadrature=lambda U, ids: (np.full((len(U), 1), v), np.ones(1)))
+    means = p.tau_e + np.array([-1., 0., 1., 0.])
+    sd = np.array([0., 0., 0., 2.])
+    args = (np.zeros((4, p.dim)), np.full(4, -1), means, sd, var, a)
+    for _ in range(2):
+        prob, rows, forecasts = event.predict(*args)
+        assert_array_equal(rows[:, 0], [-6., 0., 6., 0.])
+        assert 0 <= rows[-1, 1] < 1e-6
+        assert np.all((1e-12 <= forecasts) & (forecasts <= 1-1e-12))
+        assert np.isfinite(prob).all() and np.isfinite(event.loss).all()
+        if v == 0.:
+            assert_array_equal(rows[:, 1], 0.)
+            assert_array_equal(prob[:3], [1., 1., 0.])
+            assert_array_equal(forecasts[:, 1], forecasts[:, 0])
+        else:
+            assert rows[1, 1] == 1. and rows[-1, 1] > 0.
+        for i in range(3):
+            event.observe(rows[i], forecasts[i], i == 2)
 
 
 def test_microgrid_clamped_plateau_initialization_and_recommendations(monkeypatch):
@@ -297,8 +383,8 @@ def test_microgrid_clamped_plateau_initialization_and_recommendations(monkeypatc
     out = runner.run_single_experiment("Microgrid-BESS-24", 500, "SCAP-A", 100, n_oos=100)
     actions = out["actions"]
     assert_allclose(np.array(actions[0]["y"])[:, 2], [3.10]*3, atol=1e-14, rtol=0)
-    assert actions[1]["step"] == 3 and actions[1]["feature"][1] == 6.
-    assert all(abs(a["feature"][1]) <= 6. for a in actions)
+    assert actions[1]["step"] == 3 and actions[1]["feature"][0] == -6.
+    assert all(abs(a["feature"][0]) <= 6. and 0 <= a["feature"][1] <= 1. for a in actions)
     assert len(scales) == 6 and scales[0] < 2e-5 and min(scales[1:]) > .01
     assert out["total_evals"] == 500 and len(out["recommended_x"]) >= 1
     assert out["hv"] > .01 and out["u_cov"] > 0
@@ -481,35 +567,30 @@ def test_shared_precision_and_integer_relaxation():
     assert opt.greedy(2)[0][0] >= 3
 
 
-def test_integrated_two_call_continuation(monkeypatch):
+def test_immediate_kg_equal_cost_opposite_payment_class(monkeypatch):
     opt = tiny_plan()
     seen = []
     original = opt.kg
     def record(plan, normals, baseline):
-        seen.append((plan, normals.copy()))
+        seen.append((plan, normals))
         return original(plan, normals, baseline)
     monkeypatch.setattr(opt, "kg", record)
-    for plan in ([3], [0, 1], [4, 0, 5], [1, 5, 0, 3], [2, 0, 1, 4], [0, 4, 0]):
+    for plan in ([0], [2], [3], [5], [0, 1], [4, 0, 5], [1, 5, 0, 3], [2, 0, 1, 4], [0, 4, 0]):
         seen.clear()
         saved = plan.copy()
-        result, gains, flip = opt.compare(plan, np.random.default_rng(11), .15)
+        result, gains, flip = opt.compare(plan, np.random.default_rng(100), .15)
         calls = lambda v: sum(1 + int(i >= opt.m) for i in v)
-        assert saved == plan and sorted(seen[0][0]) == sorted(plan)
-        assert len(seen) == 2 and seen[0][0][0] == plan[0]
-        assert seen[0][0][1 if plan[0]>=3 else 2:] == seen[1][0][2 if plan[0]>=3 else 1:]
-        if plan[0] >= 3:
-            legal = ([i, j]+plan[1:] for i in (0, 1) for j in range(3) if i != j)
-        else:
-            k = next(i for i in range(1, len(plan)) if plan[i] < 3)
-            assert seen[0][0][:2] == [plan[0], plan[k]]
-            legal = ([i]+plan[1:k]+plan[k+1:] for i in range(3, 6))
-        assert opt.value(seen[1][0]) == pytest.approx(min(map(opt.value, legal)))
-        assert_array_equal(seen[0][1], seen[1][1])
+        assert saved == plan and calls(result) == calls(plan)
+        assert len(seen) == 2 and seen[0][0] == plan[:1]
+        legal = [[i] for i in range(2*opt.m) if calls([i]) == calls(plan[:1])
+                 and opt.paid[i % opt.m] != opt.paid[plan[0] % opt.m]]
+        assert seen[1][0] == min(legal, key=opt.value)
+        assert seen[0][1] is seen[1][1]
         assert seen[0][1].shape == (32, 3)
-        assert result == (seen[1][0] if flip else saved)
+        assert result == (seen[1][0] + saved[1:] if flip else saved)
         payoffs = []
         for (actions, draws), gain in zip(seen, gains):
-            assert calls(actions) == calls(plan)
+            assert calls(actions) == calls(plan[:1])
             M, L, opened = opt.state(actions)
             post = M + L*np.outer(opt.t, opt.t)
             A = opt.K - post
@@ -520,10 +601,53 @@ def test_integrated_two_call_continuation(monkeypatch):
             payoffs.append(ref)
             assert_allclose(gain, np.mean(ref)-.15, atol=1e-12)
         diff = np.subtract(payoffs[1], payoffs[0])
-        assert flip == (diff.mean() > 1.645*diff.std(ddof=1)/np.sqrt(32)+1e-12)
+        assert flip == (diff.mean() > 1e-12) == (gains[1] > gains[0] + 1e-12)
     monkeypatch.setattr(opt, "kg", lambda *args: np.full(32, -.02))
-    chosen, gains, flip = opt.compare([3], np.random.default_rng(8), .1)
+    chosen, gains, flip = opt.compare([3], np.random.default_rng(100), .1)
     assert not flip and chosen == [3] and gains == [-.02, -.02]
+
+
+@pytest.mark.parametrize("route", "ABC")
+def test_plan_anchors_paid_and_candidate_event_probabilities(route, monkeypatch):
+    p = problem()
+    a, event = Archive(p), Event(p)
+    for j, x in enumerate(initial_design(p, np.random.default_rng(100), 18)):
+        y = np.array([.1 + j/25, .8 - j/30, -.4 + j/35])
+        a.add(x, y + np.arange(-1, 2)[:, None]*[.05, .1, .12], 3*j)
+    var = Variance(p, route).fit(a, None, False)
+    model = MeanModel(p).fit(a, var.predict(a.u, np.arange(len(a.n))), det=var.zero)
+    event.observe(np.array([.1, .9]), np.array([.5, .6]), False)
+    snap = acquisition.report(a, model, var, event)
+    assert model.event is event and event.beta.item() != 0.
+    predict, greedy = event.predict, Plan.greedy
+    forecasts, plans = [], []
+    def capture(U, ids, *args):
+        result = predict(U, ids, *args)
+        forecasts.append((ids, result[0].copy(), var.predict(U, ids)[:, 2]))
+        return result
+    def record(opt, *args):
+        plan, gap = greedy(opt, *args)
+        plans.append((opt, plan[0]))
+        return plan, gap
+    monkeypatch.setattr(event, "predict", capture)
+    monkeypatch.setattr(Plan, "greedy", record)
+    for H in (1, 2, 10):
+        policy = acquisition.Policy(np.random.default_rng(100))
+        x, cost, diag = policy.choose(a, model, var, snap, H, False)
+        ids, target, v = forecasts[-1]
+        opt, first = plans[-1]
+        assert opt.paid.any() and (~opt.paid).any()
+        assert_array_equal(opt.paid, ids >= 0)
+        target[opt.paid] = snap[1][ids[opt.paid]]
+        actual = ndtr(-opt.g/np.sqrt(np.diag(opt.K)))
+        assert np.max(abs(actual - target.clip(1e-12, 1-1e-12))) < 1e-10
+        w = np.exp(-event.loss)
+        z = ndtri(1-p.alpha) + w[1]/w.sum()*event.beta.item()
+        assert_allclose(opt.t, .5*z*np.sqrt(v), atol=1e-12, rtol=0)
+        assert cost == 1 + first//opt.m <= H
+        assert diag["funded_repeat"] is bool(opt.paid[first % opt.m])
+        assert len(diag["kg"]) == 2 and np.isfinite(diag["kg"]).all()
+        assert (tuple(x) in a.index) == (diag["funded_repeat"] != diag["kg_flip"])
 
 
 def test_moving_geometry_ties_and_objective_kg():
@@ -772,8 +896,9 @@ def test_event_after_discretionary_pair_and_singleton(route):
         v = var.predict(a.u, ids)
         _, row, fc = forecast()
         assert_allclose(10/np.sqrt(v[0, 2]), 10.134234 if spread == .5 else 3.248931, atol=1e-6)
-        shared = max(1e-12, var.shared.predict(a.u, ids)[0, 2])
-        assert_array_equal(row[0], [1., np.clip(10/max(np.sqrt(shared + .2**2), 1e-6), -6., 6.)])
+        shared = var.shared.predict(a.u, ids)[0, 2]
+        d = max(np.sqrt(shared + .2**2), 1e-6)
+        assert_array_equal(row[0], [np.clip((-10-p.tau_e)/d, -6., 6.), np.sqrt(shared)/d])
         e.observe(row[0], fc[0], False)
         for arc in (a, clean):
             arc.add(x, [[0., 0., -10.]], 20)
@@ -786,9 +911,11 @@ def test_event_after_discretionary_pair_and_singleton(route):
     assert low[0] != high[0]
     for x, y in zip(low[1:], high[1:]):
         assert_array_equal(x, y)
+        assert np.asarray(x).tobytes() == np.asarray(y).tobytes()
 
 
-def test_no_cross_site_var_production_mean_and_event(monkeypatch):
+@pytest.mark.parametrize("route", "ABC")
+def test_no_cross_site_var_production_mean_and_event(route, monkeypatch):
     p = problem()
     first = runner.Schedule(p, 46, False, np.random.default_rng([100, 0])).next(0, None)[0]
     def choose(policy, a, model, var, snap, H, final_stage):
@@ -804,14 +931,14 @@ def test_no_cross_site_var_production_mean_and_event(monkeypatch):
                 d = (-spread, spread)[t-30]
             return np.array([.3, .5, g+d])
         p.simulate = simulate
-        return runner.optimize(runner.BlackBoxProblem(p), 46, "SCAP-A-NoCrossSiteVar", 100)
+        return runner.optimize(runner.BlackBoxProblem(p), 46, f"SCAP-{route}-NoCrossSiteVar", 100)
     low, high = replay(.5), replay(9.)
     assert low["actions"][18]["cost"] == 2 and low["actions"][19]["cost"] == 1
     assert low["actions"][18]["y"] != high["actions"][18]["y"]
     for u, v in zip(low["actions"][19:], high["actions"][19:]):
         assert u["feature"] == v["feature"] and u["forecast"] == v["forecast"]
     for (_, left), (_, right) in zip(low["report_inputs"][31:], high["report_inputs"][31:]):
-        assert_array_equal(left[1:], right[1:])
+        assert left[1:].tobytes() == right[1:].tobytes()
     assert low["expert_losses"] == high["expert_losses"] and low["mix_loss"] == high["mix_loss"]
 
 
@@ -870,6 +997,7 @@ def test_no_cross_site_var_plans_with_shared_mean_information(monkeypatch):
         var = Variance(p, "A", no_cross_site_var_update=True).fit(a, None, False, clean)
         ids = np.arange(len(a.n))
         model = MeanModel(p).fit(a, var.shared.predict(a.u, ids), det=var.zero)
+        acquisition.report(a, model, var, Event(p))
         # Hold report geometry and slate order fixed across the two histories.
         f, prob = np.column_stack([.1 + .1*ids, .8 - .1*ids]), np.full(6, .9)
         snap = (f, prob, solve_coverage_all_deletions(f, prob))
@@ -1110,8 +1238,18 @@ def test_funded_incumbent_cannot_be_broken_to_compare():
     values = [opt.kg(q, draws, .15).mean() for q in [plan, *old]]
     assert_allclose(values, [.12016245, .11437514, .11724501], atol=1e-8)
     saved = plan.copy()
-    result, gains, flip = opt.compare(plan, np.random.default_rng(11), .15)
-    assert plan == result == saved and not flip and not gains
+    result, gains, flip = opt.compare(plan, np.random.default_rng(100), .15)
+    assert plan == saved and result[1:] == saved[1:]
+    assert len(gains) == 2 and result[0] == (2 if flip else 0)
+    assert all(i >= opt.m for i in result[1:])
+
+
+def test_no_opposite_payment_class_keeps_funded_plan():
+    opt = tiny_plan()
+    opt.paid[:] = True
+    rng = np.random.default_rng(100)
+    for plan in ([0], [4, 3, 2]):
+        assert opt.compare(plan, rng, .15) == (plan, [], False)
 
 
 def test_unflipped_kg_preserves_literal_funded_sequence():
@@ -1122,30 +1260,27 @@ def test_unflipped_kg_preserves_literal_funded_sequence():
     assert chosen == plan == [0, 4, 2]
 
 
-def test_funded_opening_precedes_paid_pair():
+def test_funded_paid_pair_with_larger_gain_precedes_opening():
     opt = Plan(np.array([[0., .98], [.5, 0.]]), np.array([False, True]), np.array([-10., 0.]),
                np.ones(2), 1e-6*np.eye(2), .5*np.eye(2), np.full(2, ndtri(.95)/2),
                np.random.default_rng(11))
-    assert opt.greedy(3)[0] == [0, 3]
+    assert (opt.value([]) - opt.value([3]))/2 > opt.value([]) - opt.value([0])
+    assert opt.greedy(3)[0] == [3, 0]
 
 
-def test_kg_paired_standard_error_retains_unresolved_and_flips_resolved():
+@pytest.mark.parametrize("delta,flip_expected", [(0., False), (5e-13, False), (2e-12, True)])
+def test_kg_immediate_sample_mean_threshold(monkeypatch, delta, flip_expected):
     opt = tiny_plan()
     plan, _ = opt.greedy(2)
     assert plan == [0, 1]
-    for seed, flip_expected in ((11, False), (8, False), (0, True)):
-        z = np.random.default_rng(seed).standard_normal((32, 3))
-        diffs = opt.kg([3], z, .15)-opt.kg(plan, z, .15)
-        if seed == 11:
-            assert_allclose([diffs[:24].mean(), diffs[:24].std(ddof=1)/np.sqrt(24)],
-                            [.016574, .015812], atol=5e-7)
-        else:
-            assert diffs.mean() > 0
-        expected = diffs.mean() > 1.645*diffs.std(ddof=1)/np.sqrt(32)+1e-12
-        chosen, gains, flip = opt.compare(plan, np.random.default_rng(seed), .15)
-        assert gains[1]-gains[0] == pytest.approx(diffs.mean())
-        assert flip == expected == flip_expected
-        assert chosen == ([3] if flip else plan)
+    def score(actions, normals, incumbent):
+        # Large paired uncertainty does not change the sample-average decision.
+        return np.tile([-.1, .1], 16) + delta if actions == [2] else np.zeros(32)
+    monkeypatch.setattr(opt, "kg", score)
+    chosen, gains, flip = opt.compare(plan, np.random.default_rng(100), .15)
+    assert_allclose(gains, [0., delta], atol=1e-16, rtol=0)
+    assert flip == flip_expected
+    assert chosen == ([2, 1] if flip else plan)
 
 
 def test_local_only_preserves_joint_discovery_and_restricts_future_updates():
@@ -1218,8 +1353,6 @@ def test_objective_kg_decision_invariant_to_units(monkeypatch):
     p = problem()
     a = Archive(p)
     a.add(np.full(5, 50), np.zeros(3), 0)
-    f, prob = np.array([[.5, .5]]), np.array([.9])
-    snap = (f, prob, solve_coverage_all_deletions(f, prob))
     pool = np.repeat(np.array([0, 25, 75, 100])[:, None], p.dim, axis=1)
     monkeypatch.setattr(acquisition, "proposals", lambda *_: pool)
     def select(scale):
@@ -1229,8 +1362,10 @@ def test_objective_kg_decision_invariant_to_units(monkeypatch):
         def predict(U, ids=None):
             return np.zeros((len(U), 3)), np.tile([1., scale, 1.], (len(U), 1))
         model = SimpleNamespace(screen=predict, predict=predict, cov=cov)
-        var = SimpleNamespace(axes=[], predict=lambda U, ids=None: predict(U)[1]**2)
+        var = SimpleNamespace(axes=[], clean=None, predict=lambda U, ids=None: predict(U)[1]**2,
+                              quadrature=lambda U, ids: (np.ones((len(U), 1)), np.ones(1)))
         var.shared = var
+        snap = acquisition.report(a, model, var, Event(p))
         U = p.normalize(pool)
         raw = [objective_kg(np.zeros(4), cov(U, o), var.predict(U)[:, o]) for o in range(2)]
         policy = acquisition.Policy(np.random.default_rng(11), obj_only_kg=True)
@@ -1270,19 +1405,22 @@ def test_fixed_stage_optimizes_paid_actions_instead_of_front_leader(monkeypatch)
     a = Archive(p)
     for i, x in enumerate((p.x_lower, p.x_upper)):
         a.add(x, np.zeros(3), i)
-    f, prob = np.array([[.1, .1], [.5, .5]]), np.array([.99, .90])
-    sol = solve_coverage_all_deletions(f, prob)
-    assert_array_equal(sol.indices, [0])
+    prob = np.array([.99, .90])
     pool = np.repeat(np.array([20, 40, 60, 80])[:, None], p.dim, axis=1)
     monkeypatch.setattr(acquisition, "proposals", lambda *_: pool)
     def predict(U, ids=None):
         mu = np.zeros((len(U), 3))
+        mu[:, :2] = (.1 + .4*U[:, :1])*p.hv_ref
         mu[:, 2] = p.tau_e - ndtri(1-p.alpha) - 10*(U[:, 0] == 0)
         return mu, np.ones_like(mu)
     model = SimpleNamespace(screen=predict, predict=predict, cov=lambda U, o: .1*np.eye(len(U)))
     var = SimpleNamespace(axes=[], local_only=False, log_cov=lambda U, ids: np.eye(len(U)),
                           predict=lambda U, ids=None: np.ones((len(U), 3)))
     var.shared = var
+    event = Event(p)
+    monkeypatch.setattr(event, "predict", lambda U, ids, *_: (np.where(ids >= 0, prob[ids], .5),))
+    snap = acquisition.report(a, model, var, event)
+    assert_array_equal(snap[2].indices, [0])
     greedy, recorded = Plan.greedy, []
     def capture(opt, H, **kwargs):
         assert kwargs == {"repeats_only": True}
@@ -1291,7 +1429,7 @@ def test_fixed_stage_optimizes_paid_actions_instead_of_front_leader(monkeypatch)
         return plan, gap
     monkeypatch.setattr(Plan, "greedy", capture)
     policy = acquisition.Policy(np.random.default_rng(100), fixed_stage=True)
-    x, cost, diag = policy.choose(a, model, var, (f, prob, sol), 2, final_stage=True)
+    x, cost, diag = policy.choose(a, model, var, snap, 2, final_stage=True)
     opt, plan, gap = recorded[0]
     paid = np.flatnonzero(opt.paid)
     allowed = np.r_[paid, paid+opt.m]
@@ -1404,6 +1542,10 @@ def test_n800_single_thread_runtime():
             assert os.environ[key] == "1"
         assert all(pool["num_threads"] == 1 for pool in threadpool_info() if pool["user_api"] == "blas")
         assert out["total_evals"] == sum(a["cost"] for a in out["actions"]) == 800
+        for key in ("hv", "hv_ratio", "gd_feas", "gd_nd", "igd_feas", "cvr", "u_cov",
+                    "u_excl", "mix_loss", "conv_gap_mean"):
+            assert np.isfinite(out[key]), (name, key, out[key])
+        assert np.isfinite(out["expert_losses"]).all()
         assert len(out["report_inputs"]) == 800
         assert len([a for a in out["actions"] if a["kind"] == "mandatory"]) == 23
         times.append(out["total_time_sec"])
@@ -1419,3 +1561,105 @@ def test_n800_single_thread_runtime():
     elapsed = perf_counter()-start
     print("N=800 end-to-end median, worst, combined wall seconds", np.median(times), max(times), elapsed)
     assert elapsed < 200.
+
+
+def test_stage2a_r2_manifest_telemetry_and_mock_gate(monkeypatch):
+    """Exercise the unmodified outcome gate with a synthetic passing panel, entirely in memory."""
+    import json
+    from pathlib import Path
+    import runpy
+    import sys
+    from cluster.scap_hetkg_dev_20261229 import analyze_scap_dev_on_hpc as analysis, build_stage2_pilot as pilot
+
+    files = {}
+    with monkeypatch.context() as build:
+        build.setattr(sys, "argv", ["build_stage2_pilot.py", "--phase", "stage2a_r2"])
+        build.setattr(Path, "mkdir", lambda *args, **kw: None)
+        build.setattr(Path, "write_text", lambda p, text, **kw: files.update({p.relative_to(pilot.OUT_DIR).as_posix(): text}))
+        pilot.main()
+    manifest = json.loads(files["manifests/stage2a_r2_200_runs.json"])
+    canary = json.loads(files["manifests/stage2a_r2_canary_1_run.json"])
+    assert manifest["phase"] == "stage2a_r2" and manifest["routes"] == ["SCAP-A", "SCAP-C"]
+    assert manifest["n_items"] == 200 and manifest["num_shards"] == 40
+    assert canary["phase"] == "stage2a_r2_canary" and canary["n_items"] == 1
+    assert [i["item_key"] for i in canary["items"]] == ["Microgrid-BESS-24|B300|SCAP-A|s100"]
+    shards = analysis._expected_shards(manifest)
+    assert len(shards) == 40 and all(s["n_expected"] == 5 for s in shards.values())
+    for name, n in [("stage2a_r2_40_tasks.jsonl", 40), ("stage2a_r2_canary_1_task.jsonl", 1)]:
+        tasks = [json.loads(line) for line in files[name].splitlines()]
+        assert len(tasks) == n and all(t["allowed_nodes"] == pilot.SLURM_NODES for t in tasks)
+        assert all(t["cpu"] == 1 and "stage2a_r2" in t["cmd"] for t in tasks)
+
+    rows = []
+    for item in manifest["items"]:
+        name = item["problem"]
+        ops = name in pilot.OPS_PROBLEMS
+        sites = [[0]*5, [100, 0, 0, 0, 0]] if name == "Het-RZDT2" else [[0]*analysis._problem(name).dim]
+        rows.append(dict(item, u_cov=.8, hv=.8*float(np.prod(analysis._problem(name).hv_ref)),
+                         hv_ratio=None if ops else .999, cvr=0., gd_feas=None, igd_feas=None,
+                         wall_time_sec=float(item["seed"]-99), n_splits_accepted=int(name != "Homo-Null-20"),
+                         cross_site_var_updates=1, n_fresh_pairs=2, kg_flips=1, n_reported=len(sites),
+                         recommended_x=sites, recommended_visit_counts=[1]*len(sites),
+                         n_optional_repeat_actions=2, n_optional_repeat_calls=3, n_funded_repeat=1,
+                         n_kg_compares=4, mix_loss_identity_err=1e-14))
+    # No receipt or result file is created. This tests the summary interface only.
+    cert = dict(scap_source_sha256=manifest["scap_source_sha256"], complete=True, errors=[], missing_count=0,
+                expected_items=manifest["n_items"], valid_items=len(rows), expected_shards=manifest["num_shards"],
+                valid_receipts=len(shards), receipts_found=len(shards))
+    summary, md = analysis.summarize(manifest, rows, cert, *analysis.load_frozen_baselines())
+    assert "Mechanism telemetry" in md
+    telemetry = summary["mechanism_telemetry"]
+    for route in manifest["routes"]:
+        times = summary["route_summary"][route]
+        assert (times["mean_wall_sec"], times["max_wall_sec"]) == (3., 5.)
+        stats = telemetry["routes"][route]
+        assert (stats["null_splits_total"], stats["non_null_splits_total"]) == (0, 85)
+        assert (stats["optional_repeat_actions_mean"], stats["optional_repeat_calls_mean"]) == (2, 3)
+        assert (stats["funded_repeat_mean"], stats["kg_compares_mean"]) == (1, 4)
+        assert stats["max_mix_loss_identity_err"] == 1e-14
+        assert telemetry["cells"]["Het-RZDT2|B300"][route]["dual_island_seeds"] == 5
+        assert abs(telemetry["cells"]["ED-Staff-24|B300"][route]["failed_only_coverage_area"]) < 1e-14
+
+    base = Path(__file__).resolve().parents[2] / "workflow/03_diagnosis/batch_019_scap_hetkg_stage2a_competing_routes"
+    gate, ref = base / "attachments/SCAP_R2_Gate.py", base / "stage2a_results/stage2a_summary.json"
+    virtual = Path("mock_stage2a_r2_summary.json")
+    read_bytes = Path.read_bytes
+    payload = json.dumps(summary, allow_nan=False).encode()
+    monkeypatch.setattr(Path, "read_bytes", lambda p: payload if p == virtual else read_bytes(p))
+    monkeypatch.setattr(sys, "argv", [str(gate), str(ref), str(virtual)])
+    print("Synthetic schema check only")
+    runpy.run_path(str(gate), run_name="__main__")
+
+
+def test_compact_action_accounting_and_terminal_mechanisms():
+    from cluster.scap_hetkg_dev_20261229 import analyze_scap_dev_on_hpc as analysis
+    from cluster.scap_hetkg_dev_20261229.run_scap_shard import _compact_record
+
+    left, middle, right = ([i, 0, 0, 0, 0] for i in (0, 50, 100))
+    actions = [dict(kind="init", x=left, cost=3), dict(kind="mandatory", x=left, cost=2),
+               dict(kind="repeat", x=left, cost=2, kg=[1., 0.], funded_repeat=True),
+               dict(kind="open", x=right, cost=2, kg=[0., 1.], funded_repeat=True),
+               dict(kind="open", x=middle, cost=1)]
+    item = dict(item_key="fixture", idx=0, problem="Het-RZDT2", budget=10, method="SCAP-A", seed=100, n_oos=1000)
+    out = dict(actions=actions, trace=[], total_evals=10, n_unique=3, recommended_x=[right, middle, left],
+               hv=.8, hv_ratio=.82, gd_feas=0., gd_nd=0., igd_feas=0., cvr=1/3, u_cov=.4, u_excl=0.,
+               n_fresh_pairs=3, n_splits_accepted=0, cross_site_var_updates=0, conv_gap_mean=0., kg_flips=1,
+               pending_splits=0, factor_rebuilds=0, unresolved_admissions=0, expert_losses=[1., 1.],
+               mix_loss=1., variance_axes=[], block_p50_sec=0., block_max_sec=0., timing={},
+               wall_time_sec=1., eval_time_sec=0., total_time_sec=1.)
+    r = _compact_record(item, out, "fixture", "fixture")
+    assert r["recommended_visit_counts"] == [2, 1, 7]
+    assert (r["n_optional_actions"], r["n_optional_repeat_actions"], r["n_optional_repeat_calls"]) == (3, 1, 2)
+    assert (r["n_optional_open_actions"], r["n_optional_open_calls"]) == (2, 3)
+    assert (r["n_kg_compares"], r["n_funded_repeat"], r["mix_loss_identity_err"]) == (2, 2, 0.)
+    stats = analysis._terminal_mechanisms(r)
+    assert stats["infeasible_singletons"] == 1 and stats["dual_island"]
+    assert stats["failed_only_coverage_area"] == pytest.approx((.8/1.8-.4)/3)
+    legacy = dict(problem=r["problem"], hv=.5, u_cov=.2, recommended_x=[left, middle], n_splits_accepted=1)
+    old = analysis._terminal_mechanisms(legacy)
+    assert old["infeasible_singletons"] is None and not old["dual_island"]
+    assert analysis._mechanism_summary([legacy])["optional_repeat_actions_mean"] is None
+    ops = [dict(problem="Microgrid-BESS-24", n_reported=n, hv=hv, n_splits_accepted=0)
+           for n, hv in [(0, 0.), (2, 0.), (2, .01)]]
+    counts = analysis._mechanism_summary(ops)
+    assert counts["empty_report_seeds"] == counts["nonempty_infeasible_seeds"] == counts["positive_hv_seeds"] == 1

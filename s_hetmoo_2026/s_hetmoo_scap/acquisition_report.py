@@ -1,6 +1,6 @@
 """Frozen-geometry allocation and integrated continuation on a small planning slate."""
 import numpy as np
-from scipy.special import ndtr, ndtri
+from scipy.special import ndtr, ndtri, softmax
 from s_hetmoo_cov.coverage_dp import solve_coverage_all_deletions as solve
 from .mean_proposals import initial_design, structural, proposals
 
@@ -39,6 +39,7 @@ def report(a, model, var, event):
     ids = np.arange(len(a.n))
     mu, sd = model.predict(a.u, ids)
     p, *_ = event.predict(a.u, ids, mu[:, 2], sd[:, 2], var, a)
+    model.event = event  # Partial reports already use a private model copy.
     f = coalesce(mu[:, :2] / a.prob.hv_ref, a.n)
     return f, p, solve(f, p, beta_risk=.25)
 
@@ -153,8 +154,7 @@ class Plan:
         lower = (np.sort(g[:m][~self.paid])[:H].sum() if openings_only else
                  H * min(0., g[:m][eligible].min(), g[m:][eligible].min()/2))
         gap = g[plan].sum() - lower
-        fresh = [a for a in plan if not self.paid[a % m]]
-        first = max(fresh or plan, key=initial.__getitem__)
+        first = max(plan, key=initial.__getitem__)
         plan.insert(0, plan.pop(plan.index(first)))
         return plan, float(gap)
 
@@ -167,37 +167,15 @@ class Plan:
         return np.array([solve(self.f[opened], row[opened]).value for row in p]) - incumbent
 
     def compare(self, plan, rng, incumbent):
-        """Keep whole suffix blocks. Rank opposite prefixes conditional on that suffix."""
-        m, first, suffix = self.m, plan[0], list(plan[1:])
-        if first >= m:
-            original = [first]
-            M, L, opened = self.state(suffix)
-            remaining = self.mass * (self.cover @ opened == 0)
-            disc = remaining @ self.cover
-            D = disc + disc[:, None] - self.cover.T @ (remaining[:, None]*self.cover)
-            # All conditional two-singleton variances, first x target x second.
-            A = M - M[:, :, None]*M[:, None, :]/(M.diagonal()+self.noise)[:, None, None]
-            d = A.diagonal(axis1=1, axis2=2)
-            v = d[:, :, None] - A*A/(d+self.noise)[:, None, :] + (self.t**2*L.diagonal())[None, :, None]
-            cost = self.w @ np.sqrt(v.clip(0)) - D
-            np.fill_diagonal(cost, np.inf)
-            cost[self.paid] = np.inf
-            if not np.isfinite(cost).any():
-                return plan, [], False
-            opposite = list(np.unravel_index(cost.argmin(), cost.shape))
-        else:
-            k = next((i for i, a in enumerate(suffix) if a < m), None)
-            if k is None:
-                return plan, [], False
-            original = [first, suffix.pop(k)]
-            opposite = [min(range(m, 2*m), key=lambda a: self.value(suffix+[a]))]
+        m, first = self.m, plan[0]
+        other = np.flatnonzero(self.paid != self.paid[first % m]) + (first//m)*m
+        if not len(other):
+            return plan, [], False
+        alt = int(min(other, key=lambda i: self.value([i])))
         normals = rng.standard_normal((32, m))
-        draws = [self.kg(pre+suffix, normals, incumbent) for pre in (original, opposite)]
-        gains = [float(g.mean()) for g in draws]
-        diffs = draws[1] - draws[0]
-        se = diffs.std(ddof=1) / np.sqrt(len(diffs))
-        flip = bool(diffs.mean() > 1.645*se + 1e-12)
-        return (opposite + suffix if flip else list(plan)), gains, flip
+        gains = [float(self.kg([i], normals, incumbent).mean()) for i in (first, alt)]
+        flip = gains[1] > gains[0] + 1e-12
+        return ([alt]+plan[1:] if flip else plan), gains, flip
 
 def objective_kg(mu, C, noise):
     """Integrate the upper envelope of correlated improvements over a standard normal."""
@@ -223,24 +201,24 @@ class Policy:
     def choose(self, a, model, var, snapshot, H, final_stage):
         f, p, sol = snapshot
         prob, rng = a.prob, self.rng
-        loss = sol.value-sol.deletion_values
-        front = sol.indices[np.argsort(-loss[sol.indices])]
+        front = sol.indices[np.argsort(sol.deletion_values[sol.indices])]
         pool = proposals(a, model, var.axes, p, rng)
         U = prob.normalize(pool)
         mu, sd = model.screen(U)
-        z = ndtri(1-prob.alpha)
+        z = ndtri(1-prob.alpha) + softmax(-model.event.loss)[1]*model.event.beta[0]
         direction = rng.dirichlet([1, 1])/prob.hv_ref
         lcb = (mu[:, :2]-sd[:, :2]) @ direction
         sigma = np.sqrt(var.predict(U)[:, 2])
-        boundary = abs(mu[:, 2]+z*sigma-prob.tau_e) / sd[:, 2].clip(1e-10)
+        boundary = abs((mu[:, 2]+z*sigma-prob.tau_e) / sd[:, 2].clip(1e-10) + ndtri(.75))
         by_cost = lcb.argsort()
         new = list(dict.fromkeys([*rng.choice(min(768, len(pool)), min(4, len(pool)), replace=False),
                                   *boundary.argsort()[:6], *by_cost]))[:16]
-        old = list(dict.fromkeys([*front, *np.argsort(abs(p-.5))]))[:16]
+        edge = np.argsort(abs(p-.75))
+        old = list(dict.fromkeys([*np.column_stack((front, edge[:len(front)])).ravel(), *edge]))[:16]
         X = np.vstack([pool[new], a.x_int[old]])
         ids = np.r_[np.full(len(new), -1), old]
         U, paid, m = prob.normalize(X), ids >= 0, len(X)
-        mu, _ = model.predict(U, ids)
+        mu, sd = model.predict(U, ids)
         noise = var.predict(U, ids)
         shared_noise = noise if var.shared is var else var.shared.predict(U, ids)
         if self.obj:
@@ -250,8 +228,12 @@ class Policy:
         geom = mu[:, :2] / prob.hv_ref
         geom[paid] = f[old]
         tangent = .5*z*np.sqrt(noise[:, 2])
-        opt = Plan(geom, paid, mu[:, 2]+2*tangent-prob.tau_e, shared_noise[:, 2].clip(1e-12),
-                   model.cov(U, 2), var.log_cov(U, ids), tangent, rng, local_only=var.local_only)
+        prob_f, *_ = model.event.predict(U, ids, mu[:, 2], sd[:, 2], var, a)
+        prob_f[paid] = p[old]
+        R, L = root(model.cov(U, 2)), var.log_cov(U, ids)
+        M = R @ R.T + 1e-24*np.eye(m)
+        g = -ndtri(prob_f.clip(1e-12, 1-1e-12))*np.sqrt(M.diagonal()+tangent**2*L.diagonal().clip(0))
+        opt = Plan(geom, paid, g, shared_noise[:, 2].clip(1e-12), M, L, tangent, rng, var.local_only)
         if self.zero or self.fixed:
             repeats = self.fixed and final_stage
             plan, gap = opt.greedy(H, repeats_only=True) if repeats else opt.greedy(H, openings_only=True)
@@ -260,8 +242,9 @@ class Policy:
         prior = [lookup[x]+r*m for x, r in self.retained if x in lookup]
         plan, gap = opt.greedy(H, prior)
         diag = dict(conv_gap=gap, slate_size=m)
-        if self.step % self.interval == 0 and H >= 2:
+        if self.step % self.interval == 0:
             current = solve(geom[paid], p[old]).value
+            diag["funded_repeat"] = bool(paid[plan[0] % m])
             plan, gains, flip = opt.compare(plan, rng, current)
             diag.update(kg=gains, kg_flip=bool(flip))
         self.step += 1

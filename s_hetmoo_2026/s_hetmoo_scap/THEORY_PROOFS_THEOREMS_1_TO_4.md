@@ -2,11 +2,11 @@
 
 ## Estimation, allocation, and finite-budget frontier recovery
 
-A replication pair has two effects. Its mean informs the response surface, and its difference informs the noise variance. The second effect can change which *other* designs are worth reporting. The opportunity cost is the feasible area that could have been discovered by opening new designs. We express both effects in units of terminal coverage. Theorems 1–3 establish the statistical inputs. Proposition 1 prices openings and replications under one budget, and Proposition 2 integrates the reoptimized report after an equal-cost change of plan. Theorem 4 gives a pathwise guarantee for the report, including when its geometry and scores have both been estimated.
+A replication pair has two effects. Its mean informs the response surface, and its difference informs the noise variance. The second effect can change which *other* designs are worth reporting. The opportunity cost is the feasible area that could have been discovered by opening new designs. We express both effects in units of terminal coverage. Theorems 1–3 establish the statistical inputs. Proposition 1 prices openings and replications under one budget, and Proposition 2 compares the reoptimized reports after an opening and a revisit of equal cost. Theorem 4 gives a pathwise guarantee for the report, including when its geometry and scores have both been estimated.
 
 ## Master symbol table
 
-Both objectives are minimized. A subscript on a function denotes evaluation at the corresponding site unless it indexes a model, output, block, or time explicitly. Hats denote estimates, primes on probabilities denote updates after a plan, and $[a]_+=\max(a,0)$. The tables use the program's field names for stored quantities. The final appendix gives source locations. Quantities identified as analytical enter a proof or describe a reference experiment.
+Both objectives are minimized. A subscript on a function denotes evaluation at the corresponding site unless it indexes a model, output, block, or time explicitly. Hats denote estimates, primes on probabilities denote updates after a plan, and $[a]_+=\max(a,0)$. The tables use the program's field names for stored quantities. The final appendix gives source locations. Quantities identified as analytical enter a proof or describe a reference experiment. The output index $o$ is one-based here and zero-based in Python. Local notation distinguishes the block index $b$ from the scalar probit shift, the sub-Gaussian scale $R$ in Theorem 1 from the pooled variance in Theorem 2, and the shift variance $C$ from the high-confidence set in Theorem 4.
 
 | Symbol | Meaning | Computational counterpart |
 |---|---|---|
@@ -17,43 +17,57 @@ Both objectives are minimized. A subscript on a function denotes evaluation at t
 | $m,n_i,\bar Y_i,S_i,E_i$ | Distinct paid sites, site count, mean, all-call centered sum of squares, exceedance count | `len(a.n)`, `n,ybar,S,E` |
 | $\tau,\alpha,\theta_i,F_i,\mathcal F$ | Physical threshold, tolerated probability, $\Pr(G>\tau\mid x_i)$, indicator $\mathbf1\{\theta_i\le\alpha\}$, feasible sites | `tau_e,alpha`, event, evaluation labels |
 | $\Phi,\phi,\bar\Phi,\Phi_2,z$ | Standard normal cdf, density, survival function, bivariate standard normal cdf, $\Phi^{-1}(1-\alpha)$ | `ndtr,ndtri` and analytical functions |
-| $g_i,\bar\theta_i,p_i^{\mathrm{post}},\tilde p_i,p_i^{\mathrm{grd}}$ | Physical Gaussian margin $\mu_3+z\sigma_3-\tau$, predictive exceedance, exact posterior design feasibility, pre-guard mixture score, Section 11 guarded reporting score ($p_i$ denotes a generic score vector in $[0,1]^m$) | margin, `forecasts`, `pg/pt`, `p`, `guard(p)` |
+| $g_i^{\rm phys},\bar\theta_i,p_i^{\mathrm{post}},\tilde p_i,p_i^{\mathrm{grd}}$ | Physical Gaussian margin $\mu_3+z\sigma_3-\tau$, predictive exceedance, exact posterior feasibility, pre-guard mixture, guarded score | First three analytical, then `p` in `Event._scores` and `Event.predict` |
 | $\delta_\mu,\delta_v,\delta_B,\delta_{\rm mc}$ | Error allocations for mean, variance, site events and scenario integration | Analytical, except `guard(delta=.05)` |
-| $Q,B,K_0,\Gamma,\gamma,K^\perp$ | Quadrature mass matrix, retained basis, base kernel, constraint Gram matrix, stabilization, residual covariance | `ref,basis,_matern,gram`, diagonal addition, `_residual` |
-| $K,m_0,d_i,D_v,C_y,P,a$ | Total prior covariance, prior center, $v_i/n_i$, diagonal of these noises, covariance of site means, precision, precision times centered means | `kernel,center,d`, `_factor,P,a` |
+| $Q,B,K_0,\Gamma,\gamma,K^\perp$ | Quadrature mass matrix, retained basis, base kernel, constraint Gram matrix, stabilization, residual covariance | Uniform masses on `ref`, `basis,_matern,gram`, $10^{-10}$, stabilized and scaled in `_residual` |
+| $K,m_0,d_i,D_v,C_y,P,a$ | Prior covariance, center, $v_i/n_i$, diagonal of these noises, site-mean covariance, precision and precision times centered observations | `kernel,center,d`, `diag(d)`, matrix factored in `_factor`, `P,a` |
+| $U,U',s_{\rm out},a_{\rm res},p_B$ | Normalized designs, output scale, residual amplitude, retained basis size including intercept | `normalize,scale,amplitude,B.shape[1]` |
 | $s_v,I_v,Z,h_\perp$ | Variance score, expected information, nuisance columns, residualized dictionary column | `score_info,nominate` |
-| $A_Q,C_U,\Psi_{jt},K_{jt}$ | Weighted reference basis, projected query cross-column matrix, sampled features and their call-level Gram matrix | `QB`, cross-kernel in `_residual` and analytical ridge comparison |
+| $A_Q,C_U,\Psi_{jt},K_{jt}$ | Weighted reference basis, reference-weighted query cross-kernel, sampled features and their call-level Gram matrix | `QB`, cross-kernel in `_residual` and analytical ridge comparison |
 | $j,\rho_j,\varphi_j,w_j,B_j,r_j,b_j$ | Fixed mean model, assigned mass, feature, coefficient and norm bound, approximation residual and uniform bound | Analytical comparison family |
 | $\lambda,R,V_{jt},d_{jt},\check\mu_{jt}$ | Ridge penalty, sub-Gaussian scale, regularized feature Gram matrix, leverage norm, fixed ridge prediction | Analytical comparator for `MeanModel.predict` |
-| $\mathcal C,\pi_{\mathcal C},k_{\mathcal C},T_{\mathcal C},m_{\mathcal C},\kappa$ | Variance cell, mass, contrast degrees and total, shrinkage center and weight | `_leaf,K,T,root` and two pseudodegrees |
-| $V_{\max},\ell_{\mathcal C k},\omega_{\mathcal C},\tilde v_{\mathcal C}$ | Variance envelope, log penalty, within-cell oscillation, untruncated cell estimate | Analytical bounds and route A |
+| $\mathcal C,\pi_{\mathcal C},K_{\mathcal C},T_{\mathcal C},\kappa$ | Variance cell, predetermined mass, contrast degrees (also $k_{\mathcal C}$), contrast total and weight of center | `_leaf`, analytical mass, `K,T` in `_Channel`, two pseudodegrees |
+| $R,u_{\mathcal C},m_{\mathcal C},\epsilon_v$ | Pooled root, floored cell average, harmonic center, lower floor | `root` in `Variance.fit`, `u` and return value in `_center`, $\epsilon_v=10^{-12}$ |
+| $V_{\max},\ell_{\mathcal C k},\omega_{\mathcal C},\tilde v_{\mathcal C},\mathcal R_{\mathcal C}(x)$ | Variance envelope, log penalty, within-cell oscillation, untruncated cell estimate, error bound | Analytical bounds and `exp(initial)` in `_Channel` |
+| $l,k_j,T_j,v_j,u_*,E$ | Per-output panel number, fresh degrees, total, frozen child forecast, pooled panel estimate and split e-value | `tests[o], k[idx], t[idx], v, null`, `gain` equals $2\log E$ on two-sided panels with $u_*>0$ |
+| $f_{s,k},Z_n,\sigma,\mathcal H_{\rm nom}$ | Density of $s\chi^2_k$, likelihood ratio to truth, local panel stopping time, history at nomination | Analytical split proof, `idx` selects the stopped panel |
+| $\mathcal L_v,\mathbf k,D,\Psi$ | Variance loss, block degrees, cell indicators, retained smooth columns | `contrast`, `k`, first and remaining columns of `X` in `_Channel` |
 | $D_b,M_Y,B_D,u_k$ | Pair contrast, response range length, conditional second-moment bound for the contrast, clipping level | `T` for pairs, analytical extensions |
-| $\zeta,\psi,\kappa_s,v_{\rm sh},\mu_{\rm sh}$ | Log variance, smooth features, site weight, bounded working variance and mean | `eta,smooth`, 16, `v,gp` |
-| $k_i^{\rm site},\bar D_i,X_v,a_{\mathcal C},b_\psi$ | Site contrast degrees and raw average, contrast design, intercepts and smooth coefficients | `Variance.K,T` and `_Channel.design,theta` |
+| $\zeta,\psi,\kappa_s,v_{\rm sh},\mu_{\rm sh}$ | Log variance, smooth features, site weight, bounded shared variance and mean | `eta,smooth`, 16, `v` before site blending, `gp` |
+| $k_i^{\rm site},\bar D_i,X_v,a_{\mathcal C},b_\psi$ | Site degrees and contrast average, contrast design matrix, cell intercepts, smooth coefficients | `Variance.K`, raw site total divided by positive degrees, `_Channel.design`, `theta` in `contrast` |
+| $\hat v_i,\hat\mu_i,\hat\sigma_i$ | Site variance and mean after blending, fitted noise standard deviation | `Variance.predict`, `MeanModel.predict`, square root of site variance |
 | $\Pi,r_v,L_v,h_{\rm cell},r_{\rm dim},K_{\rm df},\ell_{\max}$ | Coordinate map, variance approximation residual, Lipschitz constant, cell width, support dimension, total contrast degrees, maximal log penalty | Analytical rate parameters |
 | $e_\mu,e_v,s_0$ | Mean and variance error allowances, positive lower bound for standard deviations | Analytical |
-| $\bar\theta_G,\bar\theta_T,p_G,p_T,L_G,L_T,L_{\rm mix}$ | Gaussian and logistic predictive rates, design scores, expert losses and mixture loss | `tg,tt,pg,pt,loss,mix_loss` |
-| $m_G,s_G,X_T,u_T,b_0,\hat b_T,V_T,m_T,s_T$ | Latent mean location and spread, logistic row, bounded predictive margin, prior center, coefficient mode and covariance, logit location and spread | `mu,sd,rows,z,PRIOR_BETA,beta,cov,m,s` |
-| $l_{\chi s},\mathcal L_{\chi t}$ | Probability of the realized bit and cumulative probability product for expert $\chi$ | `likelihood`, `exp(-loss)` |
-| $j_i,w_i^B,b_{in}$ | First-arrival rank, site mass and probability radius at count $n$ | `ids+1,w,b` in `guard` |
+| $z_{\rm phys},\hat z,s_g$ | Physical standardized quantile, estimated quantile, spread of a normal margin belief | Analytical sign comparison |
+| $\bar\theta_G,\bar\theta_T,p_G,p_T,L_G,L_T,L_{\rm mix}$ | Gaussian and calibrated probit exceedance forecasts, design scores, cumulative expert losses and mixture loss | `tg,tt,pg,pt,loss[0],loss[1],mix_loss` |
+| $m_G,s_G,\mu,s,v,V_\ell,w_\ell$ | Conditional mean location and spread, frozen values, fitted noise variance, site variance nodes and weights | First two analytical, then `mu,sd,v,V,w` in `Event._scores` |
+| $d,h,r,y_j,q_j,\lambda_j$ | Predictive scale, clipped signed margin, noise fraction in standard-deviation units, signed exceedance, signed probit index, inverse Mills ratio | `d,rows`, $2$ times `Event.y` minus one, `q,mills` |
+| $b,L(b),\hat b,C$ | Shift in noise standard deviations, penalized probit loss, mode, inverse curvature | `probit`, `Event.beta[0]`, `Event.cov[0,0]` |
+| $B_T,\hat\theta_{in}$ | Gaussian shift draw, empirical exceedance rate after $n$ visits | Analytical integration and `E/n` in `guard` |
+| $l_{\chi s},\mathcal L_{\chi t},w_G,w_T$ | Probability assigned to the observed bit, cumulative product, normalized expert weights | `likelihood`, `exp(-loss)`, `softmax(-loss)` |
+| $j_i,w_i^B,b_{in}$ | First-arrival rank, site mass and probability radius at count $n$ | `i+1` in `Event.predict`, `w,b` in `guard` |
 
 | Symbol | Meaning | Computational counterpart |
 |---|---|---|
 | $f_i,\hat f_i,r_\star,R_i,A_i$ | Scaled true and estimated objective vectors, reference $(1,1)$, anchored rectangle $[f_i,r_\star)$, area | `hv_ref` normalization, `f,geom,area` |
 | $L_1,L_2,A$ | Widths and area $L_1L_2$ of an enclosing rectangle | Analytical, includes any negative coordinates |
 | $D,S,H(E),\widehat H(E),H^\star$ | Paid archive, report, true and estimated union areas of a set $E$, $H(\mathcal F)$ | `a,sol.indices`, hypervolume |
-| $\beta,c,q_i,U_{\rm cov},W,W^*$ | Failed-area exchange rate $1/4$, cutoff $1-\beta$, density $(p_i-c)/\beta$, realized utility, marginal lower envelope and its maximum | `beta_risk,q,u_cov,solve` |
+| $p_i,\beta,c,q_i,U_{\rm cov},W,W^*$ | Current score, risk parameter $1/4$, cutoff $1-\beta$, density $(p_i-c)/\beta$, realized utility, sharp lower expectation and its optimum | `p,beta_risk`, `1-beta`, `q,u_cov,evaluate_sharp_w,solve` |
 | $H_F,\mathcal I(u,F),V_{lr}^{\rm dp}$ | Feasible union area, feasible covering set of a target, optimal interval score | `discovery` cells and the imported selector's `inside` |
-| $\mathcal D,O_0,O(\mathbf n),H_{\rm rem}$ | Fixed planning slate, already paid members, paid members after allocation, discretionary call budget | `X,paid,opened,H` |
-| $\mathbf n=(n_i^s,n_i^p)_i,\mathcal B,D_{\rm miss},J$ | Singleton and pair action counts, relaxed budget set, expected missed area, convex objective | `actions`, `discovery,Plan.value` |
-| $w,\Lambda,\Sigma,h_i,d_i^0,I_\mathfrak a$ | Gaussian planning factors, precision, covariance, margin loading and offset, information of action type $\mathfrak a$ | Analytical factor representation of `Plan` |
-| $g_i^{\rm pl},v_i^g(\mathbf n),z_i^g,\rho_i^g$ | Affine planning margin, posterior margin variance, standardized negative mean, correlation of posterior copies | `v,-z` in `Plan` and analytical correlation |
-| $M,L,t_i^g,\nu_i,K_g$ | Mean and log-variance covariance matrices, local tangent, working observation variance, planning margin covariance | `M,L,t,noise,K_plan` |
+| $\mu_{\rm scr},s_{\rm scr},\sigma_{\rm scr}$ | Screening mean, its standard error, working noise standard deviation | Third-output `mu,sd` from `screen` and `sigma` in `choose` |
+| $\mathcal D,O_0,O(\mathbf n),H_{\rm rem}$ | Fixed planning slate, paid members, paid members after allocation, discretionary call budget | `X,paid,opened,H` |
+| $\mathbf n=(n_i^s,n_i^p)_i,\mathcal B,D_{\rm miss},J$ | Singleton and pair counts, relaxed budget set, expected missed area, convex objective | `n,b` in `Plan.state`, budget in `greedy`, `discovery,Plan.value` |
+| $w,\Lambda,\Sigma,h_i,d_i^0,I_{\mathfrak a}$ | Gaussian planning factors, precision, covariance, margin loading and offset, information of action type $\mathfrak a$ | Analytical factor representation of `Plan` |
+| $g_i^{\rm pl},g_i,v_i^g(\mathbf n),z_i^g,\rho_i^g$ | Random planning margin, its anchored mean, posterior margin variance, standardized negative mean, correlation of posterior copies | Affine law, `Plan.g`, `v` in `value`, negative of `z` in `Plan.__init__`, analytical correlation |
+| $X_{vi},\hat b_v,V_b,\lambda_i^v$ | Query design row, fitted log-variance coefficients and covariance, site derivative | `X, c.theta, c.cov` and row rescaling in `log_cov` |
+| $z_*,t_i,D_t,\nu_i$ | Shifted quantile coefficient, log-variance tangent, tangent diagonal, positive mean-observation variance | `z` in `choose`, `Plan.t`, analytical diagonal, `Plan.noise` |
+| $M,L,K_g,M_{\mathbf n},L_{\mathbf n}$ | Projected mean and log-variance covariances, planning margin covariance, posterior component covariances | `Plan.M`, `L` before any local restriction, `Plan.K`, `Plan.state` |
 | $\mathbf g_J,\xi_{\rm lin}$ | Allocation subgradient and linear optimality gap | `gradient,gap` |
 | $\omega_i^g,\lambda_i^g,d_i^{\rm miss},u_i^g$ | Risk weight, derivative weight, missed mass incident to a site, marginal mean-information benefit | `Plan.w` and `w,disc,mean` in `gradient` |
-| $a_{\rm pre},b_{\rm suf},\Sigma_{\mathbf a},\mathrm{KG},L_{\rm mc}$ | Prefix, common suffix, final factor covariance, expected optimized score increment, scenario count | `original,opposite,suffix,post,kg,normals` |
-| $\mathbf a,H_{\mathbf a},R_{\mathbf a},C_{\mathbf a},K_{g,\mathbf a}$ | Full plan, stacked observation matrix, error covariance, observation covariance and final margin covariance | `actions`, analytical observation model, `post` |
-| $\Delta,\hat\Delta,s_\Delta,h_{\rm sw},r_{\rm mc}$ | Expected and sampled advantage, paired standard deviation, switching threshold and error radius | `diffs`, `se`, `flip` and analytical bound |
+| $\pi,a_{\rm pre},b_{\rm suf},r(a),d(a)$ | Funded plan, fixed prefix, common suffix, block cost and prior paid flag | `plan`, `[first]` or `[alt]`, empty suffix in `compare`, `1 + a // m`, `paid[a % m]` with `m = Plan.m` |
+| $\mathbf a,H_{\mathbf a},R_{\mathbf a},C_{\mathbf a},\Sigma_{\mathbf a},K_{g,\mathbf a}$ | Evaluated plan, observation matrix, error and observation covariances, final factor and margin covariances | `actions`, analytical observation law, `post` for final margin covariance |
+| $H',W_t^*,\mathrm{KG},L_{\rm mc}$ | Evaluated cost, common paid-slate baseline, expected optimized increment, scenario count | Cost of first block, `incumbent`, average of `Plan.kg`, 32 rows of `normals` |
+| $\Delta,\hat\Delta,h_{\rm sw},r_{\rm mc}$ | Expected and sampled advantage, switching tolerance, paired error radius | Analytical expectation, `gains[1] - gains[0]`, $10^{-12}$, analytical bound |
 | $K_{\rm menu}, e_{\rm plan},\pi_{bq}^{\rm hit}$ | Number of comparisons, uniform action-value discrepancy, conditional hit lower bound for region $q$ | Analytical comparison and discovery bounds |
 | $C,B_{\rm bad},\eta,e,\xi$ | Confident feasible sites, eligible failed sites, confidence tolerance, maximum coordinate error, report optimization error | Analytical sets and errors at `report` |
 | $\mathcal Y_F,\mathcal P,\mathcal M,d_{z_f},d_{\min},D_f,\Delta_H$ | Distinct feasible vectors, Pareto subset, omitted vectors, exclusive square side, minimum side, feasible objective diameter, feasible area shortfall | Analytical comparison to `gd_feas,igd_feas,hv` |
@@ -72,7 +86,7 @@ These are separate premises for the likelihood and concentration conclusions.
 
 **A3. Variance information.** For the Gaussian bound, conditional replications are Gaussian with $0\le v(x)\le V_{\max}<\infty$. The candidate cells have positive predetermined masses summing to at most one, covering every transform, cut and path reused on past outcomes. A new outcome-dependent map may instead be frozen and evaluated on fresh data with its own allocation. The two pair alternatives below require, respectively, a known bounded response range or a known bound on the conditional second moment of the pair contrast. Correct deterministic declarations are assumed when using exact zero variance. Site blends use bounded working predictions and fixed positive weight. Error allocations are divided among outputs, families and epochs whenever simultaneous claims are made.
 
-**A4. Planning experiment.** Conditional on the current history, the slate and rectangles are fixed, costs are paid once, and a plan is open loop. For the expected-loss statement there is a joint law of the labels and future observations with exact posterior marginals. The Gaussian refinement uses Gaussian factors $w$, fixed affine margins $g_i^{\rm pl}=h_i^\top w+d_i^0$ and labels $F_i=\mathbf1\{g_i^{\rm pl}\le0\}$ under that law. Linear Gaussian observation blocks have deterministic information and positive definite noise covariances. Their errors are mutually independent and independent of $w$. For scenario guarantees the menu and suffix have been fixed before the independent comparison draws. Dependence across alternatives within a draw is permitted.
+**A4. Planning experiment.** Conditional on the current history, the slate and rectangles are fixed, each call is charged once, and a plan is open loop. For the expected-loss statement there is a joint law of the labels and future observations with exact posterior marginals. The Gaussian refinement uses Gaussian factors $w$, fixed affine margins $g_i^{\rm pl}=h_i^\top w+d_i^0$ and labels $F_i=\mathbf1\{g_i^{\rm pl}\le0\}$ under that law. Linear Gaussian observation blocks have deterministic information and positive definite noise covariances. Their errors are mutually independent and independent of $w$. For scenario guarantees the menu and suffix have been fixed before the independent comparison draws. Dependence across alternatives within a draw is permitted.
 
 **A5. Geometry and recovery.** The pathwise result requires a finite archive, positive objective scaling, common lower coordinate bounds for true and estimated corners defining the box up to the reference, and an eligible strict-antichain report within $\xi\ge0$ of the full optimum. Empty rectangles contribute zero. The metric conversion uses a nonempty exact finite feasible front strictly inside the reference corner. For almost-sure recovery also assume $\theta_i\ne\alpha$ at every site, common independent simulation streams across budgets as specified below, divergent full-support mandatory sampling, well-defined optional decisions, no report cap, and $\xi_N\to0$. The pathwise result itself has no sampling or calibration requirement.
 
@@ -137,7 +151,7 @@ $$
  (s_v)_i=\tfrac12[S_i/v_i-(n_i-1)+d_i(a_i^2-P_{ii})],\qquad
  I_v=\tfrac12[\operatorname{diag}(n_i-1)+D_v(P\circ P)D_v].
 $$
-Indeed the contrast variance contribution uses $\operatorname{Var}(S_i/v_i)=2(n_i-1)$, and Gaussian fourth moments give $\operatorname{Cov}(a_i^2,a_l^2)=2P_{il}^2$. The two parts are independent in this calculation. The dictionary removes the current nuisance span by $h_\perp=h-Z(Z^\top I_vZ)^\dagger Z^\top I_vh$. The ratio $(h_\perp^\top s_v)^2/(h_\perp^\top I_v h_\perp)$ ranks informative columns with positive denominator. In the implementation (`V28–33, V183–190`), a column score is evaluated only when $h_\perp^\top I_v h_\perp > 10^{-12}$ (otherwise set to zero), each coordinate axis receives the maximum score across its five dictionary columns, only axes with axis-maximum score $> 10^{-14}$ are retained, and at most four axes are nominated per refresh (stored independently of accepted tree splits through `_propose()`). The held-out residual already occurs in the score. No additional observation is created.
+Indeed the contrast variance contribution uses $\operatorname{Var}(S_i/v_i)=2(n_i-1)$, and Gaussian fourth moments give $\operatorname{Cov}(a_i^2,a_l^2)=2P_{il}^2$. The two parts are independent in this calculation. The dictionary removes the current nuisance span by $h_\perp=h-Z(Z^\top I_vZ)^\dagger Z^\top I_vh$. The ratio $(h_\perp^\top s_v)^2/(h_\perp^\top I_v h_\perp)$ ranks informative columns with positive denominator. In the implementation (`V20–32, V186–201`), a column score is evaluated only when $h_\perp^\top I_v h_\perp > 10^{-12}$ (otherwise set to zero), each coordinate axis receives the maximum score across its five dictionary columns, only axes with axis-maximum score $> 10^{-14}$ are retained, and at most four axes are nominated per refresh. The split search uses their union with the current axes (`V182–184`). The held-out residual already occurs in the score. No additional observation is created.
 
 **Uniform prediction bound.** On a finite lattice work in the finite span of the features. Stack the chosen rows in $\Psi_{jt}$, so $K_{jt}=\Psi_{jt}\Psi_{jt}^\top$, $V_{jt}=\lambda I+\Psi_{jt}^\top\Psi_{jt}$ for $\lambda>0$, $d_{jt}(x)=\|\varphi_j(x)\|_{V_{jt}^{-1}}$ and $\check\mu_{jt}(x)=\varphi_j(x)^\top V_{jt}^{-1}\Psi_{jt}^\top Y$. Here $\|u\|_{M_0}^2=u^\top M_0u$. The normal equations also compress exactly since $\Psi_{jt}^\top\Psi_{jt}=\sum_i n_i\varphi_j(x_i)\varphi_j(x_i)^\top$ and $\Psi_{jt}^\top Y=\sum_i n_i\bar Y_i\varphi_j(x_i)$. Suppress $j,t$ in the following calculation. For noise vector $\varepsilon$ and fixed vector $u$, predictability and A2 make
 $$
@@ -154,7 +168,12 @@ The coefficient error is $V_{jt}^{-1}(\Psi^\top\varepsilon+\Psi^\top r_j-\lambda
 
 ## Theorem 2. Time-uniform variance estimation from fresh blocks
 
-**Statement.** For any cell $\mathcal C$ in A3 sum $k_b,T_b$ over completed blocks in the cell to obtain $k=k_{\mathcal C}$ and $T_{\mathcal C}$. Put
+**Statement.** For each predetermined cell $\mathcal C$ in A3 sum $k_b,T_b$ over the completed contrast blocks in the cell to obtain $k=K_{\mathcal C}$ and $T_{\mathcal C}$. The pooled root is $R=\max(T_{\rm all}/K_{\rm all},\epsilon_v)$ with $\epsilon_v=10^{-12}$, or one when there are no contrasts. For $k>0$ put
+$$
+ u_{\mathcal C}=\max(T_{\mathcal C}/k,\epsilon_v),\qquad
+ m_{\mathcal C}=\frac{2R u_{\mathcal C}}{R+u_{\mathcal C}}.
+$$
+Use $m_{\mathcal C}=R$ at $k=0$. The center minimizes the sum of the two Gaussian divergences below. With $\kappa=2$ the unclipped estimate satisfies $\lvert\tilde v_{\mathcal C}/u_{\mathcal C}-1\rvert\le 2/(k+2)$ whenever $T_{\mathcal C}/k\ge\epsilon_v$. Define
 $$
  \omega_{\mathcal C}=\sup_{u,x\in\mathcal C}|v(u)-v(x)|,\quad
  \ell_{\mathcal C k}=\log\frac{\pi^2 k^2}{3\delta_v\pi_{\mathcal C}},\quad
@@ -167,27 +186,63 @@ $$
        +\kappa |m_{\mathcal C}-v(x)|}{k+\kappa}
  =:\mathcal R_{\mathcal C}(x). \tag{4}
 $$
-The center may be estimated from the same data. For the bounded working variance of **any** of routes A, B and C, a simultaneous bound is
+The center may be estimated from the same data. In particular the center contribution for route A is $2|m_{\mathcal C}-v(x)|/(k+2)$. For the bounded working variance of **any** of routes A, B and C, a simultaneous bound is
 $$
  |v_{\rm sh}(x)-v(x)|\le |v_{\rm sh}(x)-\tilde v_{\mathcal C}|+\mathcal R_{\mathcal C}(x). \tag{5}
 $$
-One may minimize this right side over supported cells on the same event. The site version below gives the common guarantee even when the shared fit remains biased.
+One may minimize this right side over supported cells on the same event. The site version below gives the common guarantee even when the shared fit remains biased. Separately, under the conditional Gaussian law the probability of any accepted split of a constant-variance node in one run is at most $.05$ across all three outputs.
 
 ### Proof
 
 **The observation and the fit.** The block identity $\sum_s(Y_s-\bar Y_b)^2=\sum_s(Y_s-\mu)^2-r_b(\bar Y_b-\mu)^2$ gives conditional expectation $k_b v(x_b)$. For Gaussian errors orthogonal contrasts give $T_b/v(x_b)\sim\chi^2_{k_b}$ at positive variance. Zero variance gives $T_b=0$. A singleton contributes no contrast. A pair contributes $D_b=(Y_{b1}-Y_{b2})^2/2$. For a shared scenario with correlated endpoints the expected contrast would subtract their covariance.
 
-For log variance $\zeta_b$, the Gaussian contrast loss is $\tfrac12\sum_b(k_b\zeta_b+T_b e^{-\zeta_b})$. Its unpenalized derivative has conditional expectation zero at the true positive variance for any finite-variance law. With cell intercepts $a_{\mathcal C}$, smooth coefficient vector $b_\psi$, and feature rows assembled in $X_v$, the fit adds
+**Harmonic center.** For $k>0$ let $u=u_{\mathcal C}$. At $a>0$ the divergence $\mathrm{KL}(\mathcal N(0,m)\Vert\mathcal N(0,a))$ equals $(m/a-1-\log(m/a))/2$. In $s=\log m$ the sum for $a=u,R$ has derivative $e^s(1/u+1/R)/2-1$ and strictly positive second derivative $e^s(1/u+1/R)/2$. Its unique minimum occurs at $m=m_{\mathcal C}$. Since $m/u-1=(R-u)/(R+u)$,
 $$
- \sum_{\mathcal C}(a_{\mathcal C}+m_{\mathcal C}e^{-a_{\mathcal C}})+\tfrac12\|b_\psi\|^2 .
+ \frac{\tilde v_{\mathcal C}}u-1
+ =\frac{2}{k+2}\frac{R-u}{R+u}
+ -\frac{k}{k+2}\left(1-\frac{T_{\mathcal C}}{ku}\right).
 $$
-The Hessian is $\tfrac12 X_v^\top\operatorname{diag}(T_b e^{-\zeta_b})X_v$ plus a diagonal of positive $m_{\mathcal C}e^{-a_{\mathcal C}}$ and ones. The positive centers and quadratic penalty make the objective coercive, since linear growth of the data term in a negative direction is dominated by the intercept exponentials or the smooth penalty. Thus a unique minimizer exists. Numerical fits use damped Newton steps.
+The second term vanishes off the floor, proving the relative bound. On the floor the display gives the exact correction because only the center uses the floored average. For example, at $T_{\mathcal C}=0$, $R=\epsilon_v$ and $k=6$, the relative error is $3/4$. At $k=0$ the estimate equals $R$.
 
-* **A.** Differentiating each intercept gives the estimator in (4) with $\kappa=2$. The center is the current pooled contrast total divided by total degrees, floored at $10^{-12}$, or one without contrasts. For a fixed positive center and $\kappa>0$, the prior density proportional to $v^{-1-(1+\kappa/2)}\exp[-\kappa m_{\mathcal C}/(2v)]$ updates to inverse-gamma shape $1+(k+\kappa)/2$ and scale $(T_{\mathcal C}+\kappa m_{\mathcal C})/2$. Its mean is $\tilde v_{\mathcal C}$ by the gamma integral. The pooled center makes this a shrinkage interpretation in the fitted model.
-* **B.** A single intercept accompanies the selected linear columns and twelve fixed-anchor Matérn features when axes are available. The inverse Hessian gives a local Gaussian covariance.
-* **C.** For each supported cell subtract $\sum_{b\in\mathcal C}k_b\psi_b/k_{\mathcal C}$ from every smooth row. Thus each retained smooth column has zero weighted cell sum. Pivoted QR removes dependent directions before the joint fit. All routes start with the same inverse-gamma law of shape two and scale one when no contrasts are available.
+**Cell and smooth estimators.** Freeze the empirical centers and the features before fitting. Write $X_v=[D,\Psi]$ for cell indicators and smooth rows, $\zeta=X_v(a,b_\psi)$ for fitted log variances. The objective and Hessian are
+$$
+\begin{aligned}
+ \mathcal L_v
+ &=\tfrac12\sum_j(k_j\zeta_j+T_j e^{-\zeta_j})
+   +\sum_{\mathcal C}(a_{\mathcal C}+m_{\mathcal C}e^{-a_{\mathcal C}})
+   +\tfrac12\|b_\psi\|^2,\\
+ \nabla^2\mathcal L_v
+ &=\tfrac12 X_v^\top\operatorname{diag}(T_j e^{-\zeta_j})X_v
+   +\operatorname{diag}\!\left((m_{\mathcal C} e^{-a_{\mathcal C}})_{\mathcal C},I\right)\succ0 .
+\end{aligned}
+$$
+The derivative of the unpenalized block loss with respect to $\zeta_j$ has conditional expectation zero at the true positive variance for any finite-variance law. The Hessian is positive definite even with dependent design columns. Dropping the nonnegative terms $T_j e^{-\zeta_j}/2$ leaves a lower bound
+$$
+ \sum_{\mathcal C}\big[(1+K_{\mathcal C}/2)a_{\mathcal C}+m_{\mathcal C}e^{-a_{\mathcal C}}\big]
+ +\tfrac12\|b_\psi+\Psi^\top\mathbf k/2\|^2-\tfrac18\|\Psi^\top\mathbf k\|^2 ,
+$$
+where $\mathbf k$ stacks the block degrees. Each intercept term tends to infinity at either end and has a finite lower bound. The quadratic controls every unbounded smooth direction. Thus the loss is coercive and strictly convex, with a unique minimizer. On the compact initial sublevel the Hessian has eigenvalues bounded above and away from zero. Newton directions are bounded there. On the compact set of unit-step segments along these directions the Hessian is bounded too. Taylor expansion therefore guarantees Armijo acceptance after a uniformly bounded number of halvings, with decrease at least a fixed positive multiple of the squared gradient norm. With unrestricted iterations in exact arithmetic the gradient tends to zero and uniqueness gives convergence. The program uses a finite tolerance, at most 50 Newton iterations and 40 step trials per iteration.
 
-The search uses linear, quadratic and split columns on raw and, for profiles, cosine coordinates. Cuts are at $.25,.5,.75$. Each proposed child requires at least six degrees and two distinct sites. A nomination freezes parent and child forecasts. The next panel ends when at least 16 additional degrees have accumulated overall. The algorithm accepts a split if both sides appear within the node and the forward contrast improvement is positive. The simultaneous argument below permits this adaptive choice among predetermined cells.
+* **A.** Without smooth columns the intercept equation gives $\exp(a_{\mathcal C})=(T_{\mathcal C}+2m_{\mathcal C})/(k+2)$. The working inverse-gamma density is proportional to $v^{-a-1}\exp(-b/v)$ with shape $a=1+(k+2)/2$ and scale $b=(T_{\mathcal C}+2m_{\mathcal C})/2$. Integration gives mean $b/(a-1)=\tilde v_{\mathcal C}$. The two pseudodegrees express empirical shrinkage.
+* **B.** A single intercept uses the pooled center. Selected axes provide linear columns and twelve fixed-anchor Matérn features when available. The inverse Hessian supplies a local Gaussian covariance.
+* **C.** Within each supported cell subtract $\sum_{j\in\mathcal C}k_j\psi_j/K_{\mathcal C}$ from each smooth row. This gives zero degree-weighted cell sums. Pivoted QR selects independent columns for the joint fit. Equation (5) retains the discrepancy of this entire surface from a constant cell estimate. All three routes use an inverse-gamma law of shape two and scale one before the first contrast.
+
+**Forward split test.** For A and C on a noisy channel with splitting enabled, the search uses raw coordinates and, for profiles, additional cosine coordinates. Candidate cuts are $.25,.5,.75$. Each child must have at least six degrees from at least two distinct sites. Fit the parent and both children by the harmonic formula. A positive in-sample improvement can nominate one split. The node, cut and two fitted child variances are then frozen. No other split changes that output's tree while the test is pending.
+
+Only subsequent eligible blocks visiting the nominated node enter the panel. It ends at the first **whole** block bringing its cumulative degrees to at least 16, including any overshoot. Let $l$ be one plus the number of completed panels for this output. Every completed panel advances the counter, including a one-sided or all-zero panel. Let $v_j>0$ be the frozen forecast for the side of block $j$, and set $u_*=\sum_j T_j/\sum_j k_j$ on the panel. Accept only if both sides occur, $u_*>0$ and
+$$
+ 2\log E
+ =\sum_j\left[k_j\log(u_*/v_j)+T_j(1/u_*-1/v_j)\right]
+ >2\log\!\left(\frac{3l(l+1)}{.05}\right).
+$$
+
+Condition on the history at nomination, including the chosen node and forecasts. Under the null of common variance $s>0$ on this node, the conditional density of $T_j$ at $t>0$ is
+$$
+ f_{s,k_j}(t)=\frac{t^{k_j/2-1}\exp[-t/(2s)]}{(2s)^{k_j/2}\Gamma(k_j/2)} .
+$$
+At each future block the site, eligibility, side and degrees are predictable. Use factor $f_{v_j,k_j}(T_j)/f_{s,k_j}(T_j)$ for a panel visit and one for skipped blocks. The conditional expectation of each ratio given the full pre-block history is the integral of $f_{v_j,k_j}$, hence one. The product $Z_n$ over the next $n$ blocks is therefore a nonnegative martingale starting at one. A terminated experiment can be extended by factors of one.
+
+Let $\sigma$ be the first crossing of 16 local degrees, infinite if never reached. For a two-sided panel with $u_*>0$ the likelihood $\prod_j f_{a,k_j}(T_j)$ over $a>0$ is maximized at $a=u_*$ by differentiation. The numerator $\prod_j f_{v_j,k_j}(T_j)$ divided by this maximized likelihood gives the displayed $E$ and is at most $Z_\sigma$. Assign $E=0$ on incomplete, one-sided, or all-zero panels. For every integer $n\ge0$, bounded stopping gives $\mathbb E[Z_{\sigma\wedge n}\mid\mathcal H_{\rm nom}]=1$. Since $E\le\liminf_n Z_{\sigma\wedge n}$ also on noncompletion, conditional Fatou gives $\mathbb E[E\mid\mathcal H_{\rm nom}]\le1$. Conditional Markov bounds the false acceptance probability by $.05/[3l(l+1)]$. A zero-variance null yields only zeros and cannot pass. For each output no new attempt can begin until the pending one completes, so each $l$ identifies at most one attempt. Averaging over nomination histories and summing over all three outputs and $l\ge1$ costs at most $.05$, since $\sum_l1/[l(l+1)]=1$. Independence across outputs is unnecessary. This split error allocation is separate from the site decisions below.
 
 **Exponential supermartingale.** Let $v_b=v(x_b)$ and $Z_b=T_b-k_bv_b$. For either sign and $0<u<1/(2V_{\max})$, conditional on the information $\mathcal H_{b-}$ before the block,
 $$
@@ -234,11 +289,13 @@ $$
  \frac{n_i|\bar Y_i-\mu_i|+\kappa_s|\mu_{\rm sh}(x_i)-\mu_i|}{n_i+\kappa_s}.
 \end{aligned} \tag{6}
 $$
-Subtract the target times the denominator and apply the triangle inequality. A zero direct weight omits that term. The working variance is clipped to $[10^{-12},10^{12}]$ before a zero-channel override, and the paid-site GP mean $\bar Y_i-d_i a_i$ is clipped to $[-10^6,10^6]$. On the deterministic branch the mean bypasses blending and its error is exactly $|\bar Y_i-\mu_i|$. If a zero-channel decision replaces a raw total by another value, add the absolute change in that total divided by $k+16$ to the first bound. A singleton cell with $\kappa=0$ supplies the direct variance radius in the Gaussian case. Combining it with (5) requires no independence between the terms in (6).
+Subtract the target times the denominator and apply the triangle inequality. A zero direct weight omits that term. The shared variance is clipped to $[10^{-12},10^{12}]$ before a zero-channel override. If using the unbounded fit on the right, include its absolute change under clipping in (5). The paid-site GP mean $\bar Y_i-d_i a_i$ is clipped to $[-10^6,10^6]$. On the deterministic branch the mean is $\bar Y_i$, and the variance prediction and stored direct totals for that output are zero. Relative to the raw-total version of (6) include the absolute change in the direct total divided by $k+16$, with the overridden shared prediction in (5). A singleton cell with $\kappa=0$ supplies the direct variance radius in the Gaussian case. Combining it with (5) requires no independence between the terms in (6).
+
+For `NoCrossSiteVar` the full archive supplies the local totals. The shared fit, its split panel, and its nomination model exclude discretionary pairs. The same predetermined-cell argument applies to this predictably selected stream. The response means and counts still use all calls, with noise weights from the shared stream. Holding actions, counts, means and exceedance bits fixed isolates the effect of discretionary pair dispersion. The direct variance blend at that site and scores depending on it can change.
 
 For nested independent pairs at a site, the strong law with $E D_b=v_i$ and bounded sharing gives consistency as $k\to\infty$. For the implemented pooled totals, within any one continuing run the Gaussian bound applies to all completed blocks, including initial triples. Across horizon-specific runs a sufficient condition is $k_i^{\rm site}\gtrsim\sqrt N$ eventually and Gaussian or bounded responses. Allocate errors proportional to $N^{-2}$ to singleton cells at each horizon. The logarithm is $O(\log N)$ because $k_i^{\rm site}\le N$. For bounded responses use the pair bound after removing the finitely many initial triples, whose contribution is $O(1/k_i^{\rm site})$ under the common streams below. Summability gives eventual convergence almost surely. Positive-variance channels eventually have increasing unbounded site SSE under those streams, so the small-SSE inference of determinism ceases. For other tails the pooled assertion needs a law of large numbers for those totals. Nested mandatory pairs alone suffice for their own estimator.
 
-For $v=v_0\circ\Pi+r_v$ with positive Lipschitz constant $L_v>0$ of $v_0$, the oscillation is at most $L_v\operatorname{diam}(\Pi\mathcal C)+2\|r_v\|_\infty$ by subtraction. In a **pre-saturation** regime on a regular $r_{\rm dim}$-dimensional support partitioned at width $h_{\rm cell}$ (before the finite lattice $\mathcal X$ saturates and allowing the cell count to grow, unlike the implemented depth-$\le 2$ tree capped at four leaves in `V69`), if cell contrast counts are comparable to $K_{\rm df}h_{\rm cell}^{r_{\rm dim}}$ for $K_{\rm df}$ pure-error degrees and $\ell_{\max}$ bounds the logarithms, then apart from the approximation residual and fixed shrinkage with bounded center, (4) has order
+For $v=v_0\circ\Pi+r_v$ with positive Lipschitz constant $L_v>0$ of $v_0$, the oscillation is at most $L_v\operatorname{diam}(\Pi\mathcal C)+2\|r_v\|_\infty$ by subtraction. In a **pre-saturation** regime on a regular $r_{\rm dim}$-dimensional support partitioned at width $h_{\rm cell}$ (before the finite lattice $\mathcal X$ saturates and allowing the cell count to grow, unlike the implemented depth-$\le 2$ tree capped at four leaves in `V75`), if cell contrast counts are comparable to $K_{\rm df}h_{\rm cell}^{r_{\rm dim}}$ for $K_{\rm df}$ pure-error degrees and $\ell_{\max}$ bounds the logarithms, then apart from the approximation residual and fixed shrinkage with bounded center, (4) has order
 $$
  L_v h_{\rm cell}+
  O\!\left(\sqrt{\frac{\ell_{\max}}{K_{\rm df}h_{\rm cell}^{r_{\rm dim}}}}
@@ -248,15 +305,15 @@ Equating the linear and square-root terms gives pre-saturation width $(\ell_{\ma
 
 ## Theorem 3. Feasibility, predictive loss, and direct site decisions
 
-**Statement.** Under a Gaussian physical law feasibility is equivalent to $g_i\le0$. If the mean and variance errors are at most $e_\mu,e_v$, then
+**Statement.** Under a Gaussian physical law feasibility is equivalent to $g_i^{\rm phys}=\mu_3(x_i)+z\sigma_3(x_i)-\tau\le0$. If the mean and variance errors are at most $e_\mu,e_v$, then
 $$
- |\hat g_i-g_i|\le e_\mu+|z|\sqrt{e_v},\qquad
- |\hat g_i-g_i|\le e_\mu+|z|e_v/(2s_0)
+ |\hat g_i^{\rm phys}-g_i^{\rm phys}|\le e_\mu+|z|\sqrt{e_v},\qquad
+ |\hat g_i^{\rm phys}-g_i^{\rm phys}|\le e_\mu+|z|e_v/(2s_0)
  \quad\text{if }\hat\sigma_3,\sigma_3\ge s_0>0. \tag{7}
 $$
 For the two prequential Bernoulli experts, every realized sequence satisfies
 $$
- L_{\rm mix}=-\log\{(e^{-L_G}+e^{-L_T})/2\}\le\min(L_G,L_T)+\log2. \tag{8}
+ L_{\rm mix}=\log 2-\log(e^{-L_G}+e^{-L_T})\le\min(L_G,L_T)+\log 2. \tag{8}
 $$
 Under A1 the direct site decisions below make no false positive or false negative override with probability at least $1-\delta_B$, simultaneously over all sampled sites and counts within the run.
 
@@ -264,7 +321,7 @@ Under A1 the direct site decisions below make no false positive or false negativ
 
 **Three probabilities.** The physical event is strictly $G>\tau$. Conditional on the unknown site law the probability of that event is $\theta_i$. Conditional on data, $\bar\theta_i=E[\theta_i\mid\mathcal H_t]$ predicts one further call, whereas $p_i^{\mathrm{post}}=\Pr(\theta_i\le\alpha\mid\mathcal H_t)$ classifies the design under a specified belief (approximated in operation by the pre-guard mixture score $\tilde p_i$ and safeguarded by the Section 11 score $p_i^{\mathrm{grd}}$). At $\alpha=.05$ a point mass at $.04$ and equal masses at $.01,.07$ both give $.04$ predictive exceedance, but give exact design probabilities $p_i^{\mathrm{post}}$ of $1$ and $1/2$, on opposite sides of $c=.75$.
 
-For a physical Gaussian with positive variance, solving $\bar\Phi((\tau-\mu_3)/\sigma_3)\le\alpha$ gives $g_i\le0$. With zero variance this reduces to $\mu_3\le\tau$. Let the working conditional law of the latent mean given variance $v$ have Gaussian mean $m_G(v)$ and standard deviation $s_G(v)$. Convolution with the independent next-call error, followed separately by integration of the latent feasibility indicator, gives
+For a physical Gaussian with positive variance, solving $\bar\Phi((\tau-\mu_3)/\sigma_3)\le\alpha$ gives $g_i^{\rm phys}\le0$. With zero variance this reduces to $\mu_3\le\tau$. Let the working conditional law of the latent mean given variance $v$ have Gaussian mean $m_G(v)$ and standard deviation $s_G(v)$. Convolution with the independent next-call error, followed separately by integration of the latent feasibility indicator, gives
 $$
  \bar\theta_G=E_v\bar\Phi\!\left(\frac{\tau-m_G(v)}{\sqrt{v+s_G(v)^2}}\right),
  \qquad
@@ -277,33 +334,47 @@ $$
  |\sigma_a^2-\sigma_b^2|=(\sigma_a+\sigma_b)|\sigma_a-\sigma_b|
  \ge |\sigma_a-\sigma_b|^2 .
 $$
-When both exceed the floor, their sum is at least $2s_0$. Substitution and the triangle inequality give (7). A true margin outside the resulting symmetric band has the correct plug-in sign. For a normal margin belief of mean $\hat g_i$ and standard deviation $s_g$, admission at $p_i\ge c$ is $\hat g_i+\Phi^{-1}(c)s_g\le0$, also at $s_g=0$. This extra offset must enter a sign comparison. For a known location-scale family use the generalized $(1-\alpha)$ quantile of the standardized error. An estimated quantile adds $\hat\sigma_3|\hat z-z_{\rm phys}|$ when the scale error is multiplied by $|z_{\rm phys}|$. For example, the centered unit exponential has $.95$ quantile $-\log(.05)-1$, approximately $1.996$, versus $1.645$ for the standard Gaussian. Equal means and variances can therefore give opposite feasibility labels.
+When both exceed the floor, their sum is at least $2s_0$. Substitution and the triangle inequality give (7). A true margin outside the resulting symmetric band has the correct plug-in sign. Under a normal belief with mean $\hat g_i^{\rm phys}$ and spread $s_g$, the test $p_i\ge c$ is equivalent to $\hat g_i^{\rm phys}+\Phi^{-1}(c)s_g\le0$, also at $s_g=0$. For a location-scale law with standardized generalized $(1-\alpha)$ quantile $z_{\rm phys}$, the error in replacing $\mu_3+z_{\rm phys}\sigma_3-\tau$ by $\hat\mu_3+\hat z\hat\sigma_3-\tau$ is bounded by
+$$
+ e_\mu+|z_{\rm phys}|\sqrt{e_v}+\hat\sigma_3\,|\hat z-z_{\rm phys}|.
+$$
+The last term explicitly charges quantile error. For example, the centered unit exponential has $.95$ quantile $-\log(.05)-1$, approximately $1.996$, versus $1.645$ for the standard Gaussian. Equal means and variances can therefore give opposite feasibility labels.
 
-**Prequential selector.** The logistic row $X_T=(1,u_T)$ uses
+**Calibrated probit expert.** Freeze the fitted constraint mean $\mu$, its standard error $s$ and working noise variance $v$ before each block. For each observation $j$ in that block store the same two features and the individual sign
 $$
- u_T=\operatorname{clip}_{[-6,6]}
- \frac{\tau-\hat\mu_3}{\max\{10^{-6},\sqrt{\max(10^{-12},\hat v_3)+s_G^2}\}} .
+ d=\max(10^{-6},\sqrt{v+s^2}),\qquad
+ h=\operatorname{clip}((\mu-\tau)/d,-6,6),\qquad
+ r=\sqrt v/d,\qquad y_j=2\mathbf 1\{G_j>\tau\}-1 .
 $$
-The proper Gaussian coefficient prior has center $b_0=(0,-1.7)^\top$ and covariance $I_2$. The negative slope favors lower exceedance at a larger safety margin. This Gaussian-centered ridge specification, `PRIOR_BETA = [0, -1.7]`, regularizes sparse or separated observations. The penalized Bernoulli loss for coefficient $b_T$ is
+Only the scalar shift $b$ in noise standard deviations is fitted. At openings with $s\gg\sqrt v$, $r$ is small. Put $q_j=y_j(h_j+r_j b)$ and $\lambda_j=\phi(q_j)/\Phi(q_j)$. Differentiation of the penalized negative log likelihood gives
 $$
- \sum_s\{\log(1+\exp(X_{Ts}b_T))-\mathbf1\{G_s>\tau\}X_{Ts}b_T\}
- +\tfrac12\|b_T-b_0\|^2.
+\begin{aligned}
+ L(b)&=\tfrac12 b^2-\sum_j\log\Phi(q_j),\\
+ L'(b)&=b-\sum_j y_j r_j\lambda_j,\\
+ L''(b)&=1+\sum_j r_j^2\lambda_j(\lambda_j+q_j)\ge1.
+\end{aligned}
 $$
-Its Hessian is $I_2$ plus a positive semidefinite weighted Gram matrix. It has a unique finite minimizer. With fitted coefficient $\hat b_T$ and inverse Hessian $V_T$, let $m_T=X_T\hat b_T$ and $s_T^2=X_TV_TX_T^\top$. The Gaussian coefficient approximation gives
-$$
- \bar\theta_T=E_{Z_T\sim N(m_T,s_T^2)}\operatorname{logit}^{-1}(Z_T),\qquad
- p_T=\Phi((\operatorname{logit}\alpha-m_T)/s_T).
-$$
-Here $s_T>0$ because of the intercept. The feature is held fixed in this integration.
+Indeed $\phi(q)+q\Phi(q)=\int_{-\infty}^q(q-u)\phi(u)\,du>0$. The loss is strictly convex and coercive since $L(b)\ge b^2/2$. Its unique minimizer $\hat b$ has inverse curvature $C=1/L''(\hat b)\in(0,1]$. Log CDFs and the corresponding log density ratio give the numerical Newton derivatives. The initial mode and variance are zero and one.
 
-Both experts issue single-call forecasts before a block, clipped to $[10^{-12},1-10^{-12}]$. The initial row is $(1,0)$ and both initial forecasts are $1/2$. The row and the two forecasts stay fixed within the block, while the weights update after each observed indicator. For expert $\chi\in\{G,T\}$ let $l_{\chi s}$ be its probability of the observed bit at call $s$, and $\mathcal L_{\chi t}=\prod_{s\le t}l_{\chi s}$ with $\mathcal L_{\chi 0}=1$. The mixture probability of this bit is
+In the Laplace approximation let $B_T\sim N(\hat b,C)$ independent of a standard normal $Z$. For positive noise, integrating $\Pr(Z\le h+r B_T)$ yields the one-call forecast
+$$
+ \bar\theta_T=\Phi\!\left(\frac{h+r\hat b}{\sqrt{1+r^2 C}}\right).
+$$
+At zero noise the Gaussian forecast is used. At each transformed variance node $V_\ell$, take the independent working latent mean $\mu+sZ$ and integrate the condition $\mu+sZ+(z+B_T)\sqrt{V_\ell}\le\tau$. Summing with the variance weights gives the design score
+$$
+ p_T=\sum_\ell w_\ell
+ \Phi\!\left(\frac{\tau-\mu-(z+\hat b)\sqrt{V_\ell}}{\sqrt{s^2+V_\ell C}}\right).
+$$
+A zero denominator uses the indicator of a nonnegative numerator. In particular $s=v=0$ at a deterministic response gives design score one at equality and raw exceedance forecast zero. The design calculation uses the physical threshold and each variance node directly.
+
+**Prequential selector.** Both experts issue single-call forecasts before a block, clipped to $[10^{-12},1-10^{-12}]$. The initial placeholder row is $(h,r)=(1,0)$ with two forecasts of $1/2$. It adds a constant to $L(b)$. The row and both forecasts stay fixed within the block. In `NoCrossSiteVar` the row and forecasts for updating the experts use the shared variance stream, while the design score retains the site's own variance information. The weights update after each observed indicator. For expert $\chi\in\{G,T\}$ let $l_{\chi s}$ be its probability of the observed bit at call $s$, and $\mathcal L_{\chi t}=\prod_{s\le t}l_{\chi s}=e^{-L_\chi}$ through time $t$, with $\mathcal L_{\chi 0}=1$. The mixture probability of this bit is
 $$
  \frac{\mathcal L_{G,s-1}l_{Gs}+\mathcal L_{T,s-1}l_{Ts}}{\mathcal L_{G,s-1}+\mathcal L_{T,s-1}}
  =\frac{\mathcal L_{Gs}+\mathcal L_{Ts}}{\mathcal L_{G,s-1}+\mathcal L_{T,s-1}} .
 $$
-Multiplication telescopes, and the larger final product alone gives (8). The pre-override design score uses the same normalized products to weight $p_G,p_T$. Equation (8) concerns only the predictive Bernoulli losses.
+Multiplication telescopes, and the larger final product alone gives (8). The pre-override design score is $\tilde p_i=w_G p_G+w_T p_T$ with $(w_G,w_T)=\operatorname{softmax}(-L_G,-L_T)$. The loss identity concerns the predictive Bernoulli sequence.
 
-**Direct site decisions.** Assign rank $j_i$ before the first outcome at site $i$, let $w_i^B=6/(\pi^2 j_i^2)$, and at count $n$ use
+**Direct site decisions.** The guard uses a simultaneous Hoeffding bound. Assign rank $j_i$ before the first outcome at site $i$, let $w_i^B=6/(\pi^2 j_i^2)$, and at count $n$ use
 $$
  \hat\theta_{in}=E_i/n,\qquad
  b_{in}=\sqrt{\frac{\log(\pi^2 n^2/(3\delta_B w_i^B))}{2n}} .
@@ -326,7 +397,26 @@ $$
 $$
 For a given pivot the west strip can be covered only by the left subreport and the south strip only by the right subreport, with the southwest corner uncovered. In the pivot rectangle the maximum density is at least the pivot's. Concatenating optimized children gives a legal report attaining at least the displayed sum. Conversely choose a maximum-density pivot of an optimal nonempty report. Its rectangle has exactly that density, and the strip values are bounded by the child optima. Empty intervals have value zero. Induction proves (11), including ties omitted by the strict comparisons. A feasible nondominated representative subset, with one copy per distinct vector, preserves every positive-area feasible rectangle in the union. In particular $W^*(F)$ equals feasible union area on binary labels.
 
-## Proposition 1. Architecture I and the price of a replication
+## 5. Planning on a fixed slate
+
+**Candidate selection.** The full-archive report supplies coalesced paid coordinates, guarded scores and deletion values. The report also binds the fitted `Event` to the mean model. On the paid side interleave selected sites in order of decreasing deletion loss (increasing value after deletion) with sites closest to $c=.75$, append the rest of the boundary ordering, remove duplicates in order and keep at most 16. Local proposals alternate centers on the predicted objective front with draws from the 16 paid sites closest to $.75$ or all sites if fewer. Global and local proposals are rounded and deduplicated against the entire archive.
+
+Set $z_*=\Phi^{-1}(1-\alpha)+w_T\hat b$. Rank new candidates for proximity to the decision boundary using the inexpensive criterion
+$$
+ \left|\frac{\mu_{\rm scr}+z_*\sigma_{\rm scr}-\tau}
+                {\max(s_{\rm scr},10^{-10})}+\Phi^{-1}(.75)\right| ,
+$$
+where $\mu_{\rm scr},s_{\rm scr}$ come from the mean screen and $\sigma_{\rm scr}$ is the noise standard deviation. The new side combines up to four random entries from the first 768 proposals, the six nearest boundary entries when available, and a randomized objective lower-confidence ordering. Deduplicate and retain at most 16. Recompute full predictions on this combined slate. A paid entry takes its probability $p_i$ directly from the guarded report. A candidate takes its $p_i$ from the same `Event` with no direct site override.
+
+**Marginal anchoring.** Write $M$ for the symmetric positive-semidefinite projection of the fitted GP constraint covariance plus $10^{-24}I$, and $L$ for the working log-variance covariance. With site variance estimate $\hat v_i$, set
+$$
+ t_i=\tfrac12 z_*\sqrt{\hat v_i},\qquad D_t=\operatorname{diag}(t),\qquad
+ K_g=M+D_t L D_t,\qquad
+ g_i=-\sqrt{K_{g,ii}}\,\Phi^{-1}\!\big(\operatorname{clip}(p_i,10^{-12},1-10^{-12})\big).
+$$
+The derivative of $z_*\exp(\zeta/2)$ gives $t_i$ at $\zeta=\log\hat v_i$, with zero tangent at zero noise. Independent Gaussian perturbations to the mean and log variance yield $g^{\rm pl}\sim N(g,K_g)$. Since $K_{g,ii}>0$, $\Pr(g_i^{\rm pl}\le0)=\Phi(-g_i/\sqrt{K_{g,ii}})$ equals the clipped score for every paid and unpaid entry. The anchored location $g_i$ is distinct from the physical margin in (7). For fixed scores and geometry the weighted shift determines the tangent.
+
+### Proposition 1. Architecture I and the price of a replication
 
 **Statement.** Under A4 let $\hat S$ maximize (10) on $O(\mathbf n)$ using the exact future marginals $p'$. Write $H_F(E)=H(E\cap\mathcal F)$. Conditional on the current history,
 $$
@@ -350,7 +440,7 @@ $$
  =\mathbf g_J^\top\mathbf n-\min_{\mathbf y\in\mathcal B}\mathbf g_J^\top\mathbf y . \tag{14}
 $$
 
-### Proof
+#### Proof
 
 **A common loss.** Condition on the observations at the end of the plan. By (10), the conditional expected utility of the now fixed report is at least $W^*_{O(\mathbf n)}(p')$. At binary labels the optimum is $H_F(O(\mathbf n))$. For any fixed covering set of a target, an increase of its maximum with outside option zero is bounded by the largest positive increase of its entries, hence by their sum. Apply this to an optimizing report at $F$, evaluating that same report at $p'$ with the outside option. Deleting any newly ineligible sites is allowed. Integrating gives
 $$
@@ -391,23 +481,23 @@ $$
 $$
 Cauchy–Schwarz gives the upper bound, attained at $M_0^{-1}h_i$ for nonzero loading. Each ratio is convex in the affine information matrix since the inverse square root is convex. Supremum, nonnegative sums and (15) preserve convexity. A singular site covariance can be factored through lower-dimensional standard normal factors in this argument.
 
-**Site-space allocation.** In the working model $M$ is the conditional GP covariance for the third output. For the log-variance covariance, let $X_{vi}$ be a query design row, $\hat b_v$ its channel's coefficient vector and $V_b$ the working coefficient covariance. Differentiating the log of the site variance blend with respect to $X_{vi}\hat b_v$ gives the multiplier
+**Site-space allocation.** For the log-variance covariance, let $X_{vi}$ be a query design row, $\hat b_v$ its channel's coefficient vector and $V_b$ the working coefficient covariance. Differentiating the log of the site variance blend with respect to $X_{vi}\hat b_v$ gives the multiplier
 $$
  \lambda_i^v=\left(1+\frac{k_i^{\rm site}\bar D_i}{16\exp(X_{vi}\hat b_v)}\right)^{-1}.
 $$
 The numerator in this fraction is zero for an unpaid site. The covariance used is $L_{il}=\lambda_i^v X_{vi}V_b X_{vl}^\top\lambda_l^v$. The cell model uses the diagonal trigamma of the inverse-gamma shapes for $V_b$, the smooth models use the inverse Hessian, and a zero channel has $L=0$. This is a local propagation formula evaluated before scale clipping.
 
-The tangent of $\mu_3+z\exp(\zeta/2)-\tau$ in log variance is $t_i^g=z\sqrt{\hat v_i}/2$. The local planning mean is $\hat\mu_{3i}+2t_i^g-\tau$. Independent mean and log-variance factors give $K_g=M+\operatorname{diag}(t^g)L\operatorname{diag}(t^g)$. A Gaussian block of size $r_b$ has mean information $r_b/\nu_i$, and the expected second derivative of the contrast loss is $(r_b-1)/2$. The working experiment replaces these observations by linear Gaussian information of that size. Thus with $\nu_i$ the positive floored working noise, the posterior covariances are
+A Gaussian block of size $r_b$ has mean information $r_b/\nu_i$, and the expected second derivative of the contrast loss is $(r_b-1)/2$. The working experiment replaces these observations by linear Gaussian information of that size. With $\nu_i$ the working observation variance from the shared stream floored at $10^{-12}$, the posterior covariances are
 $$
  M_{\mathbf n}=(I+M\operatorname{diag}((n^s+2n^p)/\nu))^{-1}M,\qquad
  L_{\mathbf n}=(I+L\operatorname{diag}(n^p/2))^{-1}L .
 $$
-For a covariance $U_KU_K^\top$ and diagonal information $D_0$, multiplying by $I+U_KU_K^\top D_0$ verifies the equivalent expression $U_K(I+U_K^\top D_0U_K)^{-1}U_K^\top$. This covers rank-deficient factors. Now $v_i^g(\mathbf n)=(M_{\mathbf n})_{ii}+(t_i^g)^2(L_{\mathbf n})_{ii}$. The weight on its square root is $\omega_i^g=A_i\exp[-(z_i^g)^2/2]/\sqrt{v_i^g(0)}$ because $4\beta=1$, and zero for a known margin. The sign convention for $z_i^g$ disappears after squaring.
+For a covariance $U_KU_K^\top$ and diagonal information $D_0$, multiplying by $I+U_KU_K^\top D_0$ verifies the equivalent expression $U_K(I+U_K^\top D_0U_K)^{-1}U_K^\top$. This covers rank-deficient factors. Now $v_i^g(\mathbf n)=(M_{\mathbf n})_{ii}+(t_i)^2(L_{\mathbf n})_{ii}$. The weight on its square root is $\omega_i^g=A_i\exp[-(z_i^g)^2/2]/\sqrt{v_i^g(0)}$ because $4\beta=1$, and zero for a known margin. The sign convention for $z_i^g$ disappears after squaring.
 
 Let $\lambda_i^g=\omega_i^g/(2\sqrt{v_i^g(\mathbf n)})$ on stochastic rows and zero on known rows. Let $d_j^{\rm miss}$ be the total mass of currently missed target sets in (15) containing $j$. Choose the zero subgradient at the hinge kink. Differentiating the inverse gives $\partial M_{\mathbf n}/\partial n_j^s=-(M_{\mathbf n})_{\cdot j}(M_{\mathbf n})_{j\cdot}/\nu_j$, and the pair derivative doubles this and adds the log-variance update. Consequently, with $u_j^g=\sum_i\lambda_i^g(M_{\mathbf n})_{ij}^2/\nu_j$,
 $$
  (\mathbf g_J)_j^s=-u_j^g-d_j^{\rm miss},\qquad
- (\mathbf g_J)_j^p=-2u_j^g-\tfrac12\sum_i\lambda_i^g(t_i^g)^2(L_{\mathbf n})_{ij}^2-d_j^{\rm miss}. \tag{17}
+ (\mathbf g_J)_j^p=-2u_j^g-\tfrac12\sum_i\lambda_i^g(t_i)^2(L_{\mathbf n})_{ij}^2-d_j^{\rm miss}. \tag{17}
 $$
 The terms $i\ne j$ quantify how a pair at $j$ can improve classification elsewhere. For a finite action, the corresponding diagonal reductions of the mean covariance are $(M_{\mathbf n})_{ij}^2/((M_{\mathbf n})_{jj}+\nu_j/r_b)$. A pair also reduces the log-variance diagonal by $(L_{\mathbf n})_{ij}^2/(2+(L_{\mathbf n})_{jj})$. These rank-one identities explain the greedy gain per call and the removal of newly covered discovery mass.
 
@@ -417,18 +507,18 @@ $$
 $$
 Every call costs at least that minimum per unit of budget in the linear objective, and allocating the entire budget to the cheapest type, or none if all slopes are nonnegative, attains it. Repeat-only allocation restricts these minima to paid sites. With openings only, each unpaid singleton has capacity one. All slopes in (17) are nonpositive. Moving mass to cheaper unsaturated coordinates gives the sum of the smallest $H_{\rm rem}$ such slopes after capping the budget by their count. Integer optima are bounded below by their relaxations, so the same excess bound applies to a feasible integer plan. $\square$
 
-In the implementation 24 joint Gaussian label draws supply empirical weights for the exact rectangular cells in (15). The greedy plan competes with a feasible retained continuation when available. The computed gap concerns that empirical objective at the plan before the continuation comparison. For the local-variance ablation the discovery draws retain the full covariance while the update uses a diagonal log-variance covariance. This defines a modified empirical objective.
+In the implementation 24 joint Gaussian label draws supply empirical weights for the exact rectangular cells in (15). The greedy plan competes with a feasible retained continuation when available. In `NoCrossSiteVar` the discovery draws use the full $K_g$. Only future variance learning replaces $L$ by $\operatorname{diag}(L_{ii})$ in both the initial and updated planning covariance for the observation experiment. This leaves the initial marginals unchanged. The resulting objective combines two different joint laws. Its empirical convexity and subgradient bound still hold.
 
-## Proposition 2. Architecture II and integrated continuation value
+### Proposition 2. Architecture II and equal-cost actions
 
-**Statement.** Fix a two-call prefix and a common executable suffix of whole blocks whose total cost with the prefix is $H_{\rm rem}$. For any such plan $\mathbf a$ in the Gaussian experiment of A4, let $\Sigma_{\mathbf a}$ be its final conditional covariance. Then
+**Statement.** Fix two executable prefixes of the same cost, one or two calls, and a common suffix of whole blocks, possibly empty. The combined cost $H'\le H_{\rm rem}$ must be feasible for both. Fix the alternatives before drawing comparison scenarios. For either plan $\mathbf a=a_{\rm pre}\Vert b_{\rm suf}$ in the Gaussian experiment of A4, let $\Sigma_{\mathbf a}$ be its final conditional covariance. Then
 $$
  E[w\mid\mathcal H_t,\text{future observations under }\mathbf a]\mid\mathcal H_t
  \ \sim\ N(E_t w,\Sigma-\Sigma_{\mathbf a}). \tag{18}
 $$
 With $E_t$ denoting conditional expectation at the decision and $W_t^*$ a common baseline, the integrated knowledge gradient is
 $$
- \mathrm{KG}_{H_{\rm rem},b_{\rm suf}}(a_{\rm pre})
+ \mathrm{KG}_{H',b_{\rm suf}}(a_{\rm pre})
  =E_t[W^*_{O(\mathbf n)}(p')]-W_t^* . \tag{19}
 $$
 For a comparison of two plans using $L_{\rm mc}$ independent paired scenarios, the difference of their mean increments is estimated to within
@@ -437,15 +527,29 @@ $$
 $$
 with conditional probability at least $1-\delta_{\rm mc}$.
 
-### Proof
+#### Proof
 
 Center the observations and stack them as $Y_{\mathbf a}=H_{\mathbf a}(w-E_tw)+\varepsilon_{\mathbf a}$, with independent Gaussian error of covariance $R_{\mathbf a}\succ0$. Write $C_{\mathbf a}=H_{\mathbf a}\Sigma H_{\mathbf a}^\top+R_{\mathbf a}$. The residual of $w-E_tw$ after subtracting $\Sigma H_{\mathbf a}^\top C_{\mathbf a}^{-1}Y_{\mathbf a}$ is jointly normal and uncorrelated with $Y_{\mathbf a}$, hence independent. Its covariance is $\Sigma_{\mathbf a}=\Sigma-\Sigma H_{\mathbf a}^\top C_{\mathbf a}^{-1}H_{\mathbf a}\Sigma$. The subtracted vector is the centered conditional mean with covariance $\Sigma H_{\mathbf a}^\top C_{\mathbf a}^{-1}H_{\mathbf a}\Sigma$. This proves (18) even if the covariance difference is singular.
 
-Projecting onto the margin coordinates gives the future mean vector by adding a zero-mean normal of covariance $K_g-K_{g,\mathbf a}$ to the current planning mean, with $K_{g,\mathbf a}=M_{\mathbf n}+\operatorname{diag}(t^g)L_{\mathbf n}\operatorname{diag}(t^g)$. Applying $\Phi$ to the negative future mean divided by the final standard deviation gives the updated marginal. A zero standard deviation uses the inclusive sign. Reoptimizing (11) on the opened set yields (19) without generating the individual future calls. A fixed report family and geometry make $W^*$ convex in the marginals by its pointwise maximum representation. Jensen's inequality gives nonnegative expected information value for a coherent update against its matching baseline, also if the old family remains available.
+Projecting onto the margin coordinates gives the future mean vector by adding a zero-mean normal of covariance $K_g-K_{g,\mathbf a}$ to the current planning mean, with $K_{g,\mathbf a}=M_{\mathbf n}+D_tL_{\mathbf n}D_t$. Applying $\Phi$ to the negative future mean divided by the final standard deviation gives the updated marginal. A zero standard deviation uses the inclusive sign. Reoptimizing (11) on the opened set yields (19) without generating the individual future calls. A fixed report family and geometry make $W^*$ convex in the marginals by its pointwise maximum representation. Jensen's inequality gives nonnegative expected information value for a coherent update against its matching baseline, also if the old family remains available.
 
-The comparison retains the funded plan. If it starts with a pair, the alternative uses two distinct singletons with the first unpaid at the decision. If it starts with a singleton, the next available singleton forms the other half of the original prefix, and the alternative is a pair. Commutativity of the frozen information sums and the opening union permits that reordering. The remaining blocks are unchanged. Conditional allocation cost selects the opposite alternative before the comparison draws. With no such alternative the plan is kept.
+**Immediate comparison.** Ordering a fixed multiset of blocks leaves both its information sum and its final opened set unchanged. Given the funded plan $\pi$, move the action with largest initial decrease of $J$ per call among funded blocks to the front, irrespective of payment class. A funded repeat can therefore precede an opening. Denote this first block by $a$. At every fourth optional decision starting with the first, the default policy chooses
+$$
+ b\in\arg\min_{u:\ d(u)\ne d(a),\ r(u)=r(a)}J([u]),
+$$
+where $d(u)$ indicates prior payment at that site and $r(u)$ is the block cost. Record $d(a)$ as `funded_repeat`. If no alternative exists the original order is kept. Otherwise the evaluated plans are $[a]$ and $[b]$ with **empty suffix**, including when only one discretionary call remains. The current baseline is $W_t^*=W^*_{O_0}(p)$ on the paid part of the slate. The same 32 independent standard-normal vectors drive both alternatives through their respective covariance roots. For $u\in\{a,b\}$ the estimate is
+$$
+ \widehat{\mathrm{KG}}([u])
+ =\frac1{32}\sum_{\ell=1}^{32} W^*_{O([u])}(p'_{\ell,u})-W_t^* .
+$$
+Switch exactly when the estimate for $b$ exceeds that for $a$ plus $h_{\rm sw}=10^{-12}$. Execute only the winner. The unpriced remainder $\pi_{2:}$ is retained provisionally for the next replan. Equation (14) as logged applies to $\pi$ before this comparison. For the changed full plan $\pi'$ a bound under the same empirical objective is $\xi_{\rm lin}+J(\pi')-J(\pi)$.
 
-Since $0\le W^*\le A$, the common baseline cancels and the paired difference lies in $[-A,A]$. The bounded mgf argument in Theorem 2 applied to independent scenario pairs gives (20). Let $\Delta$ denote the alternative's expected advantage and $\hat\Delta$ its estimate. On $|\hat\Delta-\Delta|\le r_{\rm mc}$, switching when $\hat\Delta>h_{\rm sw}\ge0$ loses at most $[r_{\rm mc}-h_{\rm sw}]_+$ if a switch occurs, and at most $r_{\rm mc}+h_{\rm sw}$ otherwise. These deterministic implications allow a sample-dependent threshold. The implementation uses 32 shared standard-normal vectors and $h_{\rm sw}=1.645\,s_\Delta/\sqrt{32}+10^{-12}$ with paired sample standard deviation $s_\Delta$. The finite-sample probability statement comes from (20).
+**Sampling error.** Since $0\le W^*\le A$, the baseline cancels and each paired difference lies in $[-A,A]$. Conditional on the preselected alternatives, the bounded mgf argument of Theorem 2 with width $2A$ gives
+$$
+ \Pr\!\left(\lvert\hat\Delta-\Delta\rvert>x\mid\mathcal H_t\right)
+ \le 2\exp\{-2L_{\rm mc}x^2/(2A)^2\}
+$$
+for $A>0$ and $x>0$, where $\Delta$ is the expected advantage of $b$ and $\hat\Delta$ is the difference of the paired sample means. At $A=0$ both differences vanish. Solving for $x$ gives (20), equal to $2A\sqrt{\log(2/\delta_{\rm mc})/64}$ at $L_{\rm mc}=32$. On this event, switching loses at most $[r_{\rm mc}-h_{\rm sw}]_+$ against the better alternative and keeping the funded action loses at most $r_{\rm mc}+h_{\rm sw}$. These follow by bounding $\Delta$ from below when switching and from above otherwise.
 
 For $K_{\rm menu}$ preselected comparisons, substitute $\delta_{\rm mc}/K_{\rm menu}$ by a union bound. In a paired comparison of **realized** utilities each level lies in $[-cA/\beta,A]$, so replace $2A$ in (20) by $2A/\beta$. If each approximated plan value differs from its reference value by at most $e_{\rm plan}$, insert and subtract the approximations at the selected and best plans. Their two errors add at most $2e_{\rm plan}$ to the menu regret. This separates integration error from model and geometry error. $\square$
 
@@ -528,47 +632,49 @@ The arrival ranks are bounded by $|\mathcal X|$, so the site radii tend uniforml
 
 ## Limitations
 
-**Estimation.** The reference coefficient describes a quadrature distribution. Projection does not guarantee a small residual or good conditioning on the sampled sites. Equation (2) quantifies the diagonal stabilization. The fixed-model deletion calculation holds parameters fixed, including the center. A retrospective empirical Bayes fit needs the discrepancy in (1) or a separate argument for its weights. The complexity statement covers dense Gaussian site inference for a fixed model, excluding simulation, proposal generation, repeated fitting and retention of block histories. The noise-free numerical diagonal remains in the corresponding deletion variance. The small-variance detector is a working rule. A four-axis nomination and a depth-limited forward screen have no general recovery or test-size guarantee. For example, balanced binary exclusive-or effects can have zero marginal signal. The cell rate requires the specified support, regularity and contrast counts. Clipped pair estimation is an analytical alternative. The fitted smooth models and quadrature supply working distributions.
+**Estimation.** Reference projection describes a quadrature distribution. It gives no bound on the residual or conditioning at the sampled sites. Equation (2) measures stabilization error. Deletion and dense inference costs hold the model fixed and exclude repeated fitting, block storage, proposals and simulation. The noise-free numerical diagonal remains in the deletion variance. Data-dependent centers, scales, axes, noise estimates and the blended mean require the discrepancy in (1) for comparison with fixed-feature prediction. The small-SSE detector is a working rule. The harmonic bound controls direct shrinkage only. Cell oscillation can persist, balanced interactions can have zero marginal signal, and a sparse pending node can delay later nominations. The Gaussian concentration and split guarantees require their stated conditional laws. Finite second moments alone give neither, and the split guarantee does not extend to general non-Gaussian or shifted-exponential noise. The clipped pair alternative is analytical. Smooth fits, finite Newton iterations and numerical quadrature introduce approximation error.
 
-**Decisions and allocation.** Predictive regret does not imply design calibration. The logistic model holds feature uncertainty fixed, and the site override leaves unresolved admissions model-dependent. The Gaussian planning law linearizes the physical margin, separates mean and log-scale information and uses fixed objective locations. It does not add a second observation for the indicator of the same response. The optimized score in (19) is a surrogate for utility. The baseline in the comparison is the current guarded score on the paid portion of the slate, which may differ from the Gaussian baseline in the Jensen argument. The empirical gap, conditional scenario error, and loss from excluding designs from the slate concern distinct comparisons. The switching multiplier is a heuristic. Only the first chosen block is executed before reconsidering the plan. A claim of improvement for a sequence of refitted policies requires a common continuation model or additional action-value bounds.
+**Decisions and allocation.** Predictive regret gives no admission or tail-calibration guarantee. A single quantile shift can absorb mean bias and has limited ability to model tail shape. The guard leaves unresolved admissions model-dependent. The weighted tangent is an approximation to a mixture quantile. Planning freezes geometry, features, shift uncertainty and weights. Future Gaussian updates differ from refitting the event experts. The mixed local-only experiment needs separate treatment in any claim requiring a common joint law. The guarded paid-slate baseline may differ from the matching clipped Gaussian baseline used for Jensen's inequality. The positive sample-mean switch with numerical tolerance is a decision rule without a significance guarantee. The empirical optimization gap, paired integration error and cost of excluding designs concern distinct comparisons. The comparison holds block size fixed. Neither revisit frequency nor improvement under repeated replanning follows from (19).
 
-**Coverage and evaluation.** The almost-sure assertion concerns a sequence of well-defined guarded decisions with common streams. The implementation deduplicates global and local proposals strictly without overlap (`M284`) and samples `min(4, len(pool))` fresh global candidates (`A237`), so when fewer than four unpaid designs remain—including after finite-lattice exhaustion—it continues seamlessly by allocating repeats over paid sites. The no-replication variant lacks the mandatory-pair premise. Independent runs across horizons require their own summability argument. A site exactly at the probability threshold need not resolve under the two-sided rule. The finite-front metric result uses exact reference vectors and the same simulation law. Numerical dominance tolerances, approximate reference fronts, and out-of-sample estimated labels can change the evaluated metrics. Empty output gives zero area, CVR one and, for the distance routines, infinite distance. A universal finite-budget gain from variance sharing requires empirical evidence about visited regions and competing uses of the calls.
+**Coverage and evaluation.** Almost-sure recovery requires a finite lattice, well-defined decisions, separated event rates, divergent full-support mandatory sampling and common streams. It gives no finite-budget rate for the tested budgets. Deduplication (`M223–225, M281–284`) and sampling up to four entries (`A214–215`) permit the default policy to use paid sites alone when the candidate pool is empty. `ZeroRep` is a finite-budget control without mandatory pairs. Independent runs across horizons need a separate summability argument. The metric result uses exact reference vectors and the sampled law. Numerical dominance tolerances, approximate reference fronts, out-of-sample estimation and distribution shift can change the evaluated metrics. An empty report has zero area and CVR one. The synthetic distance routines then return infinity.
 
 ---
 
 ## Technical appendix. Code and formal verification traceability
 
-Line numbers refer to the source at `ecc4678`. The implementation directory is `s_hetmoo_2026/s_hetmoo_scap/`. The abbreviations below denote [M, mean_proposals.py](mean_proposals.py), [V, variance_event.py](variance_event.py), [A, acquisition_report.py](acquisition_report.py), [R, runner.py](runner.py), and [T, test_scap_hetkg.py](test_scap_hetkg.py). The imported [D, coverage_dp.py](../s_hetmoo_cov/coverage_dp.py) implements the report, and [P, problems.py](../phase0_tan_errata/problems.py) implements the evaluation metrics. The mathematical specification is [SCAP Stage 0 review, sections 2–12A](../../workflow/01_brainstorm/attachments/SCAP_Stage0_Review.md).
+The following locations refer to the implementation accompanying these proofs in `s_hetmoo_2026/s_hetmoo_scap/`. The abbreviations denote [M, mean_proposals.py](mean_proposals.py), [V, variance_event.py](variance_event.py), [A, acquisition_report.py](acquisition_report.py), [R, runner.py](runner.py), and [T, test_scap_hetkg.py](test_scap_hetkg.py). The imported [D, coverage_dp.py](../s_hetmoo_cov/coverage_dp.py) implements the report and [P, problems.py](../phase0_tan_errata/problems.py) implements evaluation metrics. The original mathematical specification is [SCAP Stage 0 review, sections 2–12A](../../workflow/01_brainstorm/attachments/SCAP_Stage0_Review.md).
 
 [SCAPTheorems.lean](lean/SCAPTheorems.lean) uses `import Init`. In the table every Lean declaration is in namespace `SCAP`. “Analytical” denotes a derivation in the text. The kernel checks exact finite sums, algebra ordered by integer inequalities and finite grid geometry. The probabilistic theorems, numerical linear algebra and correspondence of source to formulas are mathematical arguments and source inspection. The linked [pytest check](lean/test_lean_scap.py) invokes Lean and validates the complete list of printed dependencies.
 
 | Result or object | Source and precise role | Formal correspondence |
 |---|---|---|
-| A1, prediction before observation, fixed block and event counts | R26–35, 77–110, 133–143. M10–40. R43–54 treats a pending prefix as singletons for a provisional report | Sampling law and predictability are premises. Block identities below |
-| A2, declared reference and mean covariance | M59–87, 99–119, 130–134. Rounded Sobol multiset, SVD basis, Matérn cross-columns, Gram solve, amplitude, empirical center/scale kernel normalization and trend kernel | `projection_leakage` (144–158) and `orthogonal_projection_zero_leakage` (160–170). Gaussian conditioning analytical |
-| Theorem 1, mean and SSE merge | M21–37, specifically block centering 28–31, pooled SSE 32, count and mean 33–34, contrast retention 36–37 | `welford_block_sse_identity` (126–137). The sums are represented by count times an exactly scaled mean |
-| Theorem 1, sample decomposition and (3) | M44–56, 121–134, 166–177. `compressed_nll` includes all terms. Candidate fits at M169 hold variance fixed and omit the common contrast term | `compressed_quadratic_decomposition` (110–121) and `centered` (108). Determinants and integration analytical |
-| Theorem 1, precision, deletion and prediction | M136–165, 174–198, 200–220. Block inverse, diagonal update, rebuild, `lodo`, covariance and trend screen | Fixed-model inverse and complexity analytical |
-| Theorem 1, (1), refit discrepancy | M82–97, 121–135, 166–181, 200–220. R113–131 refreshes the model and noise weights | Analytical fixed-feature comparator. No confidence radius is returned by `predict` |
-| Score, information, axes | V11, 17–33, 153–156, 175–190, 222–231. M184–186 gives the deletion residual implicit in the score | Analytical differentiation and information calculation |
-| A3, fresh totals versus all-site SSE | M28–40. V196–222. R92–114. In the local ablation shared channels exclude discretionary pairs while the local totals precede that exclusion | `fresh_block_shrinkage_error_bound` (183–206) uses raw contrast degrees and totals |
-| Theorem 2, common loss, shrinkage, A/B/C | V15, 35–57, 97–140, 221–239. Twelve fixed smooth anchors (`ANCHORS`), intercept penalty, smooth ridge, weighted centering and QR, pooled root, bounded working predictions | `fresh_block_shrinkage_error_bound`. Conditional mgfs, stopping, model discrepancy (5) and rates analytical |
-| Split support and forward check | V59–85, 158–173, 228–231. Degree counts, distinct sites, nomination, subsequent panel, route exclusions | Analytical selection scope. The alternative clipped-contrast fit is absent |
-| Section 10A, site blends (6) | V196–215, 234–239 for variance. M200–210 for bounded mean and deterministic branch | `section10a_site_blend_error_bound` (208–213), `section10a_mean_blend_error_bound` (215–218) |
-| Theorem 3, physical event and (7) | M35, R86–107. A231–235, 250–254. [Synthetic law](../benchmarks/synthetic_suite.py) 257–276 uses a numerical margin tolerance and Gaussian or shifted exponential errors | `margin_lipschitz_sqrt_and_floor` (222–236). Quantile interpretation analytical |
-| Predictive and design probabilities (9) | V13–14, 87–94, 106–110, 241–293, 336–346. Variance nodes, transformed site scale, conditional integrations, design-score mixture | Analytical Gaussian identities and numerical quadrature |
-| Logistic prior, bounded feature and (8) | V12, 301–314, 319–346. R86–107, 141–142, 153–154. Local ablation recomputes the training forecasts from the shared fit at V330–331 | Analytical product identity for the clipped single-call forecasts |
-| Section 11, direct decisions | V295–298, 315–317, 329–334. R153 reports unresolved selected designs | `section11_site_guard_soundness` (238–245). Simultaneous Hoeffding event analytical |
-| Realized and sharp scores (10), strict recurrence (11) | A4, 38–43. D64–118, 121–154, 165–176, 186–250. Strict coordinate comparisons, abstention, reconstruction and deletion values | `Legal` (492–494) and `W` (496–497) represent eligibility and the scaled envelope. The interval recurrence and witness existence are proved in the text |
-| A4, slate, horizon and local Gaussian approximation | A8–27, 217–254. M223–284. R66–85. Slate selection, objective scaling, funded actions, tangent and noise | Analytical experiment conditional on a fixed slate. Proposals and the objective-only ablation at A202–214, 246–249 are outside (12) |
-| Proposition 1, (12), binary labels and change of density | A49–63, 71–93, D98–118. Densities, feasible covering sets and openings | `architecture1_pointwise_density_change_and_binary_identity` (286–306). Conditional expectation and optimization analytical |
-| Discovery (15), Gaussian relaxation (16), convexity (13) | A45–93. V241–248 and M188–190 supply covariance inputs. Joint label draws and bit-set cell areas at A49–63, 79–82 | Analytical bivariate normal integral, chord and convex extension |
-| Marginal gains (17), retained plan and gap (14) | A95–101, 103–150, 151–159, 255–269. R146–150 aggregates the pre-comparison gaps | `convex_subgradient_optimality_gap` (308–317). The gradient and the budget linear minimum are derived analytically |
-| Proposition 2, (18)–(20) | A45–47, 65–66, 84–88, 161–200, 217–221, 259–269. R58–59, 79–85. Default interval four eligible policy steps starting at step zero, comparison requires two calls and an alternative | Analytical Gaussian conditioning, conditional paired concentration and threshold regret |
-| A5, Theorem 4, (23)–(24) | A29–43, D112–118, 186–236. Full paid report, coalesced normalized coordinates, strict antichain and probability cutoff | `grid_union_sandwich` (476–487), `witnessLower` (499–522), `reportUpper` (524–551) |
-| Theorem 4, (21)–(22) | A38–43, R133–139, 182–193, D64–95. Utility uses normalized coordinates, hypervolume uses raw coordinates | `theorem4_pathwise_dp_frontier_inequality` (584–613), `theorem4_utility_shortfall_identity` (616–619) |
-| Exclusive squares (25), GD counterexample | R180–193, P130–154, 169–205. T699–710 fixes the reported designs for the metric example. GD uses all feasible returns, GD after pruning and IGD use the pruned set | `theorem4_disjoint_square_igd_bound` (641–659) and `theorem4_gd_counterexample` (670–688). Square ownership and Euclidean conversion analytical |
-| Coupled recovery and execution domain | A8–36, 228–238. M200–209, 281–284. V295–298, 332–334. R65–69, 77–110, 133–145. R174–179 uses an independent evaluation bank for operational cases | Analytical strong laws, iterated-logarithm rate, guarded classification and coalescing. Uses (21) and (25) |
+| A1, precommitment and event counts | R26–35, R77–112, R133–145. M10–41. R43–54 uses a private model for a pending prefix treated as singletons | Sampling law and predictability are premises. Block identities below |
+| A2, reference and kernel | M59–87, M99–119, M127–135. Rounded Sobol nodes, SVD, Matérn projection, Gram solve, empirical center, scale and trend | `projection_leakage` (144–158), `orthogonal_projection_zero_leakage` (160–170). Gaussian conditioning analytical |
+| Theorem 1, mean and SSE merge | M21–37. Block centering M28–31, pooled SSE M32, count and mean M33–34, fresh contrasts M36–37 | `welford_block_sse_identity` (126–137). Means use a common integer scale |
+| Theorem 1, decomposition and (3) | M44–56, M121–135, M166–177. `compressed_nll` includes the contrast term omitted for fixed noise at M169 | `compressed_quadratic_decomposition` (110–121), `centered` (108). Determinants and integration analytical |
+| Theorem 1, precision and prediction | M136–181, M184–220. Inverse updates, rebuilds, deletion, covariance, trend screen and prediction | Fixed-model inverse and complexity analytical |
+| Theorem 1, (1), refit discrepancy | M82–97, M121–135, M166–181, M200–220. R113–131 refreshes model and noise weights | Fixed-feature comparator analytical |
+| Score, information and axes | V11, V16–32, V155–156, V186–201, V234–238. M184–186 gives the deletion residual in the score | Differentiation and expected information analytical |
+| A3, fresh totals and clean stream | M28–40, V203–243, R92–114, R122–131. Local totals precede the exclusion of discretionary pairs from shared fits | `fresh_block_shrinkage_error_bound` (183–206) takes raw totals and degrees |
+| Theorem 2, center and route A | V65–73, V103–117, V232–243. Pooled root, harmonic substitution, two pseudodegrees, inverse gamma | `fresh_block_shrinkage_error_bound` supplies the deterministic algebra of (4). KL, relative bound, concentration and rates analytical |
+| Theorem 2, B/C and (5) | V14, V34–56, V103–112, V118–147, V245–250. Frozen centers, smooth ridge, weighted centering, QR, damped Newton, prediction | Convexity, coercivity and discrepancy analytical |
+| Split selection and testing | V58–91, V150–184, V239–242. Child support, positive nomination gain, node-local panel, counter, e-value threshold and route exclusions | Martingale, truncation, Fatou and conditional error allocation analytical |
+| Site blends (6) | V207–231, V245–250. M200–210. Shared clipping, site weights and deterministic branches | `section10a_site_blend_error_bound` (208–213), `section10a_mean_blend_error_bound` (215–218) |
+| Theorem 3, physical event and (7) | M35, R86–107. [Synthetic law](../benchmarks/synthetic_suite.py) 257–276 evaluates a quantile margin with numerical tolerance and uses Gaussian or shifted exponential errors | `margin_lipschitz_sqrt_and_floor` (222–236). Quantile interpretation analytical |
+| Gaussian integrations (9) | V12–13, V93–100, V113–116, V261–304, V348–351. Site variance nodes and both integration orders | Gaussian identities and numerical quadrature analytical |
+| Probit shift and mixture (8) | V43–56, V312–324, V330–362. R86–107, R141–142, R153–154. V342–343 uses the shared stream for training rows and single-call forecasts | Convexity, Gaussian integration and telescoping product analytical |
+| Direct site decisions | V306–309, V326–328, V344–346. R153 counts unresolved admissions | `section11_site_guard_soundness` (238–245). Simultaneous Hoeffding event analytical |
+| Scores (10), recurrence (11) | A4, A38–44. D64–118, D121–154, D165–176, D186–250. Strict comparisons, abstention, reconstruction, deletion | `Legal` (492–494) and `W` (496–497) represent eligibility and the scaled envelope. Recurrence and witness existence analytical |
+| A4, slate and actions | A8–27, A195–223, M223–284, R65–85. M267–272 and A211–217 use the $.75$ boundary | Conditional slate experiment. Objective-only control at A180–192, A224–227 and constrained actions at A237–240 |
+| Marginal anchoring | A38–44, A46–48, A70–83, A208, A228–236. M188–190, M200–220, V252–259, V330–362 | Projection, independent components and normal quantile identity analytical |
+| Proposition 1, (12) | A50–64, A70–94, D98–118. Feasible covering sets, opening status, densities | `architecture1_pointwise_density_change_and_binary_identity` (286–306). Conditional expectation and optimization analytical |
+| Discovery (15), relaxation (16), convexity (13) | A46–94. Joint label draws A80–81, exact target cells A50–64, local-only restriction A82–83 | Bivariate normal integral, chord and convex extension analytical |
+| Marginal gains (17), retained plan and gap (14) | A96–159, A241–252. R146–150 aggregates pre-comparison gaps | `convex_subgradient_optimality_gap` (308–317). Gradient and budget linear minimum analytical |
+| Proposition 2, (18)–(20) | A46–48, A66–67, A85–94, A157–178, A195–199, A241–252. R58–59, R79–85, R141–150. Equal-cost immediate actions of opposite payment class use 32 paired draws | Gaussian conditioning, common baseline, paired concentration and decision error analytical |
+| A5, Theorem 4, (23)–(24) | A29–44, D112–118, D186–236. Full paid report, normalized coalescing, strict antichain and probability cutoff | `grid_union_sandwich` (476–487), `witnessLower` (499–522), `reportUpper` (524–551) |
+| Theorem 4, (21)–(22) | A38–44, R133–139, R182–193, D64–95. Utility uses normalized coordinates, hypervolume uses raw coordinates | `theorem4_pathwise_dp_frontier_inequality` (584–613), `theorem4_utility_shortfall_identity` (616–619) |
+| Exclusive squares (25), GD example | R180–193, P130–154, P169–205. T `test_returned_design_gd_includes_dominated_feasible_report` fixes the returned designs. GD includes all feasible returns, while pruned GD and IGD use the nondominated set | `theorem4_disjoint_square_igd_bound` (641–659), `theorem4_gd_counterexample` (670–688). Square ownership and metric conversion analytical |
+| Coupled recovery and execution domain | A8–36, A204–220. M200–209, M223–225, M281–284. V306–309, V344–346. R65–69, R77–110, R133–145. R169–178 evaluates operational reports after optimization | Strong laws, iterated-logarithm rate, guarded classification and coalescing analytical. Uses (21) and (25) |
 | Kernel dependency reports | `lean/SCAPTheorems.lean` 690–705 | Sixteen `#print axioms` commands, checked by `lean/test_lean_scap.py` |
 
 ### Reading the scaled statements

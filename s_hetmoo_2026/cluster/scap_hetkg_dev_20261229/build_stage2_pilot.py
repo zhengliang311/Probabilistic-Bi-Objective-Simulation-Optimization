@@ -1,4 +1,4 @@
-"""Build Stage-2A (competing routes A/B/C) & Stage-2B (winner ablations) Slurm-lease manifests."""
+"""Build Slurm-lease manifests for Stage-2A (A/B/C), Stage-2A R2 (A/C) and Stage-2B."""
 from __future__ import annotations
 
 import argparse
@@ -29,6 +29,7 @@ STAGE2A_CELLS = [
     ("HD-Spectral-30", 500),
 ]
 STAGE2A_ROUTES = ("SCAP-A", "SCAP-B", "SCAP-C")
+STAGE2A_R2_ROUTES = ("SCAP-A", "SCAP-C")
 SCAP_CORE_FILES = [
     "s_hetmoo_scap/__init__.py",
     "s_hetmoo_scap/mean_proposals.py",
@@ -79,10 +80,10 @@ def _lpt_pack(rows: list[dict], num_shards: int) -> list[dict]:
     return ordered
 
 
-def build_stage2a_items(num_shards: int = 60) -> list[dict]:
+def _stage2a_items(routes: tuple[str, ...], num_shards: int) -> list[dict]:
     rows = []
     for problem, budget in STAGE2A_CELLS:
-        for method in STAGE2A_ROUTES:
+        for method in routes:
             for seed in DEV_SEEDS:
                 rows.append(dict(
                     item_key=f"{problem}|B{budget}|{method}|s{seed}",
@@ -93,8 +94,16 @@ def build_stage2a_items(num_shards: int = 60) -> list[dict]:
                     n_oos=1000,
                     weight=_weight(problem, budget, method),
                 ))
-    assert len(rows) == 300 and len({r["item_key"] for r in rows}) == 300
+    assert len(rows) == len({r["item_key"] for r in rows}) == 100 * len(routes)
     return _lpt_pack(rows, num_shards)
+
+
+def build_stage2a_items(num_shards: int = 60) -> list[dict]:
+    return _stage2a_items(STAGE2A_ROUTES, num_shards)
+
+
+def build_stage2a_r2_items(num_shards: int = 40) -> list[dict]:
+    return _stage2a_items(STAGE2A_R2_ROUTES, num_shards)
 
 
 def build_stage2b_items(winner: str, num_shards: int = 90) -> list[dict]:
@@ -209,43 +218,51 @@ def pack_source_bundle(bundle_path: Path) -> dict[str, str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--phase", choices=("stage2a", "stage2b"), default="stage2a")
+    parser.add_argument("--phase", choices=("stage2a", "stage2a_r2", "stage2b"), default="stage2a")
     parser.add_argument("--winner", default="SCAP-A", help="Stage-2A winner route for Stage-2B ablations")
-    parser.add_argument("--shards", type=int, default=60)
+    parser.add_argument("--shards", type=int, help="Default 60, fixed at 40 for Stage-2A R2")
     parser.add_argument("--bundle-out", type=Path, default=None, help="Optional scratch .tar.gz output path")
     args = parser.parse_args()
+    r2 = args.phase == "stage2a_r2"
+    if r2 and args.shards not in (None, 40):
+        parser.error("stage2a_r2 requires 40 five-run shards")
+    if args.shards is None:
+        args.shards = 40 if r2 else 60
 
     src_sha, file_hashes = scap_source_sha256()
     man_dir = OUT_DIR / "manifests"
     man_dir.mkdir(parents=True, exist_ok=True)
 
-    if args.phase == "stage2a":
-        items = build_stage2a_items(args.shards)
+    if args.phase in ("stage2a", "stage2a_r2"):
+        routes = STAGE2A_R2_ROUTES if r2 else STAGE2A_ROUTES
+        items = build_stage2a_r2_items(args.shards) if r2 else build_stage2a_items(args.shards)
         panel = dict(
-            name=PROJECT, phase="stage2a", routes=list(STAGE2A_ROUTES),
+            name=PROJECT, phase=args.phase, routes=list(routes),
             dev_seeds=DEV_SEEDS, n_items=len(items), num_shards=args.shards,
             scap_source_sha256=src_sha, scap_files_sha256=file_hashes, items=items,
         )
-        man_path = man_dir / "stage2a_300_runs.json"
+        man_path = man_dir / f"{args.phase}_{len(items)}_runs.json"
         man_path.write_text(json.dumps(panel, indent=2) + "\n", encoding="utf-8")
-        tasks = _tasks_for_panel(panel, man_path.relative_to(ROOT).as_posix(), "stage2a", args.shards, canary=False)
-        (OUT_DIR / f"stage2a_{len(tasks)}_tasks.jsonl").write_text(
+        tasks = _tasks_for_panel(panel, man_path.relative_to(ROOT).as_posix(), args.phase, args.shards)
+        (OUT_DIR / f"{args.phase}_{len(tasks)}_tasks.jsonl").write_text(
             "".join(json.dumps(t) + "\n" for t in tasks), encoding="utf-8"
         )
         # 1-item remote canary (Microgrid-BESS-24 B=300 SCAP-A s=100, n_oos=1000)
         c_item = dict(next(it for it in items if it["item_key"] == "Microgrid-BESS-24|B300|SCAP-A|s100"), idx=0, shard_id=0)
+        canary = f"{args.phase}_canary"
         c_panel = dict(
-            name=PROJECT, phase="stage2a_canary", routes=["SCAP-A"],
+            name=PROJECT, phase=canary, routes=["SCAP-A"],
             dev_seeds=[100], n_items=1, num_shards=1,
             scap_source_sha256=src_sha, scap_files_sha256=file_hashes, items=[c_item],
         )
-        c_man = man_dir / "stage2a_canary_1_run.json"
+        c_man = man_dir / f"{canary}_1_run.json"
         c_man.write_text(json.dumps(c_panel, indent=2) + "\n", encoding="utf-8")
-        c_tasks = _tasks_for_panel(c_panel, c_man.relative_to(ROOT).as_posix(), "stage2a_canary", 1, canary=True)
-        (OUT_DIR / "stage2a_canary_1_task.jsonl").write_text(
+        c_tasks = _tasks_for_panel(c_panel, c_man.relative_to(ROOT).as_posix(), canary, 1, canary=True)
+        (OUT_DIR / f"{canary}_1_task.jsonl").write_text(
             "".join(json.dumps(t) + "\n" for t in c_tasks), encoding="utf-8"
         )
-        print(f"Stage-2A: {len(items)} runs -> {len(tasks)} shards; canary=1 run; src_sha={src_sha[:12]}")
+        label = "Stage-2A R2" if r2 else "Stage-2A"
+        print(f"{label}: {len(items)} runs -> {len(tasks)} shards; canary=1 run; src_sha={src_sha[:12]}")
     else:
         items = build_stage2b_items(args.winner, args.shards)
         panel = dict(

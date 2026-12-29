@@ -267,7 +267,7 @@ def proposals(archive, model, axes, p, rng):
     F, _ = model.predict(archive.u, np.arange(len(p)))
     order = np.lexsort((F[:, 1], F[:, 0]))
     front = order[np.diff(np.minimum.accumulate(F[order, 1]), prepend=np.inf) < 0]
-    boundary = np.argsort(abs(p-.5))[:16]
+    boundary = np.argsort(abs(p-.75))[:16]
     centers = np.column_stack((rng.choice(front, 1024), rng.choice(boundary, 1024))).ravel()
     local = archive.u[centers]
     effects = (model.transform[1:] @ model.coef).reshape(2, -1, 3)
