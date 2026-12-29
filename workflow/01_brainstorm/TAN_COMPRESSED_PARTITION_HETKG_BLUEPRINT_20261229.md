@@ -9,7 +9,7 @@
 
 ---
 
-## 1. Provenance, User Conception & Evolution Audit (Why We Pivot Now)
+## 1. Original Conception & Evolution Arc (Why We Pivot Now)
 
 ### 1.1 Original User Conception & Tan Ancestor Framework
 Reconstructed verbatim from Tan's completed Word manuscript (`Section1and2(20221021)-Tan.docx`, `Section3and4(20221021)-Tan.docx`, `Section5and6(20221021)-Tan.docx`; MATLAB implementation in `Multiobj-KG_Tan/*.m`) and all three historical Codex threads archived under `reviews/codex_history_archive_20261227/`:
