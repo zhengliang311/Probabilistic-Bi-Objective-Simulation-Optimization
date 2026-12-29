@@ -20,19 +20,68 @@ PUBLISHED_BASELINES = (
 )
 
 
+def _expected_shards(manifest: dict) -> dict[str, dict]:
+    """Reconstruct exact manifest-defined shard tags, ranges, and ordered keys."""
+    items = manifest["items"]
+    num_shards = int(manifest["num_shards"])
+    shards = {}
+    for j in range(num_shards):
+        chunk = [it for it in items if int(it["shard_id"]) == j]
+        if not chunk:
+            continue
+        start = int(chunk[0]["idx"])
+        end = int(chunk[-1]["idx"]) + 1
+        tag = f"shard_{j:03d}_{start:04d}_{end:04d}"
+        shards[tag] = dict(
+            start=start,
+            end=end,
+            n_expected=len(chunk),
+            item_keys=[it["item_key"] for it in chunk],
+        )
+    return shards
+
+
 def load_and_verify(manifest_path: Path, results_dir: Path) -> tuple[dict, list[dict], dict]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     expected_keys = {it["item_key"]: it for it in manifest["items"]}
+    expected_shards = _expected_shards(manifest)
     expected_sha = manifest["scap_source_sha256"]
+    expected_phase = manifest["phase"]
 
     rows: list[dict] = []
     seen: set[str] = set()
     errors: list[str] = []
     receipts = sorted(results_dir.glob("shard_*.receipt.json"))
     valid_receipts = 0
+    seen_shards: set[str] = set()
 
     for rp in receipts:
         rc = json.loads(rp.read_text(encoding="utf-8"))
+        tag = rc.get("shard_tag")
+        exp_sh = expected_shards.get(tag)
+        if exp_sh is None:
+            errors.append(f"Unexpected shard receipt {rp.name} (tag={tag})")
+            continue
+        if tag in seen_shards:
+            errors.append(f"Duplicate shard tag {tag}")
+            continue
+        seen_shards.add(tag)
+
+        # Strict receipt metadata validation against manifest
+        if rc.get("phase") != expected_phase:
+            errors.append(f"Phase mismatch in {rp.name}: {rc.get('phase')} != {expected_phase}")
+            continue
+        if rc.get("scap_source_sha256") != expected_sha:
+            errors.append(f"Source SHA mismatch in {rp.name}")
+            continue
+        if (int(rc.get("start", -1)) != exp_sh["start"]
+            or int(rc.get("end", -1)) != exp_sh["end"]
+            or int(rc.get("n_expected", -1)) != exp_sh["n_expected"]
+            or int(rc.get("n_completed", -1)) != exp_sh["n_expected"]
+            or rc.get("item_keys") != exp_sh["item_keys"]):
+            errors.append(f"Receipt range/count/keys mismatch in {rp.name}")
+            continue
+
         jp = results_dir / rc["jsonl_file"]
         if not jp.exists():
             errors.append(f"Missing JSONL {rc['jsonl_file']}")
@@ -41,68 +90,85 @@ def load_and_verify(manifest_path: Path, results_dir: Path) -> tuple[dict, list[
         if hashlib.sha256(raw).hexdigest() != rc["jsonl_sha256"]:
             errors.append(f"SHA mismatch for {rc['jsonl_file']}")
             continue
-        if rc.get("scap_source_sha256") != expected_sha:
-            errors.append(f"Source SHA mismatch in {rp.name}")
-            continue
         shard_rows = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
-        if len(shard_rows) != rc["n_expected"]:
-            errors.append(f"Row count mismatch in {rp.name}: {len(shard_rows)} vs {rc['n_expected']}")
+        if len(shard_rows) != exp_sh["n_expected"]:
+            errors.append(f"Row count mismatch in {rp.name}: {len(shard_rows)} vs {exp_sh['n_expected']}")
             continue
-        valid_receipts += 1
+        if [r.get("item_key") for r in shard_rows] != exp_sh["item_keys"]:
+            errors.append(f"Row key ordering mismatch in {rp.name}")
+            continue
+
+        shard_ok = True
         for r in shard_rows:
             k = r["item_key"]
+            exp = expected_keys[k]
             if k in seen:
                 errors.append(f"Duplicate item_key {k}")
+                shard_ok = False
                 continue
-            if k not in expected_keys:
-                errors.append(f"Unexpected item_key {k}")
-                continue
-            if int(r["seed"]) not in DEV_SEED_ALLOWLIST:
-                errors.append(f"Disallowed seed in {k}")
-                continue
-            if int(r["total_evals"]) != int(r["budget"]):
-                errors.append(f"Budget mismatch in {k}: {r['total_evals']} != {r['budget']}")
+            if (r.get("scap_source_sha256") != expected_sha
+                or int(r.get("idx", -1)) != int(exp["idx"])
+                or r.get("problem") != exp["problem"]
+                or int(r.get("budget", -1)) != int(exp["budget"])
+                or r.get("method") != exp["method"]
+                or int(r.get("seed", -1)) != int(exp["seed"])
+                or int(r.get("n_oos", -1)) != int(exp["n_oos"])
+                or int(r["seed"]) not in DEV_SEED_ALLOWLIST
+                or int(r["total_evals"]) != int(exp["budget"])):
+                errors.append(f"Row identity/budget mismatch in {k}")
+                shard_ok = False
                 continue
             seen.add(k)
             rows.append(r)
+        if shard_ok:
+            valid_receipts += 1
 
+    missing_shards = sorted(set(expected_shards) - seen_shards)
+    if missing_shards:
+        errors.append(f"Missing {len(missing_shards)} shards (first 5: {missing_shards[:5]})")
     missing = sorted(set(expected_keys) - seen)
     if missing:
         errors.append(f"Missing {len(missing)} items (first 5: {missing[:5]})")
 
     cert = dict(
-        phase=manifest["phase"],
+        phase=expected_phase,
         scap_source_sha256=expected_sha,
+        expected_shards=len(expected_shards),
+        valid_receipts=valid_receipts,
+        receipts_found=len(receipts),
         expected_items=len(expected_keys),
         valid_items=len(rows),
-        receipts_found=len(receipts),
-        valid_receipts=valid_receipts,
         missing_count=len(missing),
         errors=errors,
-        complete=(not errors and len(rows) == len(expected_keys)),
+        complete=(not errors and len(rows) == len(expected_keys) and valid_receipts == len(expected_shards)),
     )
     return manifest, rows, cert
 
 
-def load_frozen_baselines() -> dict[tuple[str, int, str], dict]:
+def load_frozen_baselines() -> tuple[dict[tuple[str, int, str], dict], str]:
     fh_path = ROOT / "s_hetmoo_cov" / "verification" / "fh_dev.json"
     if not fh_path.exists():
-        return {}
+        return {}, "unavailable"
     fh = json.loads(fh_path.read_text(encoding="utf-8"))
+    hv_units = str(fh.get("hv_units", "Physical feasible HV (ops) / HV ratio (synthetic)"))
     out = {}
     for c in fh.get("cells", []):
         m = c.get("method")
         if m in PUBLISHED_BASELINES:
+            u_cov = c.get("u_cov_mean", c.get("u_cov"))
+            hv = c.get("hv_mean", c.get("hv"))
+            cvr = c.get("cvr_mean", c.get("cvr"))
+            u_excl = c.get("u_excl_mean", c.get("u_excl", np.nan))
             out[(c["problem"], int(c["budget"]), m)] = dict(
-                u_cov=float(c["u_cov"]),
-                hv=float(c["hv"]),
-                cvr=float(c["cvr"]),
-                u_excl=float(c.get("u_excl", np.nan)),
+                u_cov=float(u_cov),
+                hv_disp=float(hv),
+                cvr=float(cvr),
+                u_excl=float(u_excl),
             )
-    return out
+    return out, hv_units
 
 
-def summarize(manifest: dict, rows: list[dict], cert: dict, baselines: dict) -> tuple[dict, str]:
+def summarize(manifest: dict, rows: list[dict], cert: dict, baselines: dict, hv_units: str) -> tuple[dict, str]:
     groups = defaultdict(list)
     for r in rows:
         groups[(r["problem"], int(r["budget"]), r["method"])].append(r)
@@ -118,13 +184,16 @@ def summarize(manifest: dict, rows: list[dict], cert: dict, baselines: dict) -> 
             rs = groups.get((prob, bud, m), [])
             if not rs:
                 continue
-            hv_vals = [r["hv_ratio"] if r["hv_ratio"] is not None else r["hv"] for r in rs]
+            is_synth = rs[0]["hv_ratio"] is not None
+            hv_disp_vals = [r["hv_ratio"] if is_synth else r["hv"] for r in rs]
             entry[m] = dict(
                 n=len(rs),
                 u_cov=float(np.mean([r["u_cov"] for r in rs])),
                 u_cov_sd=float(np.std([r["u_cov"] for r in rs], ddof=1)) if len(rs) > 1 else 0.0,
-                hv_disp=float(np.mean(hv_vals)),
+                hv_disp=float(np.mean(hv_disp_vals)),
+                hv_disp_unit="hv_ratio" if is_synth else "physical_hv",
                 hv_raw=float(np.mean([r["hv"] for r in rs])),
+                hv_ratio=float(np.mean([r["hv_ratio"] for r in rs])) if is_synth else None,
                 cvr=float(np.mean([r["cvr"] for r in rs])),
                 gd_feas=float(np.mean([r["gd_feas"] for r in rs])) if rs[0]["gd_feas"] is not None else None,
                 igd_feas=float(np.mean([r["igd_feas"] for r in rs])) if rs[0]["igd_feas"] is not None else None,
@@ -134,79 +203,89 @@ def summarize(manifest: dict, rows: list[dict], cert: dict, baselines: dict) -> 
                 pairs=float(np.mean([r["n_fresh_pairs"] for r in rs])),
                 kg_flips=float(np.mean([r["kg_flips"] for r in rs])),
                 n_rep=float(np.mean([r["n_reported"] for r in rs])),
-                per_seed={str(r["seed"]): dict(u_cov=r["u_cov"], hv=r["hv_ratio"] if r["hv_ratio"] is not None else r["hv"], cvr=r["cvr"]) for r in rs},
+                per_seed={
+                    str(r["seed"]): dict(
+                        u_cov=r["u_cov"],
+                        hv_disp=r["hv_ratio"] if is_synth else r["hv"],
+                        hv_raw=r["hv"],
+                        cvr=r["cvr"],
+                    )
+                    for r in rs
+                },
             )
-        # Attach frozen baselines if available for this cell
-        base_entry = {}
-        for bm in PUBLISHED_BASELINES:
-            if (prob, bud, bm) in baselines:
-                base_entry[bm] = baselines[(prob, bud, bm)]
-        cell_table[ckey] = dict(problem=prob, budget=bud, methods=entry, frozen_baselines=base_entry)
+        base_entry = {bm: baselines[(prob, bud, bm)] for bm in PUBLISHED_BASELINES if (prob, bud, bm) in baselines}
+        cell_table[ckey] = dict(
+            problem=prob,
+            budget=bud,
+            methods=entry,
+            frozen_baselines=base_entry,
+            has_all_6_baselines=(len(base_entry) == len(PUBLISHED_BASELINES)),
+        )
 
-    # Route ranking & LOSO stability for Stage-2A competing routes
+    # Full competing-route ranking & LOSO stability strictly on complete multi-route panels
     route_summary = {}
     routes = [m for m in ("SCAP-A", "SCAP-B", "SCAP-C") if m in methods]
-    if routes:
+    all_seeds_present = all(
+        all(len(groups.get((p, b, r), [])) == len(DEV_SEED_ALLOWLIST) for r in routes)
+        for p, b in cells
+    )
+    if len(routes) >= 2 and all_seeds_present:
         ranks = defaultdict(list)
         loso_means = {s: defaultdict(list) for s in DEV_SEED_ALLOWLIST}
         beats_all_ext_u = defaultdict(int)
         beats_all_ext_cells = 0
         for prob, bud in cells:
-            ckey = f"{prob}|B{bud}"
-            ct = cell_table[ckey]
-            scores = [(ct["methods"][r]["u_cov"], r) for r in routes if r in ct["methods"]]
-            if len(scores) == len(routes):
-                ordered = sorted(scores, key=lambda x: -x[0])
-                for pos, (_, r) in enumerate(ordered, 1):
-                    ranks[r].append(pos)
-            if ct["frozen_baselines"]:
+            ct = cell_table[f"{prob}|B{bud}"]
+            ordered = sorted([(ct["methods"][r]["u_cov"], r) for r in routes], key=lambda x: -x[0])
+            for pos, (_, r) in enumerate(ordered, 1):
+                ranks[r].append(pos)
+            if ct["has_all_6_baselines"]:
                 beats_all_ext_cells += 1
                 best_ext_u = max(v["u_cov"] for v in ct["frozen_baselines"].values())
                 for r in routes:
-                    if r in ct["methods"] and ct["methods"][r]["u_cov"] > best_ext_u:
+                    if ct["methods"][r]["u_cov"] > best_ext_u:
                         beats_all_ext_u[r] += 1
             for s in DEV_SEED_ALLOWLIST:
                 for r in routes:
-                    if r in ct["methods"]:
-                        vals = [v["u_cov"] for sk, v in ct["methods"][r]["per_seed"].items() if int(sk) != s]
-                        if vals:
-                            loso_means[s][r].append(float(np.mean(vals)))
+                    vals = [v["u_cov"] for sk, v in ct["methods"][r]["per_seed"].items() if int(sk) != s]
+                    loso_means[s][r].append(float(np.mean(vals)))
         for r in routes:
-            all_u = [cell_table[f"{p}|B{b}"]["methods"][r]["u_cov"] for p, b in cells if r in cell_table[f"{p}|B{b}"]["methods"]]
-            all_cvr = [cell_table[f"{p}|B{b}"]["methods"][r]["cvr"] for p, b in cells if r in cell_table[f"{p}|B{b}"]["methods"]]
-            all_t = [cell_table[f"{p}|B{b}"]["methods"][r]["wall_sec"] for p, b in cells if r in cell_table[f"{p}|B{b}"]["methods"]]
-            ops_u = [cell_table[f"{p}|B{b}"]["methods"][r]["u_cov"] for p, b in cells if p in ("ED-Staff-24", "Microgrid-BESS-24") and r in cell_table[f"{p}|B{b}"]["methods"]]
+            all_u = [cell_table[f"{p}|B{b}"]["methods"][r]["u_cov"] for p, b in cells]
+            all_cvr = [cell_table[f"{p}|B{b}"]["methods"][r]["cvr"] for p, b in cells]
+            all_t = [cell_table[f"{p}|B{b}"]["methods"][r]["wall_sec"] for p, b in cells]
+            ops_u = [cell_table[f"{p}|B{b}"]["methods"][r]["u_cov"] for p, b in cells if p in ("ED-Staff-24", "Microgrid-BESS-24")]
             route_summary[r] = dict(
                 mean_u_cov=float(np.mean(all_u)),
                 ops_mean_u_cov=float(np.mean(ops_u)) if ops_u else None,
                 mean_cvr=float(np.mean(all_cvr)),
                 mean_wall_sec=float(np.mean(all_t)),
                 max_wall_sec=float(max(r_row["wall_time_sec"] for r_row in rows if r_row["method"] == r)),
-                mean_within_cell_rank=float(np.mean(ranks[r])) if ranks[r] else None,
+                mean_within_cell_rank=float(np.mean(ranks[r])),
                 beats_all_6_frozen_baselines_u_cov=f"{beats_all_ext_u[r]}/{beats_all_ext_cells}",
                 loso_u_cov={str(s): float(np.mean(loso_means[s][r])) for s in DEV_SEED_ALLOWLIST},
             )
 
-    summary = dict(certificate=cert, route_summary=route_summary, cells=cell_table)
+    summary = dict(certificate=cert, hv_disp_units=hv_units, route_summary=route_summary, cells=cell_table)
 
-    # Render crisp markdown report
     lines = [
         f"# SCAP-HetKG {manifest['phase'].upper()} HPC Verified Summary",
         "",
         f"- **Source SHA-256**: `{cert['scap_source_sha256']}`",
-        f"- **Merge Certificate**: `complete={cert['complete']}` (`{cert['valid_items']}/{cert['expected_items']}` items, `{cert['valid_receipts']}/{cert['receipts_found']}` valid receipts, errors={len(cert['errors'])})",
+        f"- **Merge Certificate**: `complete={cert['complete']}` (`{cert['valid_items']}/{cert['expected_items']}` items, `{cert['valid_receipts']}/{cert['expected_shards']}` expected shards valid, errors={len(cert['errors'])})",
+        f"- **HV Display Units**: {hv_units}",
         "",
     ]
     if route_summary:
         lines.extend([
             "## 1. Competing-Route Summary (Dev Seeds 100..104)",
             "",
-            "| Route | Mean $U_{\\mathrm{cov}}$ (20 cells) | Ops Mean $U_{\\mathrm{cov}}$ (6 cells) | Mean CVR | Mean Rank (1=best) | Beats Best of 6 Frozen Baselines ($U_{\\mathrm{cov}}$) | Mean Wall (s) | Max Wall (s) |",
+            "| Route | Mean $U_{\\mathrm{cov}}$ | Ops Mean $U_{\\mathrm{cov}}$ | Mean CVR | Mean Rank (1=best) | Beats Best of All 6 Frozen Baselines ($U_{\\mathrm{cov}}$) | Mean Wall (s) | Max Wall (s) |",
             "| :--- | ---: | ---: | ---: | ---: | :---: | ---: | ---: |",
         ])
         for r, st in route_summary.items():
+            ops_str = f"{st['ops_mean_u_cov']:+.5f}" if st["ops_mean_u_cov"] is not None else "—"
             lines.append(
-                f"| `{r}` | {st['mean_u_cov']:+.5f} | {st['ops_mean_u_cov']:+.5f} | {st['mean_cvr']:.4f} | "
+                f"| `{r}` | {st['mean_u_cov']:+.5f} | {ops_str} | {st['mean_cvr']:.4f} | "
                 f"{st['mean_within_cell_rank']:.2f} | **{st['beats_all_6_frozen_baselines_u_cov']}** | "
                 f"{st['mean_wall_sec']:.1f} | {st['max_wall_sec']:.1f} |"
             )
@@ -224,16 +303,20 @@ def summarize(manifest: dict, rows: list[dict], cert: dict, baselines: dict) -> 
         for m in methods:
             if m in ct["methods"]:
                 st = ct["methods"][m]
-                row_cells.append(f"{st['u_cov']:+.4f} (HV={st['hv_disp']:.3f}, CVR={st['cvr']:.2f})")
+                tag = "HVr" if st["hv_disp_unit"] == "hv_ratio" else "HV"
+                row_cells.append(f"{st['u_cov']:+.4f} ({tag}={st['hv_disp']:.3f}, CVR={st['cvr']:.2f})")
             else:
                 row_cells.append("—")
-        if ct["frozen_baselines"]:
+        if ct["has_all_6_baselines"]:
             best_m, best_v = max(ct["frozen_baselines"].items(), key=lambda kv: kv[1]["u_cov"])
             best_str = f"{best_v['u_cov']:+.4f} (`{best_m}`)"
-            sh = ct["frozen_baselines"].get("SHetKG")
-            sh_str = f"{sh['u_cov']:+.4f} (HV={sh['hv']:.3f}, CVR={sh['cvr']:.2f})" if sh else "—"
+            sh = ct["frozen_baselines"]["SHetKG"]
+            sh_str = f"{sh['u_cov']:+.4f} (HV={sh['hv_disp']:.3f}, CVR={sh['cvr']:.2f})"
+        elif ct["frozen_baselines"]:
+            best_str = f"*(partial {len(ct['frozen_baselines'])}/6 baselines)*"
+            sh_str = "—"
         else:
-            best_str, sh_str = "*(B=800 synth)*", "—"
+            best_str, sh_str = "*(no frozen baseline cell)*", "—"
         lines.append(f"| `{prob} B={bud}` | " + " | ".join(row_cells) + f" | {best_str} | {sh_str} |")
     return summary, "\n".join(lines) + "\n"
 
@@ -246,18 +329,19 @@ def main() -> None:
     args = parser.parse_args()
 
     manifest, rows, cert = load_and_verify(ROOT / args.manifest, Path(args.results_dir))
-    baselines = load_frozen_baselines()
-    summary, md = summarize(manifest, rows, cert, baselines)
-
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     phase = manifest["phase"]
     (out_dir / f"MERGE_CERTIFICATE_{phase.upper()}.json").write_text(json.dumps(cert, indent=2) + "\n", encoding="utf-8")
+    if not cert["complete"]:
+        print(json.dumps(cert, indent=2))
+        sys.exit(2)
+
+    baselines, hv_units = load_frozen_baselines()
+    summary, md = summarize(manifest, rows, cert, baselines, hv_units)
     (out_dir / f"{phase}_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     (out_dir / f"{phase}_report.md").write_text(md, encoding="utf-8")
     print(md)
-    if not cert["complete"]:
-        sys.exit(2)
 
 
 if __name__ == "__main__":

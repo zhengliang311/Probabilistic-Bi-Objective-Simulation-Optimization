@@ -105,14 +105,23 @@ def main() -> None:
     jsonl_path = out_dir / f"{args.shard_tag}.jsonl"
     receipt_path = out_dir / f"{args.shard_tag}.receipt.json"
 
-    # Resume cleanly from already-written lines inside this shard if restarted
+    # Resume cleanly from already-written lines inside this shard only if ALL item identity fields match
+    expected_by_key = {it["item_key"]: it for it in items}
     done: dict[str, dict] = {}
     if jsonl_path.exists():
         for line in jsonl_path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
             row = json.loads(line)
-            if row.get("scap_source_sha256") == actual_sha:
+            exp = expected_by_key.get(row.get("item_key"))
+            if (exp is not None
+                and row.get("scap_source_sha256") == actual_sha
+                and int(row.get("idx", -1)) == int(exp["idx"])
+                and row.get("problem") == exp["problem"]
+                and int(row.get("budget", -1)) == int(exp["budget"])
+                and row.get("method") == exp["method"]
+                and int(row.get("seed", -1)) == int(exp["seed"])
+                and int(row.get("n_oos", -1)) == int(exp["n_oos"])):
                 done[row["item_key"]] = row
 
     t0 = perf_counter()
