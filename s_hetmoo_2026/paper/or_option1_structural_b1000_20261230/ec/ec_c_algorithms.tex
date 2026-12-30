@@ -1,0 +1,54 @@
+% =============================================================================
+% EC SECTION C: COMPLETE ALGORITHMIC SPECIFICATIONS AND STUDY 1 TRANSITION
+% =============================================================================
+\section{Complete Algorithmic Specifications and Study~1 Transition Law}
+\label{sec:algorithms}
+
+Algorithm~\ref{alg:inside_outside} in the main text specifies the $O(m^3)$-time, $O(m^2)$-space inside-outside all-deletions dynamic program for single-charge coverage $W$. Here we present the companion $O(m^2 \log m)$-time, $O(m^2)$-space forward-backward monotone convex hull trick (CHT) algorithm for the two-witness exclusive lower bound $L_2$ (Theorem~\ref{thm:all_deletions}(ii), and identically for the neutral two-witness score $W_2$ upon replacing $\max(p_i, p_j)$ with $\max(q_i, q_j)$), followed by the exact coupled transition specification and supporting crossing-tail experts used in Study~1 (Section~\ref{sec:exp_mg}).
+
+\subsection{Monotone-CHT All-Deletions Dynamic Program for \texorpdfstring{$L_2$}{L2}}
+\label{sec:alg_cht}
+
+\begin{algorithm}[htbp]
+\caption{Exact $O(m^2 \log m)$ Forward-Backward Monotone-CHT All-Deletions DP for $L_2$}
+\label{alg:cht_l2}
+\begin{algorithmic}[1]
+\Require Archive coordinates $(x_i, y_i)_{i \in \Acal}$, marginals $(p_i)_{i \in \Acal}$, risk tolerance $\beta \in (0, 1]$ (normalized in \texttt{float64}).
+\Ensure Optimal value $L_2^*(p)$, optimal strict antichain $S^*$, and all deletion values $(d_i^{L_2})_{i \in \Acal}$.
+\State Filter eligible in-box sites $\{i \in \Acal : p_i \ge 1 - \beta,\; x_i < 1,\; y_i < 1\}$ (retaining zero-weight sites $p_i = 1 - \beta$, as two zero-weight sites with positive overlap $I > 0$ earn $c I > 0$ under $L_2$ whenever $\beta < 1$); sort by $(x_k \uparrow, y_k \downarrow, p_k \downarrow, \text{id}_k \uparrow)$ into indices $1, \dots, m$, with sentinels $0 = (-\infty, 1, p_0 = 0)$ and $m+1 = (1, -\infty, p_{m+1} = 0)$. Handle $m = 0$ immediately (return $0, \emptyset, \mathbf{0}$).
+\State Compute $q_k = (p_k - (1 - \beta))/\beta$ for $k = 1, \dots, m$.
+\State Initialize forward table $F[a, b] \leftarrow -\infty$ and backward table $B[a, b] \leftarrow -\infty$; set $F[0, k] \leftarrow 0$ for $k \in \{1, \dots, m+1\}$ and $B[j, m+1] \leftarrow 0$ for $j \in \{0, \dots, m\}$.
+\For{$j = 1, \dots, m$} \Comment{Forward pass via monotone upper-envelope CHT}
+    \State For each $i < j$ with $i \prec j$, set density $s_{ij} \leftarrow (y_i - y_j) q_j + (1 - y_i) \max(p_i, p_j)$ (so $s_{0j} = (1 - y_j) q_j$).
+    \State Sort lines $w \mapsto F[i, j] + s_{ij} w$ by increasing slope $s_{ij}$; for equal slopes retain the maximal intercept with deterministic tie-breaking by sorted index, and build upper convex hull $\mathcal{H}_j^{\mathrm{fwd}}$.
+    \For{each $\ell > j$ with $j \prec \ell$ sorted by increasing width $w_{j\ell} = x_\ell - x_j$}
+        \State Query $\mathcal{H}_j^{\mathrm{fwd}}$ at $w = w_{j\ell}$ to set $F[j, \ell] \leftarrow \max_{i \prec j} \{F[i, j] + w_{j\ell} s_{ij}\}$ and record predecessor $\mathrm{prev}[j, \ell]$.
+    \EndFor
+\EndFor
+\For{$j = m, m-1, \dots, 1$} \Comment{Symmetric bilinear backward pass via monotone CHT}
+    \State Sort lines $s \mapsto B[j, \ell] + w_{j\ell} s$ over $\ell \succ j$ by increasing slope $w_{j\ell} = x_\ell - x_j$ (retaining maximal intercept on equal slopes), and build upper convex hull $\mathcal{H}_j^{\mathrm{bwd}}$.
+    \For{each $i < j$ with $i \prec j$ sorted by increasing density $s_{ij}$}
+        \State Query $\mathcal{H}_j^{\mathrm{bwd}}$ at $s = s_{ij}$ to set $B[i, j] \leftarrow \max_{\ell \succ j} \{B[j, \ell] + s_{ij} w_{j\ell}\}$.
+    \EndFor
+\EndFor
+\State Set $L_2^* \leftarrow \max_{0 \le j \le m} F[j, m+1]$ with maximizer $j^*$ (breaking terminal-edge score ties deterministically by smallest sorted index $j$); if $j^* = 0$ set $S^* \leftarrow \emptyset$, otherwise trace back through $\mathrm{prev}[\cdot, \cdot]$ from $(j^*, m+1)$ until sentinel $0$.
+\State Initialize jump table $M[a, b] \leftarrow -\infty$; for all $0 \le a < b \le m+1$ with $a \prec b$, set $M[a, b] \leftarrow F[a, b] + B[a, b]$ (yielding boundary entries $M[0, b] = B[0, b]$, $M[a, m+1] = F[a, m+1]$, and $M[0, m+1] = 0$).
+\State Compute two-dimensional prefix maxima along $a$ and suffix maxima along $b$ of $M$ to extract $d_u^{L_2} \leftarrow \max_{0 \le a < u < b \le m+1} M[a, b]$ for $u = 1, \dots, m$; map back to original archive IDs and set $d_i^{L_2} \leftarrow L_2^*$ for ineligible $i \in \Acal$.
+\State \Return $(L_2^*, S^*, (d_i^{L_2})_{i \in \Acal})$.
+\end{algorithmic}
+\end{algorithm}
+
+Including $O(n)$ input filtering and original-index output mapping, Algorithm~\ref{alg:inside_outside} (Main Text) runs in $O(n + m^3)$ time and $O(n + m^2)$ space, and Algorithm~\ref{alg:cht_l2} runs in $O(n + m^2 \log(m+1))$ time and $O(n + m^2)$ space. On vectorized numerical hardware, Algorithm~\ref{alg:inside_outside}'s inner loops over fixed gap $g = b - a$ operate on contiguous strided views of $D[a, k]$ and $D[k, b]$, while pivot weights factor into precomputed height $(y_a - y_k)$ and weighted-width $q_k(x_b - x_k)$ arrays. Our reference $L_2$ implementation accelerates Algorithm~\ref{alg:cht_l2} via safe envelope pruning, direct small-branch transitions, binary hull search, and optimal-path deletion sweeps (since deleting any site outside $S^*$ leaves $L_2^*$ unchanged) without altering exactness. Once either Algorithm~\ref{alg:inside_outside} (Main Text) or Algorithm~\ref{alg:cht_l2} returns $(V, S^*, (d_i)_{i \in \Acal})$, exact pair exclusion for $(i, j)$ requires one comparison $V_{\neg(i \land j)} = \max(d_i, d_j)$, and exact cross-group exclusion between site $i$ and a substitute group $G \subseteq \Acal$ requires one restricted archive solve $V(\Acal \setminus G)$ (unless cached) followed by $\max(d_i, V(\Acal \setminus G))$.
+
+\FloatBarrier
+\subsection{Coupled Posterior State Transition, Locked Repricing, and Crossing Experts}
+\label{sec:alg_study1}
+
+To ensure every row of Table~\ref{tab:mg_intervention} is fully reconstructible from the mathematical specification and stored state $s$, we detail the one-step coupled transition used in Study~1 (Section~\ref{sec:exp_mg}). State $s$ records the $n$ evaluated designs, their predictive normalized objective means $(f_{i,1}, f_{i,2})$, marginal feasibility probabilities $p_i$, and fitted surrogate transition parameters (held fixed across the one-step hypothetical update without hyperparameter retraining) for every candidate site $j$ and admissible replication horizon $b \in \mathcal{B}$: specifically, $\mathcal{B} = \{1, 2, 4\}$ across $1{,}779$ candidate sites ($5{,}337$ actions) at $N = 800$, and $\mathcal{B} = \{1, 2, 4, 8\}$ across $1{,}816$ candidate sites ($7{,}264$ actions) at $N = 1{,}000$, with zero-based action index $a(j, b) = |\mathcal{B}| \cdot j + \mathrm{pos}_{\mathcal{B}}(b)$ where $\mathrm{pos}_{\mathcal{B}}(b) \in \{0, \dots, |\mathcal{B}| - 1\}$ indexes $\mathcal{B}$ in increasing order. For each QMC draw $Z = (Z_1, Z_2, Z_3) \sim \mathcal{N}(0, I_3)$ (shared across rules and actions within each scramble):
+\begin{enumerate}[leftmargin=2em,itemsep=2pt]
+    \item \emph{Coupled objective-coordinate transition:} For each objective coordinate $o \in \{1, 2\}$ and each evaluated site $i \in \Acal$, let $C_{ij,o}$ denote the fitted predictive covariance between designs $i$ and $j$, $v_{j,o}$ the latent predictive variance at $j$, and $\sigma_{j,o}^2$ the per-replication noise variance at $j$. The updated coordinate is $f'_{i,o}(Z_o) = f_{i,o} + C_{ij,o} Z_o / \sqrt{v_{j,o} + \sigma_{j,o}^2 / b}$ (with slope $0$ if the denominator vanishes). If action $(j, b)$ repeats an evaluated site $j \in \Acal$, its existing row updates in place; if $(j, b)$ opens a new site $j \notin \Acal$, the candidate is appended to $\Acal_a = \Acal \cup \{j\}$ with updated coordinate $f'_{j,o}(Z_o) = f_{j,o} + s_{jb,o} Z_o$, where $s_{jb,o} = v_{j,o} / \sqrt{v_{j,o} + \sigma_{j,o}^2 / b}$ (with $s_{jb,o} = 0$ if the denominator vanishes) is the ex-ante standard deviation of the updated predictive mean for objective $o$ after $b$ replications at $j$.
+    \item \emph{Coupled feasibility-probability transition:} Every site $i \in \Acal_a$ updates its marginal probability $p_i$ to $P_i'(Z_3)$ via \eqref{eq:coupled_rank_update} using stored probit loading $a_i$ (or own loading $\rho_{jb}$ for $i = j$). Eligibility ($P_i' \ge c$ and $f'_{i,1}, f'_{i,2} < 1$) and strict order $\prec$ are recomputed after every draw. The single-site frozen-archive rule holds both coordinates and probabilities fixed for every competing paid site $i \in \Acal \setminus \{j\}$ while reoptimizing portfolios fully.
+    \item \emph{Locked neutral repricing, pre-state coefficients, and deterministic witness tie-breaking:} Under locked neutral repricing, pre-state evaluation uses the stored pre-state legacy witness when available, and each post-draw state $s'_a(Z)$ computes a deterministic $L_2$-optimal report $S^*_{L_2}$ via Algorithm~\ref{alg:cht_l2}—resolving predecessor ties by sorted index order, upper-envelope breakpoint ties by steeper slope, and terminal-edge ties by smallest sorted index $j^*$ (necessary because distinct $L_2$-tied optima can carry different neutral scores $W_2$)—before evaluating $V_{\mathrm{lock}} = W_2(S^*_{L_2})$ via \eqref{eq:neutral_l2_def}. Whenever $b_A \ne b_B$, both pre-state and post-state values enter $\Delta_R$ in \eqref{eq:named_contrast_def}, with pre-state coefficient $-(b_A^{-1} - b_B^{-1})$ equal to $-1/2$ in Panel~A ($(b_A, b_B) = (1, 2)$), $-3/8$ in Panel~B ($(2, 8)$), and $-7/8$ in Panel~C ($(1, 8)$).
+\end{enumerate}
+
+Finally, for the supporting single-call exceedance diagnostics in Section~\ref{sec:exp_design} and Table~\ref{tab:prequential}, expert $G$ predicts single-draw constraint exceedance probabilities $\Prob(G(x_s, \xi_s) > \tau)$ directly from the heteroscedastic Gaussian-process predictive normal distribution, whereas expert $T$ applies an exponential tail-compression tilting map fitted to observed constraint residuals to accommodate skewed or threshold-clamped exceedance tails; Bayesian likelihood weighting combines $G$ and $T$ with equal prior weights $(1/2, 1/2)$ to yield the prequential mixture forecast.
